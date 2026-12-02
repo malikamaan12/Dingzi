@@ -18,6 +18,8 @@ URBAN-CAFE-CREDENTIALS.txt
 test-data/
 .cloud-secrets.json
 *CREDENTIALS*.txt
+*CREDENTIALS*.pdf
+*LOGINS*.pdf
 *credentials*.json
 tmp/
 

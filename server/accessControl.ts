@@ -345,7 +345,11 @@ export function mountAccessControl(app: Express) {
         if (actor.role === 'super_admin' && !cafe) {
           return res.status(409).json({ message: 'Open a café workspace from the platform dashboard first' });
         }
-        if (requestPath !== '/api/hospitality/switch-branch' && requestPath !== '/api/hospitality/branches') {
+        if (
+          requestPath !== '/api/hospitality/switch-branch' &&
+          requestPath !== '/api/hospitality/branches' &&
+          requestPath !== '/api/hospitality/portfolio/branches'
+        ) {
           const expected = req.get('X-Cafe-Context');
           if (
             (expected && expected !== cafe?.id) ||

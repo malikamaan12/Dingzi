@@ -29,6 +29,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { LogOut, ShieldCheck } from "lucide-react";
 const Home = lazy(() => import('@/pages/home'));
+const PartnerApply = lazy(() => import('@/pages/partner-apply'));
 const Login = lazy(() => import('@/pages/login'));
 const Register = lazy(() => import('@/pages/register'));
 const AdminDashboard = lazy(() => import('@/pages/admin-dashboard'));
@@ -216,6 +217,7 @@ function Router() {
         <Route path="/bay/:token" component={BayQrEntry}/>
         <Route path="/table/:token" component={TableQrEntry}/>
         <Route path="/tag/:token" component={SmartTagEntry}/>
+        <Route path="/apply" component={PartnerApply}/>
         <Route path="/" component={Home}/>
         <Route component={NotFound}/>
       </Switch>
@@ -233,6 +235,7 @@ function StaffRouter() {
       <div className="w-full flex-1 min-w-0 max-w-full overflow-x-clip">
         <Switch>
           <Route path="/menu/:id" component={CustomerMenu} />
+          <Route path="/apply" component={PartnerApply} />
           <Route path="/register"><Redirect to="/login"/></Route>
           <Route path="/login" component={Login} />
           <Route path="/" component={Home} />
@@ -248,6 +251,7 @@ function StaffRouter() {
       <div className="w-full flex-1 min-w-0 max-w-full overflow-x-clip">
         <Switch>
           <Route path="/menu/:id" component={CustomerMenu} />
+          <Route path="/apply" component={PartnerApply} />
           <Route path="/register"><Redirect to="/login"/></Route>
           <Route path="/login" component={Login} />
           <Route path="/" component={Home} />
@@ -268,6 +272,7 @@ function StaffRouter() {
     <div className="w-full">
       <Switch>
         <Route path="/menu/:id" component={CustomerMenu} />
+        <Route path="/apply" component={PartnerApply} />
         <Route path="/login"><Redirect to={roleHome}/></Route>
         <Route path="/register"><Redirect to={isSuperAdmin ? '/super-admin/restaurants/new' : roleHome}/></Route>
         <Route path="/super-admin/restaurants/new"><AdminLayout><Register/></AdminLayout></Route>

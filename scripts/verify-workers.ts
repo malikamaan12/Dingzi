@@ -506,6 +506,95 @@ try {
   assert.equal(zRep.regNumber,'CR-9988');
   assert.ok(Number(zRep.grossPaidTotal) > 0);
   checks.push('Dine-in multi-round running table tabs, 1-tap table service bell, atomic tab settlement, per-brand receipt configuration, and daily Shift Z-Report work end-to-end.');
+
+  // End-to-End Partner Application -> Atomic Concept Provisioning -> Day-1 Dry-Run Ring -> Tenant Self-Serve Branch Quota
+  const slugCheckRes = (await request(publicInstance,'GET','/api/public/onboarding/slug-check?slug=oryx-roastery')).data;
+  assert.equal(slugCheckRes.available,true);
+  const partnerApp = (await request(publicInstance,'POST','/api/public/onboarding/apply',{
+    venueName:'Oryx Specialty Roastery',
+    venueNameAr:'محمصة أوريكس المختصة',
+    desiredSlug:'oryx-roastery',
+    cuisineType:'Specialty Coffee',
+    cityDistrict:'Msheireb, Doha',
+    branchCountEstimate:2,
+    orderingMode:'cart_pay_at_venue',
+    wantsTables:true,
+    wantsWaitlist:true,
+    wantsCurbside:false,
+    contactFirstName:'Khalid',
+    contactLastName:'Al-Marri',
+    contactEmail:'khalid@oryxroastery.qa',
+    contactPhone:'+974 5511 2233',
+    notes:'Launch with 4 tables and bilingual receipt',
+  },'',201)).data;
+  assert.ok(partnerApp.referenceCode.startsWith('OB-'));
+  const inboxBefore = (await request(first,'GET','/api/super-admin/onboarding/applications',undefined,platformCookie)).data;
+  assert.equal(inboxBefore.pendingCount,1);
+
+  const provisionedOryx = (await request(second,'POST','/api/super-admin/onboarding/provision',{
+    tenantMode:'new_tenant',
+    tenantName:'Oryx Hospitality Group',
+    maxBranches:2,
+    restaurantName:'Oryx Specialty Roastery',
+    restaurantNameAr:'محمصة أوريكس المختصة',
+    slug:'oryx-roastery',
+    cuisineType:'Specialty Coffee',
+    theme:'ocean',
+    brandAccentHex:'#1B6298',
+    currency:'QAR',
+    receiptStyle:'minimal_bilingual',
+    orderingMode:'cart_pay_at_venue',
+    reservationsEnabled:true,
+    waitlistEnabled:true,
+    driveThruEnabled:false,
+    seedStarterFloor:true,
+    seedStarterSmartTags:true,
+    tableCount:4,
+    coasterCount:3,
+    starterMenuTemplate:'specialty_cafe',
+    createStationPins:true,
+    deskPin:'111222',
+    prepPin:'444555',
+    applicationId:partnerApp.applicationId,
+    ownerFirstName:'Khalid',
+    ownerLastName:'Al-Marri',
+    ownerEmail:'khalid@oryxroastery.qa',
+    ownerPassword:password,
+    ownerPin:'300300',
+  },platformCookie,201)).data;
+  assert.equal(provisionedOryx.seededSummary.menuItemsCreated,6);
+  assert.equal(provisionedOryx.deskStaff.pin,'111222');
+  assert.equal(provisionedOryx.prepStaff.pin,'444555');
+  const inboxAfter = (await request(first,'GET','/api/super-admin/onboarding/applications',undefined,platformCookie)).data;
+  assert.equal(inboxAfter.pendingCount,0);
+  assert.equal(inboxAfter.applications[0].status,'approved');
+
+  const oryxOwnerLogin = await request(first,'POST','/api/login',{ email:'khalid@oryxroastery.qa', password });
+  const testPagerStarted = (await request(second,'POST','/api/hospitality/onboarding/test-pager',{},oryxOwnerLogin.cookie,201)).data;
+  assert.equal(testPagerStarted.ticket.ticketCode,'TEST-01');
+  const testPagerRung = (await request(first,'POST','/api/hospitality/onboarding/test-pager/ring',{},oryxOwnerLogin.cookie)).data;
+  assert.equal(testPagerRung.ticket.status,'ready');
+  assert.ok(testPagerRung.onboardingTestRingVerifiedAt);
+  const oryxDash = (await request(second,'GET','/api/hospitality/dashboard',undefined,oryxOwnerLogin.cookie)).data;
+  assert.equal(oryxDash.readiness.testRingVerifiedAt,testPagerRung.onboardingTestRingVerifiedAt);
+
+  // Tenant Owner launches Branch #2 within maxBranches=2 -> auto-resolves non-colliding Station PINs; Branch #3 blocked by quota!
+  const branch2 = (await request(first,'POST','/api/hospitality/portfolio/branches',{
+    restaurantName:'Oryx Roastery · West Bay',
+    orderingMode:'cart_pay_at_venue',
+    tableCount:4,
+    starterMenuTemplate:'specialty_cafe',
+    createStationPins:true,
+  },oryxOwnerLogin.cookie,201)).data;
+  assert.equal(branch2.seededSummary.menuItemsCreated,6);
+  assert.ok(branch2.deskStaff.pin && branch2.deskStaff.pin !== '111222');
+  const branch2DeskLogin = await request(second,'POST','/api/login/pin',{ venueCode:branch2.cafe.slug, pin:branch2.deskStaff.pin });
+  assert.equal(branch2DeskLogin.data.user.email,branch2.deskStaff.email);
+  await request(first,'POST','/api/hospitality/portfolio/branches',{
+    restaurantName:'Oryx Roastery · Over Quota',
+    orderingMode:'cart_pay_at_venue',
+  },oryxOwnerLogin.cookie,403);
+  checks.push('Partner onboarding applications, atomic concept starter menus, Day-1 lock-screen dry-run verification, conflict-free multi-branch Station PINs, and strict tenant branch quotas work end-to-end.');
   for (let i=0;i<5;i++) await request(i%2 ? first : second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,400);
   await request(second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,429);
   for (let i=0;i<10;i++) await request(i%2 ? first : second,'POST','/api/login',{ email:'manager@test.cafe',password:'wrong-password' },'',401,{'CF-Connecting-IP':`192.0.2.${30+i}`});

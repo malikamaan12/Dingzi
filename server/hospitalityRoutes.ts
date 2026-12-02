@@ -9,10 +9,12 @@ import { mountTenantBranchesAndPortfolioRoutes } from './hospitality/tenantBranc
 import { mountPlatformSettingsRoutes } from './hospitality/platformSettingsRoutes';
 import { mountSuperAdminLifecycleRoutes } from './hospitality/superAdminLifecycleRoutes';
 import { mountTableCompanionRoutes } from './hospitality/tableCompanionRoutes';
+import { mountOnboardingRoutes } from './hospitality/onboardingRoutes';
 
 export function mountHospitalityRoutes(app: Express) {
   mountPlatformSettingsRoutes(app);
   mountSuperAdminLifecycleRoutes(app);
+  mountOnboardingRoutes(app);
   mountPublicGuestOrdersRoutes(app);
   mountPublicPagerAndTableRoutes(app);
   mountTableCompanionRoutes(app);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -312,6 +313,16 @@ export default function Login() {
           )}
 
           <p className="staff-login-help">{platformCfg.loginHelpText}</p>
+          <p className="text-center text-xs text-muted-foreground pt-2">
+            Launching a café or restaurant?{' '}
+            <Link
+              href="/apply"
+              data-testid="link-partner-apply"
+              className="text-[#4B1FE0] font-semibold hover:underline cursor-pointer"
+            >
+              Request turnkey onboarding
+            </Link>
+          </p>
         </section>
       </main>
       <footer className="staff-login-footer">dingzi · Hospitality Operating Platform</footer>

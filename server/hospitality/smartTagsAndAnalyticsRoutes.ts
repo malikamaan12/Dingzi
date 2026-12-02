@@ -8,6 +8,7 @@ import { isAuthenticated, isSuperAdmin } from '../localAuth';
 import { getManagedCafe } from '../accessControl';
 import { publishRealtimeEvent } from '../realtimeHub';
 import { aggregatorClicks, aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, serviceBays, smartTagHardwareKinds, smartTags, smartTagTargetTypes, tableReservations, tenants, waitlistEntries } from '@shared/schema';
+import { resolveVenueConfig } from '@shared/venueConfig';
 import { branchLocalDate } from './helpers';
 
 export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
@@ -473,6 +474,7 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
       ];
       const completedSteps = checklist.filter(c => c.done).length;
 
+      const venueCfg = resolveVenueConfig(cafe.venueConfig);
       res.json({
         liveOps: {
           pagers: {
@@ -561,6 +563,8 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
           totalSteps: checklist.length,
           completionPct: Math.round((completedSteps / checklist.length) * 100),
           checklist,
+          testRingVerifiedAt: venueCfg.onboardingTestRingVerifiedAt || null,
+          guideDismissedAt: venueCfg.onboardingGuideDismissedAt || null,
         },
       });
     } catch (e) {

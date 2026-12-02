@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   History,
+  Inbox,
   Network,
   PauseCircle,
   Phone,
@@ -41,7 +42,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
-import type { Restaurant } from '@shared/schema';
+import type { OnboardingApplication, Restaurant } from '@shared/schema';
+
+interface OnboardingApplicationsResponse {
+  pendingCount: number;
+  applications: (OnboardingApplication & {
+    referenceCode: string;
+    provisionedCafeSlug: string | null;
+    provisionedCafeName: string | null;
+  })[];
+}
 
 interface RestaurantWithOwner extends Restaurant {
   owner: {
@@ -489,6 +499,124 @@ function MultiBranchTenantGroupsPanel({ restaurants }: { restaurants: Restaurant
   );
 }
 
+function PartnerOnboardingInboxPanel({
+  data,
+}: {
+  data: OnboardingApplicationsResponse | undefined;
+}) {
+  const { toast } = useToast();
+  const updateStatusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: 'declined' | 'pending' }) => {
+      await apiRequest('PATCH', `/api/super-admin/onboarding/applications/${id}`, { status });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/super-admin/onboarding/applications'] });
+      toast({ title: 'Application status updated' });
+    },
+    onError: (e: Error) =>
+      toast({ title: 'Could not update application', description: e.message, variant: 'destructive' }),
+  });
+
+  const apps = data?.applications || [];
+  if (!apps.length) {
+    return (
+      <Card className="rounded-2xl">
+        <CardContent className="p-8 text-center space-y-2">
+          <Inbox className="w-9 h-9 mx-auto text-muted-foreground" />
+          <p className="text-sm font-semibold">No partner onboarding applications yet</p>
+          <p className="text-xs text-muted-foreground">
+            Prospective cafés and restaurants can submit applications at <span className="font-mono">/apply</span>.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="grid gap-3.5" data-testid="panel-onboarding-applications">
+      {apps.map(app => (
+        <Card key={app.id} className="rounded-2xl border-border">
+          <CardContent className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#EFEAFF] text-[#4B1FE0]">
+                  {app.referenceCode}
+                </span>
+                <strong className="text-base font-bold">{app.venueName}</strong>
+                {app.venueNameAr && <span className="text-sm text-muted-foreground" dir="rtl">{app.venueNameAr}</span>}
+                {app.status === 'pending' && (
+                  <Badge className="bg-[#C8FF42] text-[#17132E] hover:bg-[#C8FF42] border-0 font-bold">
+                    Pending Review
+                  </Badge>
+                )}
+                {app.status === 'approved' && <Badge variant="outline">Onboarded</Badge>}
+                {app.status === 'declined' && <Badge variant="secondary">Declined</Badge>}
+              </div>
+
+              <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  Contact: <strong>{app.contactFirstName} {app.contactLastName}</strong> ({app.contactEmail} · {app.contactPhone})
+                </span>
+                {app.desiredSlug && <span className="font-mono">Desired: /v/{app.desiredSlug}</span>}
+                {app.cuisineType && <span>· {app.cuisineType}</span>}
+                {app.cityDistrict && <span>· {app.cityDistrict}</span>}
+                <span>· {app.branchCountEstimate} {app.branchCountEstimate === 1 ? 'branch' : 'branches'}</span>
+              </p>
+
+              {app.notes && <p className="text-xs text-foreground/85 pt-0.5">{app.notes}</p>}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {app.status === 'pending' ? (
+                <>
+                  <Button
+                    asChild
+                    size="sm"
+                    data-testid={`button-approve-application-${app.id}`}
+                    className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-bold cursor-pointer gap-1.5"
+                  >
+                    <Link href={`/super-admin/restaurants/new?applicationId=${app.id}`}>
+                      <Plus className="w-4 h-4" />
+                      <span>Review &amp; Launch</span>
+                    </Link>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={updateStatusMutation.isPending}
+                    onClick={() => updateStatusMutation.mutate({ id: app.id, status: 'declined' })}
+                    className="min-h-11 rounded-xl cursor-pointer"
+                  >
+                    Decline
+                  </Button>
+                </>
+              ) : app.provisionedRestaurantId ? (
+                <Button asChild size="sm" variant="outline" className="min-h-11 rounded-xl cursor-pointer">
+                  <Link href={`/super-admin/restaurant/${app.provisionedRestaurantId}`}>
+                    Open Venue ({app.provisionedCafeName || app.provisionedCafeSlug})
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={updateStatusMutation.isPending}
+                  onClick={() => updateStatusMutation.mutate({ id: app.id, status: 'pending' })}
+                  className="min-h-11 rounded-xl cursor-pointer"
+                >
+                  Reopen
+                </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 export default function SuperAdminDashboard() {
   const { toast } = useToast();
   const [qrRestaurant, setQrRestaurant] = useState<RestaurantWithOwner | null>(null);
@@ -503,6 +631,11 @@ export default function SuperAdminDashboard() {
   const portfolioQuery = useQuery<PortfolioAnalyticsResponse>({
     queryKey: ['/api/super-admin/portfolio-analytics'],
     refetchInterval: 10_000,
+  });
+
+  const applicationsQuery = useQuery<OnboardingApplicationsResponse>({
+    queryKey: ['/api/super-admin/onboarding/applications'],
+    refetchInterval: 15_000,
   });
 
   const reactivateMutation = useMutation({
@@ -668,6 +801,19 @@ export default function SuperAdminDashboard() {
           <TabsTrigger value="venues" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
             <Building2 className="w-4 h-4" />
             <span>Venues ({restaurants?.length || 0})</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="applications"
+            data-testid="tab-onboarding-applications"
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5"
+          >
+            <Inbox className="w-4 h-4" />
+            <span>Onboarding Requests</span>
+            {(applicationsQuery.data?.pendingCount || 0) > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-[#C8FF42] text-[#17132E] font-mono text-[11px] font-black">
+                {applicationsQuery.data?.pendingCount}
+              </span>
+            )}
           </TabsTrigger>
           <TabsTrigger value="analytics" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
             <BarChart3 className="w-4 h-4" />
@@ -866,6 +1012,10 @@ export default function SuperAdminDashboard() {
               );
             })}
           </div>
+        </TabsContent>
+
+        <TabsContent value="applications">
+          <PartnerOnboardingInboxPanel data={applicationsQuery.data} />
         </TabsContent>
 
         <TabsContent value="analytics">

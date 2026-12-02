@@ -10,6 +10,7 @@ import {
   EyeOff,
   PauseCircle,
   PlayCircle,
+  Printer,
   Trash2,
 } from 'lucide-react';
 import { OpenCafeAccount } from '@/components/open-cafe-account';
@@ -20,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { printWelcomeHandoffSheet } from '@/lib/printWelcomeHandoffSheet';
 import type { Restaurant } from '@shared/schema';
 
 interface LifecyclePayload {
@@ -56,6 +58,30 @@ export function SuperAdminLifecycleTab({ restaurant }: { restaurant: Restaurant 
   const [freezeExclusiveStaff, setFreezeExclusiveStaff] = useState(true);
   const [confirmDecommissionName, setConfirmDecommissionName] = useState('');
   const [archiveDownloaded, setArchiveDownloaded] = useState(false);
+  const [printingSetup, setPrintingSetup] = useState(false);
+
+  async function handlePrintSetupSheet() {
+    setPrintingSetup(true);
+    try {
+      const res = await apiRequest('GET', `/api/super-admin/restaurants/${restaurant.id}/handoff-summary`);
+      const summary = await res.json();
+      await printWelcomeHandoffSheet({
+        cafeName: summary.cafe.name,
+        cafeNameAr: summary.cafe.nameAr,
+        slug: summary.cafe.slug || restaurant.id,
+        tenantName: summary.tenantName,
+        orderingMode: summary.cafe.orderingMode,
+        openingHours: summary.cafe.openingHours,
+        ownerEmail: summary.ownerEmail,
+        staffRoster: summary.staffRoster,
+        counts: summary.counts,
+      });
+    } catch (e: any) {
+      toast({ title: 'Could not prepare setup sheet', description: e.message, variant: 'destructive' });
+    } finally {
+      setPrintingSetup(false);
+    }
+  }
 
   const lifecycleQuery = useQuery<LifecyclePayload>({
     queryKey: [`/api/super-admin/restaurants/${restaurant.id}/lifecycle`],
@@ -145,6 +171,18 @@ export function SuperAdminLifecycleTab({ restaurant }: { restaurant: Restaurant 
             >
               {onboarding ? `${onboarding.completionPct}% Ready` : 'Checking…'}
             </Badge>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={printingSetup}
+              onClick={() => void handlePrintSetupSheet()}
+              data-testid="button-print-venue-setup-sheet"
+              className="min-h-11 rounded-xl cursor-pointer gap-1.5"
+            >
+              <Printer className="w-4 h-4 text-[#6236FF]" />
+              <span>{printingSetup ? 'Preparing…' : 'Print QR & Setup Sheet'}</span>
+            </Button>
             <OpenCafeAccount id={restaurant.id} name={restaurant.name} />
           </div>
         </div>

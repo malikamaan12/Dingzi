@@ -321,11 +321,20 @@ function HomeDirectoryContent() {
         className="mx-auto max-w-5xl border-t border-[#E5E2F2] mt-10 px-4 sm:px-6 pt-6 text-xs text-[#57507A] flex flex-wrap items-center justify-between gap-4"
       >
         <span>{language === 'ar' ? platformCfg.footerTextAr : platformCfg.footerTextEn}</span>
-        {showStaffLink && (
-          <Link href="/login" className="min-h-11 inline-flex items-center text-[#4B1FE0] font-medium hover:underline cursor-pointer">
-            Staff Sign In
+        <div className="flex items-center gap-4">
+          <Link
+            href="/apply"
+            data-testid="link-home-partner-apply"
+            className="min-h-11 inline-flex items-center text-[#57507A] hover:text-[#17132E] font-medium hover:underline cursor-pointer"
+          >
+            {language === 'ar' ? 'انضم بمقهاك أو مطعمك' : 'Partner Your Venue'}
           </Link>
-        )}
+          {showStaffLink && (
+            <Link href="/login" className="min-h-11 inline-flex items-center text-[#4B1FE0] font-medium hover:underline cursor-pointer">
+              Staff Sign In
+            </Link>
+          )}
+        </div>
       </footer>
 
       {/* Clean On-Demand Pager Lookup Dialog */}

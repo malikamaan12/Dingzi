@@ -37,6 +37,16 @@ export type ReceiptStyleSetting = (typeof RECEIPT_STYLES)[number];
 export const RECEIPT_PAPER_WIDTHS = ['80mm', '58mm'] as const;
 export type ReceiptPaperWidthSetting = (typeof RECEIPT_PAPER_WIDTHS)[number];
 
+export const STARTER_MENU_TEMPLATES = [
+  'specialty_cafe',
+  'casual_dining',
+  'artisan_dessert',
+  'traditional_majlis',
+  'library_sample',
+  'empty',
+] as const;
+export type StarterMenuTemplateId = (typeof STARTER_MENU_TEMPLATES)[number];
+
 export const venueConfigSchema = z
   .object({
     // Queue, Pagers, Waitlist & Reservation Rules
@@ -107,6 +117,8 @@ export const venueConfigSchema = z
     wheelEnabled: z.boolean().optional(),
     wheelMaxItems: z.number().int().min(3).max(12).optional(),
     customTranslations: z.record(z.string().max(120), z.string().max(200)).optional(),
+    onboardingTestRingVerifiedAt: z.string().trim().max(64).optional(),
+    onboardingGuideDismissedAt: z.string().trim().max(64).optional(),
   })
   .strict();
 
@@ -154,6 +166,8 @@ export interface ResolvedVenueConfig {
   wheelEnabled: boolean;
   wheelMaxItems: number;
   customTranslations: Record<string, string>;
+  onboardingTestRingVerifiedAt: string;
+  onboardingGuideDismissedAt: string;
 }
 
 export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
@@ -198,6 +212,8 @@ export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
   wheelEnabled: true,
   wheelMaxItems: 8,
   customTranslations: {},
+  onboardingTestRingVerifiedAt: '',
+  onboardingGuideDismissedAt: '',
 };
 
 export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfig {
@@ -257,6 +273,8 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
     wheelEnabled: raw.wheelEnabled ?? DEFAULT_VENUE_CONFIG.wheelEnabled,
     wheelMaxItems: raw.wheelMaxItems ?? DEFAULT_VENUE_CONFIG.wheelMaxItems,
     customTranslations: raw.customTranslations ? { ...raw.customTranslations } : {},
+    onboardingTestRingVerifiedAt: raw.onboardingTestRingVerifiedAt || '',
+    onboardingGuideDismissedAt: raw.onboardingGuideDismissedAt || '',
   };
 }
 

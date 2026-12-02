@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'wouter';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   BarChart3,
@@ -33,9 +33,10 @@ import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/useAuth';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
-import { queryClient } from '@/lib/queryClient';
+import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
+import { VenueOnboardingLaunchpad } from '@/components/hospitality/VenueOnboardingLaunchpad';
 
 interface DashboardSnapshot {
   liveOps: {
@@ -119,6 +120,8 @@ interface DashboardSnapshot {
       done: boolean;
       href: string;
     }[];
+    testRingVerifiedAt?: string | null;
+    guideDismissedAt?: string | null;
   };
 }
 
@@ -134,6 +137,18 @@ export default function AdminDashboard() {
   const { data: menuData } = useManagerMenu();
   const cafe = menuData?.restaurant;
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [forceShowGuide, setForceShowGuide] = useState(false);
+
+  const guideStateMutation = useMutation({
+    mutationFn: async (action: 'dismiss' | 'reopen') => {
+      await apiRequest('POST', '/api/hospitality/onboarding/guide-state', { action });
+      return action;
+    },
+    onSuccess: action => {
+      setForceShowGuide(action === 'reopen');
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/dashboard'] });
+    },
+  });
 
   const dashQuery = useQuery<DashboardSnapshot>({
     queryKey: ['/api/hospitality/dashboard'],
@@ -167,6 +182,12 @@ export default function AdminDashboard() {
   const ops = dashQuery.data?.liveOps;
   const readiness = dashQuery.data?.readiness;
   const isLive = Boolean(cafe && cafe.status === 'active' && !cafe.hidden);
+  const showOnboardingLaunchpad = Boolean(
+    cafe &&
+      readiness &&
+      (forceShowGuide ||
+        (!readiness.guideDismissedAt && (readiness.completionPct < 100 || !readiness.testRingVerifiedAt))),
+  );
 
   const pulseCards = [
     {
@@ -384,10 +405,33 @@ export default function AdminDashboard() {
                   <ExternalLink className="w-4 h-4" />
                 </Button>
               </a>
+              {!showOnboardingLaunchpad && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => guideStateMutation.mutate('reopen')}
+                  data-testid="button-reopen-onboarding-guide"
+                  className="min-h-11 rounded-xl cursor-pointer gap-1.5"
+                >
+                  <Sparkles className="w-4 h-4 text-[#6236FF]" />
+                  <span>Launch Guide</span>
+                </Button>
+              )}
             </div>
           )}
         </div>
       </section>
+
+      {showOnboardingLaunchpad && cafe && readiness && (
+        <VenueOnboardingLaunchpad
+          cafe={cafe}
+          totalItems={ops?.catalog.totalItems ?? menuData?.items.length ?? 0}
+          visibleItems={ops?.catalog.visibleItems ?? menuData?.items.length ?? 0}
+          completionPct={readiness.completionPct}
+          testRingVerifiedAt={readiness.testRingVerifiedAt || null}
+          onDismiss={() => guideStateMutation.mutate('dismiss')}
+        />
+      )}
 
       {/* Role & Station Dashboards Quick Switcher */}
       <section

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useLocation, Link } from 'wouter';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -6,9 +7,12 @@ import {
   BellRing,
   Building2,
   Car,
+  CheckCircle2,
   Clock,
   ExternalLink,
   Network,
+  Plus,
+  Printer,
   Receipt,
   UserCog,
   Users,
@@ -17,10 +21,22 @@ import {
 import { DingziMark } from '@/components/staff-brand';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { printWelcomeHandoffSheet } from '@/lib/printWelcomeHandoffSheet';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import type { StarterMenuTemplateId } from '@shared/venueConfig';
+import type { OrderingMode } from '@shared/schema';
 
 interface TenantBranchSummary {
   id: string;
@@ -53,6 +69,7 @@ interface TenantBranchSummary {
 interface TenantAnalyticsResponse {
   totals: {
     branchesCount: number;
+    maxBranches?: number;
     activeTicketsNow: number;
     arrivedCurbsideNow: number;
     waitingPartiesNow: number;
@@ -71,6 +88,24 @@ export default function AdminPortfolioPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [, navigate] = useLocation();
+
+  const [newBranchOpen, setNewBranchOpen] = useState(false);
+  const [branchName, setBranchName] = useState('');
+  const [branchNameAr, setBranchNameAr] = useState('');
+  const [branchSlug, setBranchSlug] = useState('');
+  const [branchAddress, setBranchAddress] = useState('');
+  const [branchMode, setBranchMode] = useState<OrderingMode>('cart_pay_at_venue');
+  const [branchMenu, setBranchMenu] = useState<StarterMenuTemplateId>('specialty_cafe');
+  const [branchLaunched, setBranchLaunched] = useState<{
+    id: string;
+    name: string;
+    slug: string;
+    deskPin?: string;
+    prepPin?: string;
+    menuItemsCreated: number;
+    tablesCreated: number;
+    smartTagsCreated: number;
+  } | null>(null);
 
   const portfolioQuery = useQuery<TenantAnalyticsResponse>({
     queryKey: ['/api/hospitality/tenant-analytics'],
@@ -98,6 +133,43 @@ export default function AdminPortfolioPage() {
     },
   });
 
+  const launchBranchMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest('POST', '/api/hospitality/portfolio/branches', {
+        restaurantName: branchName.trim(),
+        restaurantNameAr: branchNameAr.trim() || null,
+        slug: branchSlug.trim() || null,
+        address: branchAddress.trim() || null,
+        orderingMode: branchMode,
+        reservationsEnabled: true,
+        waitlistEnabled: true,
+        driveThruEnabled: false,
+        tableCount: 4,
+        starterMenuTemplate: branchMenu,
+        createStationPins: true,
+      });
+      return res.json();
+    },
+    onSuccess: data => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/tenant-analytics'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/auth/user'] });
+      setBranchLaunched({
+        id: data.cafe.id,
+        name: data.cafe.name,
+        slug: data.cafe.slug,
+        deskPin: data.deskStaff?.pin,
+        prepPin: data.prepStaff?.pin,
+        menuItemsCreated: data.seededSummary?.menuItemsCreated ?? 0,
+        tablesCreated: data.seededSummary?.tablesCreated ?? 0,
+        smartTagsCreated: data.seededSummary?.smartTagsCreated ?? 0,
+      });
+      toast({ title: `${data.cafe.name} launched and live!` });
+    },
+    onError: (e: Error) => {
+      toast({ title: 'Could not launch branch', description: e.message, variant: 'destructive' });
+    },
+  });
+
   if (portfolioQuery.isLoading) {
     return (
       <div className="p-8 text-sm text-muted-foreground" role="status">
@@ -109,6 +181,9 @@ export default function AdminPortfolioPage() {
   const branches = portfolioQuery.data?.branches || [];
   const totals = portfolioQuery.data?.totals;
   const groupName = user?.tenantContext?.name || 'Multi-Branch Portfolio';
+  const maxBranches = totals?.maxBranches ?? user?.tenantContext?.maxBranches ?? branches.length;
+  const canLaunchBranch =
+    (user?.staffRole === 'tenant_owner' || user?.role === 'super_admin') && branches.length < maxBranches;
 
   return (
     <div className="space-y-6 max-w-[1500px]" data-testid="page-tenant-portfolio">
@@ -123,7 +198,7 @@ export default function AdminPortfolioPage() {
                 Tenant Owner Portfolio
               </span>
               <span className="px-3 py-1 rounded-full bg-[#241E42] text-white/85 text-xs font-mono">
-                {branches.length} Active {branches.length === 1 ? 'Branch' : 'Branches'}
+                {branches.length} / {maxBranches} Branches Used
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight">
@@ -135,6 +210,24 @@ export default function AdminPortfolioPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {canLaunchBranch && (
+              <Button
+                type="button"
+                onClick={() => {
+                  setBranchLaunched(null);
+                  setBranchName('');
+                  setBranchNameAr('');
+                  setBranchSlug('');
+                  setBranchAddress('');
+                  setNewBranchOpen(true);
+                }}
+                data-testid="button-open-launch-branch"
+                className="min-h-11 rounded-2xl bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f230] font-extrabold cursor-pointer gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Launch New Branch</span>
+              </Button>
+            )}
             <Button asChild className="min-h-11 rounded-2xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-bold cursor-pointer gap-1.5">
               <Link href="/admin">
                 <Building2 className="w-4 h-4" />
@@ -350,6 +443,195 @@ export default function AdminPortfolioPage() {
           </article>
         ))}
       </section>
+
+      {/* Self-Serve Multi-Branch Launch Dialog */}
+      <Dialog open={newBranchOpen} onOpenChange={setNewBranchOpen}>
+        <DialogContent className="max-w-lg rounded-3xl">
+          <DialogHeader>
+            <DialogTitle>{branchLaunched ? `${branchLaunched.name} is Live!` : 'Launch New Branch'}</DialogTitle>
+            <DialogDescription>
+              {branchLaunched
+                ? 'Your new branch, starter menu, floor tables, and conflict-free tablet PINs are active.'
+                : `Provision a new branch under ${groupName} (${branches.length} of ${maxBranches} branches used).`}
+            </DialogDescription>
+          </DialogHeader>
+
+          {branchLaunched ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-[#17132E] text-white p-4 space-y-1.5 text-xs font-mono">
+                <div className="flex items-center gap-1.5 font-sans font-bold text-[#C8FF42]">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Venue Code: {branchLaunched.slug}</span>
+                </div>
+                <p>Guest Menu: /v/{branchLaunched.slug}</p>
+                {branchLaunched.deskPin && <p>Front Desk Tablet PIN: {branchLaunched.deskPin}</p>}
+                {branchLaunched.prepPin && <p>Kitchen Prep Tablet PIN: {branchLaunched.prepPin}</p>}
+                <p className="text-white/70 font-sans pt-1">
+                  {branchLaunched.menuItemsCreated} dishes · {branchLaunched.tablesCreated} tables ·{' '}
+                  {branchLaunched.smartTagsCreated} QR/NFC tags
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    void printWelcomeHandoffSheet({
+                      cafeName: branchLaunched.name,
+                      slug: branchLaunched.slug,
+                      tenantName: groupName,
+                      orderingMode: branchMode,
+                      ownerEmail: user?.email || '',
+                      deskStaff: branchLaunched.deskPin
+                        ? { email: `desk.${branchLaunched.slug}@dingzi.staff`, pin: branchLaunched.deskPin }
+                        : undefined,
+                      prepStaff: branchLaunched.prepPin
+                        ? { email: `prep.${branchLaunched.slug}@dingzi.staff`, pin: branchLaunched.prepPin }
+                        : undefined,
+                      counts: {
+                        menuItems: branchLaunched.menuItemsCreated,
+                        tables: branchLaunched.tablesCreated,
+                        bays: 0,
+                        smartTags: branchLaunched.smartTagsCreated,
+                      },
+                    })
+                  }
+                  className="min-h-11 rounded-xl cursor-pointer gap-1.5"
+                >
+                  <Printer className="w-4 h-4 text-[#6236FF]" />
+                  <span>Print Setup Sheet</span>
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setNewBranchOpen(false);
+                    switchBranchMutation.mutate({ restaurantId: branchLaunched.id, targetPath: '/admin' });
+                  }}
+                  data-testid="button-open-launched-branch"
+                  className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-bold cursor-pointer gap-1.5"
+                >
+                  <span>Open Branch Console</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (branchName.trim()) launchBranchMutation.mutate();
+              }}
+              className="space-y-4"
+            >
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="new-branch-name">Branch Name (English) *</Label>
+                  <Input
+                    id="new-branch-name"
+                    required
+                    value={branchName}
+                    onChange={e => setBranchName(e.target.value)}
+                    placeholder="e.g. Urban Café · The Pearl"
+                    data-testid="input-portfolio-branch-name"
+                    className="min-h-11"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="new-branch-ar">Arabic Name (optional)</Label>
+                  <Input
+                    id="new-branch-ar"
+                    dir="rtl"
+                    value={branchNameAr}
+                    onChange={e => setBranchNameAr(e.target.value)}
+                    placeholder="أوربان كافيه · اللؤلؤة"
+                    className="min-h-11"
+                  />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="new-branch-slug">Short Guest Link (/v/…)</Label>
+                  <Input
+                    id="new-branch-slug"
+                    value={branchSlug}
+                    onChange={e =>
+                      setBranchSlug(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, '-')
+                          .replace(/^-+|-+$/g, ''),
+                      )
+                    }
+                    placeholder="Auto-generated from name"
+                    className="min-h-11 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="new-branch-address">District / Address</Label>
+                  <Input
+                    id="new-branch-address"
+                    value={branchAddress}
+                    onChange={e => setBranchAddress(e.target.value)}
+                    placeholder="Porto Arabia, Doha"
+                    className="min-h-11"
+                  />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Ordering Mode</Label>
+                  <select
+                    value={branchMode}
+                    onChange={e => setBranchMode(e.target.value as OrderingMode)}
+                    className="manager-select w-full min-h-11 text-xs"
+                  >
+                    <option value="cart_pay_at_venue">Order &amp; Pay at Venue</option>
+                    <option value="browse_and_pager">Browse + Counter Pager</option>
+                    <option value="full_online_checkout">Online Card Checkout</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Starter Menu</Label>
+                  <select
+                    value={branchMenu}
+                    onChange={e => setBranchMenu(e.target.value as StarterMenuTemplateId)}
+                    className="manager-select w-full min-h-11 text-xs"
+                  >
+                    <option value="specialty_cafe">Specialty Café (6 EN/AR)</option>
+                    <option value="casual_dining">Casual Dining (6 EN/AR)</option>
+                    <option value="artisan_dessert">Dessert Lounge (4 EN/AR)</option>
+                    <option value="traditional_majlis">Karak &amp; Majlis (4 EN/AR)</option>
+                    <option value="empty">Blank Menu</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setNewBranchOpen(false)}
+                  className="min-h-11 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={launchBranchMutation.isPending || !branchName.trim()}
+                  data-testid="button-confirm-launch-branch"
+                  className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-bold cursor-pointer gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{launchBranchMutation.isPending ? 'Launching…' : 'Launch Branch Now'}</span>
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

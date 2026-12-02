@@ -134,9 +134,14 @@ export function mountTenantBranchesAndPortfolioRoutes(app: Express) {
         };
       });
 
+      const tenantId = activeCafe?.tenantId || cafes[0]?.tenantId || null;
+      const tenantRows = tenantId ? await db.select().from(tenants).where(eq(tenants.id, tenantId)) : [];
+      const maxBranches = tenantRows[0]?.maxBranches ?? Math.max(1, branches.length);
+
       const prepBranches = branches.filter(b => b.avgPrepMins > 0);
       const totals = {
         branchesCount: branches.length,
+        maxBranches,
         activeTicketsNow: branches.reduce((s, b) => s + b.activeTickets, 0),
         arrivedCurbsideNow: branches.reduce((s, b) => s + b.arrivedBaysCount, 0),
         waitingPartiesNow: branches.reduce((s, b) => s + b.waitlistWaitingCount, 0),

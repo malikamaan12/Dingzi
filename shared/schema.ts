@@ -851,6 +851,45 @@ export const smartTags = pgTable("smart_tags", {
 });
 export type SmartTag = typeof smartTags.$inferSelect;
 
+export const onboardingApplicationStatuses = ['pending', 'approved', 'declined'] as const;
+export type OnboardingApplicationStatus = (typeof onboardingApplicationStatuses)[number];
+
+export const onboardingApplications = pgTable(
+  "onboarding_applications",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    venueName: text("venue_name").notNull(),
+    venueNameAr: text("venue_name_ar"),
+    desiredSlug: varchar("desired_slug", { length: 120 }),
+    cuisineType: text("cuisine_type"),
+    cityDistrict: text("city_district"),
+    branchCountEstimate: integer("branch_count_estimate").notNull().default(1),
+    orderingMode: varchar("ordering_mode", { length: 40 }).notNull().default("cart_pay_at_venue"),
+    wantsTables: boolean("wants_tables").notNull().default(true),
+    wantsWaitlist: boolean("wants_waitlist").notNull().default(true),
+    wantsCurbside: boolean("wants_curbside").notNull().default(false),
+    contactFirstName: varchar("contact_first_name", { length: 100 }).notNull(),
+    contactLastName: varchar("contact_last_name", { length: 100 }).notNull(),
+    contactEmail: varchar("contact_email", { length: 254 }).notNull(),
+    contactPhone: varchar("contact_phone", { length: 40 }).notNull(),
+    notes: text("notes"),
+    status: varchar("status", { length: 24 }).notNull().default("pending"),
+    reviewNote: text("review_note"),
+    reviewedByEmail: text("reviewed_by_email"),
+    reviewedAt: timestamp("reviewed_at"),
+    provisionedRestaurantId: varchar("provisioned_restaurant_id").references(() => restaurants.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("onboarding_applications_status_created_idx").on(table.status, table.createdAt),
+    index("onboarding_applications_email_idx").on(sql`lower(${table.contactEmail})`),
+    check("onboarding_applications_status_check", sql`${table.status} in ('pending', 'approved', 'declined')`),
+  ],
+);
+export type OnboardingApplication = typeof onboardingApplications.$inferSelect;
+
 export type PublicCafe = Pick<
   Restaurant,
   | 'id'
