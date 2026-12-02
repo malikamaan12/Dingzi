@@ -48,6 +48,9 @@ export default function AdminOrdersPage() {
   const [channelFilter, setChannelFilter] = useState<'all' | 'counter_pickup' | 'dine_in' | 'curbside' | 'drive_thru'>('all');
   const [search, setSearch] = useState('');
   const [receiptOrder, setReceiptOrder] = useState<GuestOrder | null>(null);
+  const [refundTargetOrder, setRefundTargetOrder] = useState<GuestOrder | null>(null);
+  const [refundAmountInput, setRefundAmountInput] = useState('');
+  const [refundReasonInput, setRefundReasonInput] = useState('Customer requested adjustment');
   const [zReportOpen, setZReportOpen] = useState(false);
   const [promosStudioOpen, setPromosStudioOpen] = useState(false);
   const [handoffTicket, setHandoffTicket] = useState<IssuedPagerHandoff | null>(null);
@@ -94,6 +97,26 @@ export default function AdminOrdersPage() {
       toast({ title: `Order marked ${vars.paymentStatus.replace('_', ' ')}` });
     },
     onError: (e: Error) => toast({ title: 'Could not update payment status', description: e.message, variant: 'destructive' }),
+  });
+
+  const refundOrderMutation = useMutation({
+    mutationFn: async ({ id, refundAmount, reason }: { id: string; refundAmount: string; reason: string }) => {
+      const res = await apiRequest('POST', `/api/hospitality/orders/${id}/refund`, {
+        refundAmount,
+        reason,
+      });
+      return res.json();
+    },
+    onSuccess: data => {
+      setRefundTargetOrder(null);
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/z-report'] });
+      toast({
+        title: `Refund recorded on ${data?.order?.orderNumber || 'order'}`,
+        description: `Refunded total: ${data?.order?.refundedAmount || '0.00'} ${data?.order?.currency || 'QAR'}`,
+      });
+    },
+    onError: (e: Error) => toast({ title: 'Could not process refund', description: e.message, variant: 'destructive' }),
   });
 
   const createPosOrderMutation = useMutation({
@@ -428,6 +451,11 @@ export default function AdminOrdersPage() {
                     <strong className="block font-mono text-lg">
                       {order.total} {order.currency}
                     </strong>
+                    {Number(order.refundedAmount || 0) > 0 && (
+                      <span className="block text-[11px] font-mono font-semibold text-destructive">
+                        Refunded −{Number(order.refundedAmount).toFixed(2)} {order.currency}
+                      </span>
+                    )}
                     {order.paymentReference && (
                       <span className="text-[11px] font-mono text-muted-foreground">{order.paymentReference}</span>
                     )}
@@ -467,13 +495,19 @@ export default function AdminOrdersPage() {
                     </Button>
                   )}
 
-                  {isPaid && (
+                  {isPaid && Number(order.total || 0) - Number(order.refundedAmount || 0) > 0 && (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => paymentMutation.mutate({ id: order.id, paymentStatus: 'refunded' })}
-                      disabled={paymentMutation.isPending}
+                      data-testid={`button-refund-${order.orderNumber}`}
+                      onClick={() => {
+                        const rem = Math.max(0, Number(order.total || 0) - Number(order.refundedAmount || 0));
+                        setRefundTargetOrder(order);
+                        setRefundAmountInput(rem.toFixed(2));
+                        setRefundReasonInput('Customer requested adjustment');
+                      }}
+                      disabled={refundOrderMutation.isPending}
                       className="min-h-11 rounded-xl cursor-pointer gap-1.5"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
@@ -499,6 +533,92 @@ export default function AdminOrdersPage() {
       </div>
 
       {/* Brand-Adaptive Printable Receipt & Kitchen Prep Chit Modal */}
+      <Dialog open={Boolean(refundTargetOrder)} onOpenChange={open => !open && setRefundTargetOrder(null)}>
+        <DialogContent className="max-w-md rounded-3xl">
+          {refundTargetOrder && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-destructive" />
+                  <span>Refund · {refundTargetOrder.orderNumber}</span>
+                </DialogTitle>
+                <DialogDescription>
+                  Issue a partial item adjustment or full order refund. Recorded on Z-Report &amp; guest receipt.
+                </DialogDescription>
+              </DialogHeader>
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  refundOrderMutation.mutate({
+                    id: refundTargetOrder.id,
+                    refundAmount: refundAmountInput.trim(),
+                    reason: refundReasonInput.trim(),
+                  });
+                }}
+                className="space-y-4 text-sm"
+              >
+                <div className="rounded-2xl bg-muted/50 border p-3 flex items-center justify-between text-xs">
+                  <span>Remaining Refundable Balance</span>
+                  <strong className="font-mono text-sm">
+                    {Math.max(
+                      0,
+                      Number(refundTargetOrder.total || 0) - Number(refundTargetOrder.refundedAmount || 0),
+                    ).toFixed(2)}{' '}
+                    {refundTargetOrder.currency}
+                  </strong>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Refund Amount ({refundTargetOrder.currency})</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={Math.max(
+                      0.01,
+                      Number(refundTargetOrder.total || 0) - Number(refundTargetOrder.refundedAmount || 0),
+                    ).toFixed(2)}
+                    value={refundAmountInput}
+                    onChange={e => setRefundAmountInput(e.target.value)}
+                    required
+                    className="min-h-11 font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Reason for Refund *</Label>
+                  <Input
+                    value={refundReasonInput}
+                    onChange={e => setRefundReasonInput(e.target.value)}
+                    placeholder="e.g. Out-of-stock item / guest modification"
+                    required
+                    minLength={2}
+                    className="min-h-11"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setRefundTargetOrder(null)}
+                    className="min-h-11 rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    disabled={refundOrderMutation.isPending}
+                    className="min-h-11 rounded-xl cursor-pointer gap-1.5"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>{refundOrderMutation.isPending ? 'Refunding…' : 'Confirm Refund'}</span>
+                  </Button>
+                </div>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={Boolean(receiptOrder)} onOpenChange={open => !open && setReceiptOrder(null)}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto rounded-3xl">
           {receiptOrder && cafe && (

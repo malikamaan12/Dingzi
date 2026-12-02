@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Bell, ChevronRight, Coffee, QrCode, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { apiRequest } from '@/lib/queryClient';
+import { apiRequest, queryClient } from '@/lib/queryClient';
 import { cafeThemeStyle } from '@/lib/cafeTheme';
 import { localizedEntityText, MenuLanguageProvider, MenuLanguageSwitch, useMenuLanguage } from '@/lib/menuLanguage';
 import { usePlatformConfig } from '@/lib/usePlatformConfig';
@@ -48,6 +48,32 @@ function HomeDirectoryContent() {
   const publicOnly = isPublicMenuOrigin(window.location.origin);
   const showStaffLink = !publicOnly && platformCfg.showStaffSignInLinkOnDirectory;
   const { data: cafes, isLoading, isError } = useQuery<Cafe[]>({ queryKey: ['/api/cafes'] });
+
+  useEffect(() => {
+    const host = window.location.hostname.toLowerCase();
+    const isPlatformHost =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.workers.dev') ||
+      host.endsWith('.pages.dev') ||
+      host === 'dingzi.qa' ||
+      host.endsWith('.dingzi.qa');
+    if (isPlatformHost) return;
+    let cancelled = false;
+    void fetch(`/api/public/venue-by-domain?domain=${encodeURIComponent(host)}&bundle=1`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled || !data?.restaurant?.id) return;
+        const id = data.restaurant.id as string;
+        if (data.menu) queryClient.setQueryData(['/api/menu/public', id], data.menu);
+        if (data.hospitality) queryClient.setQueryData(['/api/public/hospitality', id], data.hospitality);
+        navigate(`/menu/${id}${window.location.search || ''}`, { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   const [search, setSearch] = useState('');
   const [capability, setCapability] = useState<CapabilityFilter>('all');

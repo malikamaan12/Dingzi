@@ -3,12 +3,15 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 export type PaymentGatewayKind = 'venue' | 'skipcash' | 'sadad';
 
 export interface BranchGatewaySecrets {
+  gatewayEnvironment?: 'sandbox' | 'live';
   skipcashKeyId?: string | null;
   skipcashSecret?: string | null;
   skipcashCheckoutUrl?: string | null;
   sadadMerchantId?: string | null;
   sadadSecret?: string | null;
   sadadCheckoutUrl?: string | null;
+  posProvider?: 'generic' | 'foodics' | 'square' | 'odoo';
+  posWebhookSecret?: string | null;
 }
 
 export interface PaymentSessionInput {
@@ -116,12 +119,36 @@ export async function createPaymentCheckoutSession(
   const canonical = `${input.orderId}:${paymentReference}:${input.amount}:${input.currency}`;
   const signatureToken = signGatewayPayload(input.provider, canonical, input.branchSecrets);
 
+  const envMode = input.branchSecrets?.gatewayEnvironment || 'sandbox';
   const liveEndpoint =
     input.provider === 'skipcash'
       ? input.branchSecrets?.skipcashCheckoutUrl || process.env.SKIPCASH_CHECKOUT_URL
       : input.branchSecrets?.sadadCheckoutUrl || process.env.SADAD_CHECKOUT_URL;
 
-  if (liveEndpoint && /^https:\/\//.test(liveEndpoint)) {
+  if (envMode === 'live' && liveEndpoint && /^https:\/\//.test(liveEndpoint)) {
+    const url = new URL(liveEndpoint);
+    url.searchParams.set('ref', paymentReference);
+    url.searchParams.set(kind === 'reservation' ? 'reservationId' : 'orderId', input.orderId);
+    url.searchParams.set('amount', input.amount);
+    url.searchParams.set('currency', input.currency);
+    url.searchParams.set('returnUrl', `${input.returnOrigin}/menu/${input.restaurantId}`);
+    url.searchParams.set('sig', signatureToken);
+    if (input.provider === 'skipcash' && input.branchSecrets?.skipcashKeyId) {
+      url.searchParams.set('keyId', input.branchSecrets.skipcashKeyId);
+    }
+    if (input.provider === 'sadad' && input.branchSecrets?.sadadMerchantId) {
+      url.searchParams.set('merchantId', input.branchSecrets.sadadMerchantId);
+    }
+    return {
+      provider: input.provider,
+      paymentReference,
+      checkoutMode: 'hosted_redirect',
+      checkoutUrl: url.toString(),
+      signatureToken,
+    };
+  }
+
+  if (liveEndpoint && /^https:\/\//.test(liveEndpoint) && !input.branchSecrets?.gatewayEnvironment) {
     const url = new URL(liveEndpoint);
     url.searchParams.set('ref', paymentReference);
     url.searchParams.set(kind === 'reservation' ? 'reservationId' : 'orderId', input.orderId);
@@ -148,4 +175,58 @@ export async function createPaymentCheckoutSession(
     checkoutUrl: `${input.returnOrigin}${confirmPath}`,
     signatureToken,
   };
+}
+
+export function generatePosWebhookSecret(): string {
+  return `dz_whsec_${randomBytes(24).toString('hex')}`;
+}
+
+export function signPosWebhookPayload(payload: string, secret: string): string {
+  return createHmac('sha256', secret).update(payload, 'utf8').digest('hex');
+}
+
+/**
+ * Verifies inbound POS webhook authenticity via either:
+ * 1) HMAC-SHA256 signature header (`x-dingzi-signature` / `x-hub-signature-256` / `x-square-hmacsha256-signature`)
+ *    formatted as `sha256=<hex>` or raw `<hex>`, OR
+ * 2) `Authorization: Bearer <secret>` / `x-pos-secret: <secret>` (timing-safe comparison).
+ */
+export function verifyPosWebhookAuth(
+  rawPayload: string,
+  headers: {
+    signature?: string | null;
+    authorization?: string | null;
+    posSecretHeader?: string | null;
+  },
+  expectedSecret?: string | null,
+): boolean {
+  if (!expectedSecret || expectedSecret.length < 12) return false;
+
+  const rawSig = (headers.signature || '').trim();
+  if (rawSig) {
+    const cleanHex = rawSig.toLowerCase().startsWith('sha256=') ? rawSig.slice(7).trim() : rawSig;
+    if (/^[a-f0-9]{64}$/i.test(cleanHex)) {
+      const expectedHex = signPosWebhookPayload(rawPayload, expectedSecret);
+      const expectedBuf = Buffer.from(expectedHex, 'hex');
+      const providedBuf = Buffer.from(cleanHex, 'hex');
+      if (expectedBuf.length === providedBuf.length && timingSafeEqual(expectedBuf, providedBuf)) {
+        return true;
+      }
+    }
+  }
+
+  let bearer = (headers.posSecretHeader || '').trim();
+  if (!bearer && headers.authorization) {
+    const m = headers.authorization.match(/^Bearer\s+(.+)$/i);
+    if (m) bearer = m[1].trim();
+  }
+  if (bearer && bearer.length === expectedSecret.length) {
+    const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+    const providedBuf = Buffer.from(bearer, 'utf8');
+    if (expectedBuf.length === providedBuf.length && timingSafeEqual(expectedBuf, providedBuf)) {
+      return true;
+    }
+  }
+
+  return false;
 }

@@ -47,6 +47,9 @@ export const STARTER_MENU_TEMPLATES = [
 ] as const;
 export type StarterMenuTemplateId = (typeof STARTER_MENU_TEMPLATES)[number];
 
+export const KITCHEN_PRINTER_MODES = ['browser_slip', 'web_serial', 'http_epos'] as const;
+export type KitchenPrinterMode = (typeof KITCHEN_PRINTER_MODES)[number];
+
 export const venueConfigSchema = z
   .object({
     // Queue, Pagers, Waitlist & Reservation Rules
@@ -119,6 +122,9 @@ export const venueConfigSchema = z
     customTranslations: z.record(z.string().max(120), z.string().max(200)).optional(),
     onboardingTestRingVerifiedAt: z.string().trim().max(64).optional(),
     onboardingGuideDismissedAt: z.string().trim().max(64).optional(),
+    kitchenAutoPrintEnabled: z.boolean().optional(),
+    kitchenPrinterMode: z.enum(KITCHEN_PRINTER_MODES).optional(),
+    kitchenPrinterUrl: z.string().trim().max(240).optional(),
   })
   .strict();
 
@@ -168,6 +174,9 @@ export interface ResolvedVenueConfig {
   customTranslations: Record<string, string>;
   onboardingTestRingVerifiedAt: string;
   onboardingGuideDismissedAt: string;
+  kitchenAutoPrintEnabled: boolean;
+  kitchenPrinterMode: KitchenPrinterMode;
+  kitchenPrinterUrl: string;
 }
 
 export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
@@ -214,6 +223,9 @@ export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
   customTranslations: {},
   onboardingTestRingVerifiedAt: '',
   onboardingGuideDismissedAt: '',
+  kitchenAutoPrintEnabled: false,
+  kitchenPrinterMode: 'browser_slip',
+  kitchenPrinterUrl: '',
 };
 
 export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfig {
@@ -275,6 +287,9 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
     customTranslations: raw.customTranslations ? { ...raw.customTranslations } : {},
     onboardingTestRingVerifiedAt: raw.onboardingTestRingVerifiedAt || '',
     onboardingGuideDismissedAt: raw.onboardingGuideDismissedAt || '',
+    kitchenAutoPrintEnabled: raw.kitchenAutoPrintEnabled ?? DEFAULT_VENUE_CONFIG.kitchenAutoPrintEnabled,
+    kitchenPrinterMode: raw.kitchenPrinterMode ?? DEFAULT_VENUE_CONFIG.kitchenPrinterMode,
+    kitchenPrinterUrl: raw.kitchenPrinterUrl ?? DEFAULT_VENUE_CONFIG.kitchenPrinterUrl,
   };
 }
 

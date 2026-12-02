@@ -14,7 +14,10 @@ export function mountHttpSecurity(app: Express) {
     const origin = req.get('Origin');
     const expected = `${req.protocol}://${req.get('host')}`;
     const site = req.get('Sec-Fetch-Site');
-    if ((site && !['same-origin', 'none'].includes(site)) || (origin && origin !== expected)) {
+    if (
+      !req.path.startsWith('/api/webhooks/') &&
+      ((site && !['same-origin', 'none'].includes(site)) || (origin && origin !== expected))
+    ) {
       return res.status(403).json({ message: 'Requests must come from this application' });
     }
     next();

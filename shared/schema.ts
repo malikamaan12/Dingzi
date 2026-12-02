@@ -102,6 +102,13 @@ export type StaffRole = (typeof staffRoles)[number];
 export type EffectiveStaffRole = 'super_admin' | StaffRole;
 
 // Multi-Branch Tenant Brand Groups (PRD §2 & §3)
+export const saasPlanTiers = ['starter', 'growth', 'scale'] as const;
+export type SaasPlanTier = (typeof saasPlanTiers)[number];
+export const saasBillingCycles = ['monthly', 'annual'] as const;
+export type SaasBillingCycle = (typeof saasBillingCycles)[number];
+export const saasSubscriptionStatuses = ['trial', 'active', 'past_due', 'cancelled'] as const;
+export type SaasSubscriptionStatus = (typeof saasSubscriptionStatuses)[number];
+
 export const tenants = pgTable("tenants", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
@@ -109,6 +116,12 @@ export const tenants = pgTable("tenants", {
   ownerUserId: varchar("owner_user_id").references(() => users.id, { onDelete: "set null" }),
   status: varchar("status", { length: 24 }).notNull().default("active"),
   maxBranches: integer("max_branches").notNull().default(1),
+  planTier: varchar("plan_tier", { length: 24 }).notNull().default("growth"),
+  billingCycle: varchar("billing_cycle", { length: 16 }).notNull().default("monthly"),
+  monthlyRateQar: decimal("monthly_rate_qar", { precision: 10, scale: 2 }).notNull().default("599.00"),
+  subscriptionStatus: varchar("subscription_status", { length: 24 }).notNull().default("active"),
+  trialEndsAt: timestamp("trial_ends_at"),
+  nextBillingAt: timestamp("next_billing_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, table => [
@@ -125,6 +138,7 @@ export const restaurants = pgTable("restaurants", {
   name: text("name").notNull(),
   nameAr: text("name_ar"),
   slug: varchar("slug", { length: 120 }),
+  customDomain: varchar("custom_domain", { length: 160 }),
   theme: text("theme").notNull().default("e3"),
   brandAccentHex: varchar("brand_accent_hex", { length: 7 }),
   currency: varchar("currency").notNull().default("QAR"),
@@ -213,6 +227,7 @@ export const cafeProfileSchema = insertRestaurantSchema.pick({
   name: true,
   nameAr: true,
   slug: true,
+  customDomain: true,
   theme: true,
   brandAccentHex: true,
   currency: true,
@@ -244,6 +259,16 @@ export const cafeProfileSchema = insertRestaurantSchema.pick({
   name: z.string().trim().min(1).max(150),
   nameAr: z.string().trim().max(150).nullable().optional(),
   slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must use lowercase letters, numbers, and hyphens').max(120).nullable().optional(),
+  customDomain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/, 'Enter a valid domain like menu.venue.qa')
+    .max(160)
+    .or(z.literal(''))
+    .nullable()
+    .optional()
+    .transform(v => (v === '' ? null : v)),
   theme: z.enum(['dingzi', 'e3', 'forest', 'terracotta', 'ocean', 'plum']).optional(),
   brandAccentHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex color like #6236FF').nullable().optional(),
   currency: z.enum(SUPPORTED_CURRENCIES).optional(),
@@ -291,12 +316,15 @@ export type StaffAssignment = typeof staffAssignments.$inferSelect;
 
 export const branchPaymentConfigs = pgTable("branch_payment_configs", {
   restaurantId: varchar("restaurant_id").primaryKey().references(() => restaurants.id, { onDelete: "cascade" }),
+  gatewayEnvironment: varchar("gateway_environment", { length: 16 }).notNull().default("sandbox"),
   skipcashKeyId: text("skipcash_key_id"),
   skipcashSecretEnc: text("skipcash_secret_enc"),
   skipcashCheckoutUrl: text("skipcash_checkout_url"),
   sadadMerchantId: text("sadad_merchant_id"),
   sadadSecretEnc: text("sadad_secret_enc"),
   sadadCheckoutUrl: text("sadad_checkout_url"),
+  posProvider: varchar("pos_provider", { length: 32 }).notNull().default("generic"),
+  posWebhookSecretEnc: text("pos_webhook_secret_enc"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 export type BranchPaymentConfig = typeof branchPaymentConfigs.$inferSelect;
@@ -637,6 +665,9 @@ export const guestOrders = pgTable("guest_orders", {
   promoCode: varchar("promo_code", { length: 32 }),
   discountAmount: decimal("discount_amount", { precision: 10, scale: 2 }).notNull().default("0"),
   total: decimal("total", { precision: 10, scale: 2 }).notNull(),
+  refundedAmount: decimal("refunded_amount", { precision: 10, scale: 2 }).notNull().default("0"),
+  refundReason: text("refund_reason"),
+  refundedAt: timestamp("refunded_at"),
   lineItems: jsonb("line_items").$type<OrderLineItem[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   paidAt: timestamp("paid_at"),
@@ -928,12 +959,43 @@ export const promoCodes = pgTable(
 );
 export type PromoCode = typeof promoCodes.$inferSelect;
 
+export const saasInvoiceStatuses = ['open', 'paid', 'void'] as const;
+export type SaasInvoiceStatus = (typeof saasInvoiceStatuses)[number];
+
+export const saasInvoices = pgTable(
+  "saas_invoices",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    invoiceNumber: varchar("invoice_number", { length: 40 }).unique().notNull(),
+    planTier: varchar("plan_tier", { length: 24 }).notNull().default("growth"),
+    billingCycle: varchar("billing_cycle", { length: 16 }).notNull().default("monthly"),
+    amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+    currency: varchar("currency", { length: 10 }).notNull().default("QAR"),
+    status: varchar("status", { length: 16 }).notNull().default("open"),
+    periodStart: timestamp("period_start").notNull(),
+    periodEnd: timestamp("period_end").notNull(),
+    dueAt: timestamp("due_at").notNull(),
+    paidAt: timestamp("paid_at"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("saas_invoices_tenant_created_idx").on(table.tenantId, table.createdAt),
+    check("saas_invoices_status_check", sql`${table.status} in ('open', 'paid', 'void')`),
+  ],
+);
+export type SaasInvoice = typeof saasInvoices.$inferSelect;
+
 export type PublicCafe = Pick<
   Restaurant,
   | 'id'
   | 'name'
   | 'nameAr'
   | 'slug'
+  | 'customDomain'
   | 'theme'
   | 'brandAccentHex'
   | 'currency'

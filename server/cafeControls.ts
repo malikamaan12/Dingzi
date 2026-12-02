@@ -13,7 +13,7 @@ import { getManagedCafe, mediaOwner } from './accessControl';
 import { mountPricingControls } from './pricingControls';
 import { rateLimit } from './httpSecurity';
 const profileFields = [
-  'name','nameAr','slug','theme','brandAccentHex','currency','timezone','logoUrl','coverMediaUrl','coverMediaType',
+  'name','nameAr','slug','customDomain','theme','brandAccentHex','currency','timezone','logoUrl','coverMediaUrl','coverMediaType',
   'cuisineType','cuisineTypeAr','address','addressAr','phone','openingHours','openingHoursAr','openTime','closeTime',
   'venueConfig','orderingMode','paymentGateway','googleMapsReviewUrl',
   'reservationsEnabled','waitlistEnabled','driveThruEnabled','pagerMiniGameEnabled',
@@ -109,7 +109,12 @@ export function mountCafeControls(app: Express) {
         return cafe;
       });
       res.json(result);
-    } catch(e) { next(e); }
+    } catch(e: any) {
+      if (e?.code === '23505' || e?.cause?.code === '23505') {
+        return res.status(409).json({ message: 'That slug or custom domain is already claimed by another venue.' });
+      }
+      next(e);
+    }
   });
   app.get('/api/manager-menu', isAuthenticated, async (req: any, res, next) => {
     try {

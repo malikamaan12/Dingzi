@@ -5,7 +5,14 @@ import { mountHttpSecurity } from './httpSecurity';
 export async function createApiApplication() {
   const app = express();
   mountHttpSecurity(app);
-  const json = express.json({ limit: '1mb' });
+  const json = express.json({
+    limit: '1mb',
+    verify: (req: any, _res, buf) => {
+      if (req.url?.startsWith('/api/webhooks/')) {
+        req.rawBody = buf.toString('utf8');
+      }
+    },
+  });
   app.use((req, res, next) => req.path.startsWith('/objects/') ? next() : json(req, res, next));
   app.use(express.urlencoded({ extended: false, limit: '100kb' }));
   app.use((req, res, next) => {

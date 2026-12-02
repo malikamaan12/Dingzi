@@ -72,7 +72,11 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
       if (!publicMenuRequestAllowed(request)) return blockedPublicMenuRequest(request);
       // Ignore manually replayed staff credentials on the customer origin.
       const headers = new Headers(request.headers);
-      headers.delete('Cookie'); headers.delete('Authorization'); headers.delete('X-Cafe-Context');
+      headers.delete('Cookie');
+      if (!url.pathname.startsWith('/api/webhooks/pos/')) {
+        headers.delete('Authorization');
+      }
+      headers.delete('X-Cafe-Context');
       request = new Request(request, { headers });
     } else if (env.APPLICATION_SURFACE !== 'management') {
       return Response.json({ message: 'Application surface is not configured' }, { status: 503 });

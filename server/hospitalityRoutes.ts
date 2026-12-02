@@ -11,12 +11,14 @@ import { mountSuperAdminLifecycleRoutes } from './hospitality/superAdminLifecycl
 import { mountTableCompanionRoutes } from './hospitality/tableCompanionRoutes';
 import { mountOnboardingRoutes } from './hospitality/onboardingRoutes';
 import { mountMenuCsvAndPromoRoutes } from './hospitality/menuCsvAndPromoRoutes';
+import { mountPosDomainsAndSaasRoutes } from './hospitality/posDomainsAndSaasRoutes';
 
 export function mountHospitalityRoutes(app: Express) {
   mountPlatformSettingsRoutes(app);
   mountSuperAdminLifecycleRoutes(app);
   mountOnboardingRoutes(app);
   mountMenuCsvAndPromoRoutes(app);
+  mountPosDomainsAndSaasRoutes(app);
   mountPublicGuestOrdersRoutes(app);
   mountPublicPagerAndTableRoutes(app);
   mountTableCompanionRoutes(app);

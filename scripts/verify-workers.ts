@@ -663,6 +663,111 @@ try {
     items:[{ menuItemId:csvDish.id, quantity:2, modifiers:{} }],
   },'',409);
   checks.push('Bulk bilingual CSV menu import, idempotent re-import price updates, public promo validation, cent-accurate order discounts, and row-locked maxUses limits work end-to-end.');
+
+  // End-to-End POS Auto-Sync Webhook (HMAC + Idempotency), Partial/Full Order Refunds, Custom Domains, Bundled 3G/4G Venue Load & SaaS Billing
+  const vaultUpdated = (await request(first,'PUT','/api/hospitality/payment-config',{
+    gatewayEnvironment:'live',
+    posProvider:'foodics',
+    generatePosSecret:true,
+  },oryxOwnerLogin.cookie)).data;
+  assert.equal(vaultUpdated.gatewayEnvironment,'live');
+  assert.equal(vaultUpdated.posProvider,'foodics');
+  assert.ok(vaultUpdated.generatedPosSecretPlain?.startsWith('dz_whsec_'));
+
+  const foodicsPayload = {
+    reference:'FDX-9081',
+    type:1,
+    customer:{ name:'Fatima Al-Kuwari', phone:'+97455112233' },
+    table:{ name:'T2' },
+    products:[
+      { product:{ name:'Iced Matcha Cloud' }, quantity:2, unit_price:35, total_price:70, notes:'Less ice' },
+    ],
+    total_price:70,
+  };
+  // Reject unsigned POS webhook on public origin
+  await request(publicInstance,'POST',`/api/webhooks/pos/${provisionedOryx.cafe.id}`,foodicsPayload,'',401);
+
+  const { createHmac } = await import('node:crypto');
+  const rawFoodicsJson = JSON.stringify(foodicsPayload);
+  const foodicsSig = createHmac('sha256', vaultUpdated.generatedPosSecretPlain).update(rawFoodicsJson, 'utf8').digest('hex');
+  const posSynced1 = (await request(publicInstance,'POST',`/api/webhooks/pos/${provisionedOryx.cafe.id}`,foodicsPayload,'',201,{
+    'X-Dingzi-Signature':`sha256=${foodicsSig}`,
+  })).data;
+  assert.equal(posSynced1.idempotentReplay,false);
+  assert.equal(posSynced1.order.paymentProvider,'external_pos');
+  assert.equal(posSynced1.order.total,'70.00');
+  assert.equal(posSynced1.pager.ticketCode,'FDX-9081');
+
+  // Replay same POS invoice -> idempotent 200 OK without duplicate KDS ticket
+  const posSynced2 = (await request(publicInstance,'POST',`/api/webhooks/pos/${provisionedOryx.cafe.id}`,foodicsPayload,'',200,{
+    Authorization:`Bearer ${vaultUpdated.generatedPosSecretPlain}`,
+  })).data;
+  assert.equal(posSynced2.idempotentReplay,true);
+  assert.equal(posSynced2.order.id,posSynced1.order.id);
+
+  // Partial + Full Order Refunds on settled promo order (56.00 QAR)
+  await request(second,'POST',`/api/hospitality/orders/${promoOrderRes.order.id}/payment-status`,{ paymentStatus:'paid' },oryxOwnerLogin.cookie);
+  const partialRefund = (await request(first,'POST',`/api/hospitality/orders/${promoOrderRes.order.id}/refund`,{
+    refundAmount:'16.00',
+    reason:'Item adjustment',
+  },oryxOwnerLogin.cookie)).data.order;
+  assert.equal(partialRefund.paymentStatus,'paid');
+  assert.equal(partialRefund.refundedAmount,'16.00');
+
+  const fullRefund = (await request(second,'POST',`/api/hospitality/orders/${promoOrderRes.order.id}/refund`,{
+    refundAmount:'40.00',
+    reason:'Remaining balance refund',
+  },oryxOwnerLogin.cookie)).data.order;
+  assert.equal(fullRefund.paymentStatus,'refunded');
+  assert.equal(fullRefund.refundedAmount,'56.00');
+  await request(first,'POST',`/api/hospitality/orders/${promoOrderRes.order.id}/refund`,{
+    refundAmount:'1.00',
+    reason:'Over refund attempt',
+  },oryxOwnerLogin.cookie,409);
+
+  // Custom Domain mapping + Single-Roundtrip 3G/4G QR Bundle
+  await request(second,'POST','/api/restaurant',{
+    name:provisionedOryx.cafe.name,
+    customDomain:'menu.oryxroastery.qa',
+  },oryxOwnerLogin.cookie);
+  const domainBundle = (await request(publicInstance,'GET','/api/public/venue-by-domain?domain=menu.oryxroastery.qa&bundle=1')).data;
+  assert.equal(domainBundle.restaurant.id,provisionedOryx.cafe.id);
+  assert.ok(Array.isArray(domainBundle.menu?.items) && domainBundle.menu.items.length >= 6);
+  assert.ok(Array.isArray(domainBundle.hospitality?.tables) && domainBundle.hospitality.tables.length >= 4);
+
+  const slugBundle = (await request(publicInstance,'GET',`/api/public/venue-by-slug/${provisionedOryx.cafe.slug}?bundle=1`)).data;
+  assert.equal(slugBundle.restaurant.id,provisionedOryx.cafe.id);
+  assert.ok(Array.isArray(slugBundle.menu?.categories) && slugBundle.menu.categories.length >= 3);
+
+  // SaaS Subscription Billing (Super-Admin plan update + invoice issue + mark paid + Tenant Owner read)
+  const oryxTenantId = provisionedOryx.cafe.tenantId;
+  const updatedPlan = (await request(first,'PATCH',`/api/super-admin/tenants/${oryxTenantId}/billing`,{
+    planTier:'scale',
+    billingCycle:'monthly',
+    monthlyRateQar:'1199.00',
+    maxBranches:10,
+    subscriptionStatus:'active',
+  },platformCookie)).data.tenant;
+  assert.equal(updatedPlan.planTier,'scale');
+  assert.equal(updatedPlan.maxBranches,10);
+
+  const issuedInvoice = (await request(second,'POST',`/api/super-admin/tenants/${oryxTenantId}/invoices`,{
+    status:'open',
+  },platformCookie,201)).data.invoice;
+  assert.equal(issuedInvoice.amount,'1199.00');
+  assert.equal(issuedInvoice.status,'open');
+
+  const paidInvoice = (await request(first,'PATCH',`/api/super-admin/saas-invoices/${issuedInvoice.id}`,{
+    status:'paid',
+  },platformCookie)).data.invoice;
+  assert.equal(paidInvoice.status,'paid');
+  assert.ok(paidInvoice.paidAt);
+
+  const ownerSaasView = (await request(second,'GET','/api/hospitality/saas-billing',undefined,oryxOwnerLogin.cookie)).data;
+  assert.equal(ownerSaasView.tenant.planTier,'scale');
+  assert.equal(ownerSaasView.invoices[0].id,issuedInvoice.id);
+  assert.equal(ownerSaasView.invoices[0].status,'paid');
+  checks.push('HMAC-signed POS auto-sync webhooks with idempotent replay, partial & full order refunds, custom domain + 3G/4G single-roundtrip QR bundles, and SaaS subscription billing/invoicing work end-to-end.');
   for (let i=0;i<5;i++) await request(i%2 ? first : second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,400);
   await request(second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,429);
   for (let i=0;i<10;i++) await request(i%2 ? first : second,'POST','/api/login',{ email:'manager@test.cafe',password:'wrong-password' },'',401,{'CF-Connecting-IP':`192.0.2.${30+i}`});

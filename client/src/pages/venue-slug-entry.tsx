@@ -52,20 +52,36 @@ export function VenueBySlugEntry() {
   const [, navigate] = useLocation();
   const slug = params?.slug || '';
 
-  const query = useQuery<{ restaurant: { id: string } }>({
+  useEffect(() => {
+    // Preload customer-menu chunk in parallel with single-roundtrip venue bundle on 3G/4G
+    void import('@/pages/customer-menu');
+  }, []);
+
+  const query = useQuery<{
+    restaurant: { id: string };
+    menu?: unknown;
+    hospitality?: unknown;
+  }>({
     enabled: Boolean(slug),
     queryKey: ['/api/public/venue-by-slug', slug],
     queryFn: async () => {
-      const res = await fetch(`/api/public/venue-by-slug/${slug}`);
+      const res = await fetch(`/api/public/venue-by-slug/${encodeURIComponent(slug)}?bundle=1`);
       if (!res.ok) throw new Error('Venue not found');
       return res.json();
     },
   });
 
   useEffect(() => {
-    if (query.data?.restaurant?.id) {
+    const id = query.data?.restaurant?.id;
+    if (id) {
+      if (query.data?.menu) {
+        queryClient.setQueryData(['/api/menu/public', id], query.data.menu);
+      }
+      if (query.data?.hospitality) {
+        queryClient.setQueryData(['/api/public/hospitality', id], query.data.hospitality);
+      }
       const search = window.location.search || '';
-      navigate(`/menu/${query.data.restaurant.id}${search}`, { replace: true });
+      navigate(`/menu/${id}${search}`, { replace: true });
     }
   }, [query.data, navigate]);
 

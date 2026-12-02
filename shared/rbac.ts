@@ -215,12 +215,12 @@ export function staffActionAllowed(
     }
   }
 
-  // Counter POS Order Creation & Pay-at-Venue Settlement
+  // Counter POS Order Creation & Pay-at-Venue Settlement / Refunds
   if (capabilities.canSettlePos) {
     if (
       method === 'POST' &&
       (path === '/api/hospitality/orders' ||
-        /^\/api\/hospitality\/orders\/[^/]+\/payment-status$/.test(path))
+        /^\/api\/hospitality\/orders\/[^/]+\/(?:payment-status|refund)$/.test(path))
     ) {
       return true;
     }

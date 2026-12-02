@@ -34,9 +34,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { printWelcomeHandoffSheet } from '@/lib/printWelcomeHandoffSheet';
+import { printSaasTaxInvoice } from '@/components/super-admin/SaasBillingPanel';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import type { StarterMenuTemplateId } from '@shared/venueConfig';
-import type { OrderingMode } from '@shared/schema';
+import type { OrderingMode, SaasInvoice, Tenant } from '@shared/schema';
 
 interface TenantBranchSummary {
   id: string;
@@ -110,6 +111,14 @@ export default function AdminPortfolioPage() {
   const portfolioQuery = useQuery<TenantAnalyticsResponse>({
     queryKey: ['/api/hospitality/tenant-analytics'],
     refetchInterval: 8_000,
+  });
+
+  const saasBillingQuery = useQuery<{
+    tenant: Tenant | null;
+    branchCount: number;
+    invoices: SaasInvoice[];
+  }>({
+    queryKey: ['/api/hospitality/saas-billing'],
   });
 
   useRealtimeStream('/api/hospitality/stream', () => {
@@ -251,6 +260,62 @@ export default function AdminPortfolioPage() {
       </section>
 
       {/* Group KPI Pulse */}
+      {saasBillingQuery.data?.tenant && (
+        <section
+          data-testid="section-tenant-saas-plan"
+          className="rounded-2xl border bg-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="text-sm font-display">
+                dingzi {(saasBillingQuery.data.tenant.planTier || 'growth').toUpperCase()} Subscription
+              </strong>
+              <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] uppercase text-[11px]">
+                {saasBillingQuery.data.tenant.billingCycle} · {saasBillingQuery.data.tenant.monthlyRateQar} QAR/mo
+              </Badge>
+              <Badge
+                className={
+                  saasBillingQuery.data.tenant.subscriptionStatus === 'active'
+                    ? 'bg-[#C8FF42] text-[#17132E] border-0 font-bold'
+                    : 'bg-[#6236FF] text-white border-0'
+                }
+              >
+                {saasBillingQuery.data.tenant.subscriptionStatus}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Branch Quota: <strong className="font-mono text-foreground">{branches.length}/{maxBranches}</strong>
+              {saasBillingQuery.data.tenant.nextBillingAt && (
+                <span>
+                  {' '}
+                  · Next renewal {new Date(saasBillingQuery.data.tenant.nextBillingAt).toLocaleDateString('en-GB')}
+                </span>
+              )}
+            </p>
+          </div>
+
+          {saasBillingQuery.data.invoices.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {saasBillingQuery.data.invoices.slice(0, 2).map(inv => (
+                <Button
+                  key={inv.id}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => printSaasTaxInvoice(inv, groupName)}
+                  className="min-h-11 rounded-xl cursor-pointer gap-1.5 font-mono text-xs"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#6236FF]" />
+                  <span>
+                    {inv.invoiceNumber} ({inv.status})
+                  </span>
+                </Button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {totals && (
         <section className="grid grid-cols-2 lg:grid-cols-6 gap-3 sm:gap-4" role="status" aria-live="polite">
           <div className="rounded-2xl border bg-card p-4 space-y-1">

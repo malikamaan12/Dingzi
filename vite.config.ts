@@ -20,6 +20,8 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes("node_modules/@radix-ui")) return "radix-ui";
           if (id.includes("node_modules/@tanstack")) return "tanstack-query";
+          if (id.includes("node_modules/gsap")) return "gsap";
+          if (id.includes("node_modules/lucide-react")) return "icons";
         },
       },
     },

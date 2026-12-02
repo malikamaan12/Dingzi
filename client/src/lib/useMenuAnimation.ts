@@ -1,5 +1,12 @@
-import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
-import { gsap } from 'gsap';
+import { useEffect, useState, type RefObject } from 'react';
+
+let gsapModulePromise: Promise<typeof import('gsap')> | null = null;
+function loadGsap() {
+  if (!gsapModulePromise) {
+    gsapModulePromise = import('gsap');
+  }
+  return gsapModulePromise;
+}
 
 export function useMenuMotionPreference() {
   const [paused, setPaused] = useState(() => {
@@ -22,40 +29,83 @@ export function useMenuMotionPreference() {
 }
 
 export function useMenuAnimation(scope: RefObject<HTMLDivElement>, detail: HTMLDivElement | null, enabled: boolean, cafeId: string | undefined, menuKey: string, detailKey: string | null) {
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!enabled || !scope.current || !cafeId) return;
-    const context = gsap.context(() => {
-      gsap.from('.guest-top, .guest-welcome, .guest-search, .guest-categories', { y: 18, opacity: 0, duration: .65, stagger: .09, ease: 'power3.out', clearProps: 'transform,opacity' });
-    }, scope);
-    return () => context.revert();
+    let cancelled = false;
+    let ctx: { revert: () => void } | null = null;
+    void loadGsap().then(({ gsap }) => {
+      if (cancelled || !scope.current) return;
+      ctx = gsap.context(() => {
+        gsap.from('.guest-top, .guest-welcome, .guest-search, .guest-categories', {
+          y: 12,
+          opacity: 0.85,
+          duration: 0.45,
+          stagger: 0.06,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        });
+      }, scope);
+    });
+    return () => {
+      cancelled = true;
+      ctx?.revert();
+    };
   }, [enabled, cafeId, scope]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!enabled || !scope.current) return;
-    const cards = Array.from(scope.current.querySelectorAll<HTMLElement>('.guest-item'));
-    if (!cards.length) return;
-    const context = gsap.context(() => { gsap.set(cards, { opacity: 0 }); }, scope);
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach((entry, index) => {
-        if (!entry.isIntersecting) return;
-        observer.unobserve(entry.target);
-        context.add(() => {
-          gsap.to(entry.target, { opacity: 1, duration: .45, delay: Math.min(index * .055, .2), ease: 'power2.out', clearProps: 'opacity' });
-          gsap.from(entry.target.querySelectorAll('.guest-item-body, .guest-image-open'), { y: 19, duration: .7, delay: Math.min(index * .055, .2), stagger: .07, ease: 'power3.out', clearProps: 'transform' });
-        });
-      });
-    }, { threshold: .08 });
-    cards.forEach(card => observer.observe(card));
-    return () => { observer.disconnect(); context.revert(); };
+    let cancelled = false;
+    let observer: IntersectionObserver | null = null;
+    let ctx: { add: (fn: () => void) => void; revert: () => void } | null = null;
+    void loadGsap().then(({ gsap }) => {
+      if (cancelled || !scope.current) return;
+      const cards = Array.from(scope.current.querySelectorAll<HTMLElement>('.guest-item'));
+      if (!cards.length) return;
+      ctx = gsap.context(() => {}, scope);
+      observer = new IntersectionObserver(
+        entries => {
+          entries.forEach((entry, index) => {
+            if (!entry.isIntersecting) return;
+            observer?.unobserve(entry.target);
+            ctx?.add(() => {
+              gsap.from(entry.target.querySelectorAll('.guest-item-body, .guest-image-open'), {
+                y: 12,
+                duration: 0.45,
+                delay: Math.min(index * 0.04, 0.16),
+                stagger: 0.05,
+                ease: 'power2.out',
+                clearProps: 'transform',
+              });
+            });
+          });
+        },
+        { threshold: 0.08 },
+      );
+      cards.forEach(card => observer?.observe(card));
+    });
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      ctx?.revert();
+    };
   }, [enabled, menuKey, cafeId, scope]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!enabled || !detailKey || !detail) return;
-    const context = gsap.context(() => {
-      // Animate decoration, never move choice controls beneath a finger.
-      gsap.from('.guest-detail-image .guest-art-plate, .guest-detail-image > img, .guest-detail-description, .guest-detail-tags, .guest-detail-note, .guest-customization-note', { y: 12, opacity: 0, duration: .4, stagger: .035, ease: 'power3.out', clearProps: 'transform,opacity' });
-      gsap.from('.guest-detail-footer', { opacity: 0, duration: .55, delay: .25, clearProps: 'opacity' });
-    }, detail);
-    return () => context.revert();
+    let cancelled = false;
+    let ctx: { revert: () => void } | null = null;
+    void loadGsap().then(({ gsap }) => {
+      if (cancelled || !detail) return;
+      ctx = gsap.context(() => {
+        gsap.from(
+          '.guest-detail-image .guest-art-plate, .guest-detail-image > img, .guest-detail-description, .guest-detail-tags, .guest-detail-note, .guest-customization-note',
+          { y: 10, opacity: 0, duration: 0.35, stagger: 0.03, ease: 'power2.out', clearProps: 'transform,opacity' },
+        );
+      }, detail);
+    });
+    return () => {
+      cancelled = true;
+      ctx?.revert();
+    };
   }, [enabled, detailKey, detail]);
 }

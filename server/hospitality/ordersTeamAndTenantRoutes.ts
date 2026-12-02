@@ -8,7 +8,13 @@ import { isAuthenticated } from '../localAuth';
 import { getManagedCafe } from '../accessControl';
 import { publishRealtimeEvent } from '../realtimeHub';
 import { withTenantRlsTransaction } from '../rlsContext';
-import { encryptGatewaySecret, maskGatewayValue, signGatewayPayload } from '../payments/gateways';
+import {
+  decryptGatewaySecret,
+  encryptGatewaySecret,
+  generatePosWebhookSecret,
+  maskGatewayValue,
+  signGatewayPayload,
+} from '../payments/gateways';
 import { customizationTotal } from '@shared/menuCustomization';
 import {
   branchPaymentConfigs,
@@ -232,6 +238,86 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
     }
   });
 
+  app.post('/api/hospitality/orders/:id/refund', isAuthenticated, async (req: any, res, next) => {
+    try {
+      const cafe = await getManagedCafe(req);
+      if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const orderId = z.string().uuid().parse(req.params.id);
+      const body = z
+        .object({
+          refundAmount: z.union([z.number(), z.string()]).optional(),
+          reason: z.string().trim().min(2).max(300),
+        })
+        .strict()
+        .parse(req.body);
+
+      const updated = await db.transaction(async tx => {
+        const [existing] = await tx
+          .select()
+          .from(guestOrders)
+          .where(and(eq(guestOrders.id, orderId), eq(guestOrders.restaurantId, cafe.id)))
+          .for('update');
+        if (!existing) {
+          throw Object.assign(new Error('Order not found in this branch'), { status: 404 });
+        }
+        if (existing.paymentStatus !== 'paid' && existing.paymentStatus !== 'refunded') {
+          throw Object.assign(new Error('Only paid orders can be refunded.'), { status: 400 });
+        }
+
+        const totalCents = Math.round(Number(existing.total || 0) * 100);
+        const alreadyRefundedCents = Math.round(Number(existing.refundedAmount || 0) * 100);
+        const remainingCents = Math.max(0, totalCents - alreadyRefundedCents);
+        if (remainingCents <= 0) {
+          throw Object.assign(new Error('This order has already been refunded in full.'), { status: 409 });
+        }
+
+        const requestedCents =
+          body.refundAmount !== undefined && String(body.refundAmount).trim() !== ''
+            ? Math.round(Number(body.refundAmount) * 100)
+            : remainingCents;
+
+        if (!Number.isFinite(requestedCents) || requestedCents <= 0) {
+          throw Object.assign(new Error('Refund amount must be greater than zero.'), { status: 400 });
+        }
+        if (requestedCents > remainingCents) {
+          throw Object.assign(
+            new Error(`Refund exceeds remaining balance (${(remainingCents / 100).toFixed(2)} ${existing.currency}).`),
+            { status: 400 },
+          );
+        }
+
+        const nextRefundedCents = alreadyRefundedCents + requestedCents;
+        const isFullRefund = nextRefundedCents >= totalCents;
+        const combinedReason = existing.refundReason
+          ? `${existing.refundReason} · ${body.reason}`
+          : body.reason;
+
+        const [row] = await tx
+          .update(guestOrders)
+          .set({
+            refundedAmount: (nextRefundedCents / 100).toFixed(2),
+            refundReason: combinedReason.slice(0, 500),
+            refundedAt: new Date(),
+            paymentStatus: isFullRefund ? 'refunded' : 'paid',
+          })
+          .where(eq(guestOrders.id, existing.id))
+          .returning();
+        return row;
+      });
+
+      publishRealtimeEvent([`branch:${cafe.id}`], {
+        type: 'order.paid',
+        branchId: cafe.id,
+        data: { order: updated },
+      });
+
+      res.json({ order: updated });
+    } catch (e: any) {
+      if (e?.status) return res.status(e.status).json({ message: e.message });
+      next(e);
+    }
+  });
+
   // ===== ISOLATED ENCRYPTED MERCHANT PAYMENT CREDENTIALS VAULT =====
 
   app.get('/api/hospitality/payment-config', isAuthenticated, async (req: any, res, next) => {
@@ -243,13 +329,18 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         .from(branchPaymentConfigs)
         .where(eq(branchPaymentConfigs.restaurantId, cafe.id));
 
+      const plainPosSecret = decryptGatewaySecret(cfg?.posWebhookSecretEnc);
       res.json({
+        gatewayEnvironment: cfg?.gatewayEnvironment === 'live' ? 'live' : 'sandbox',
         skipcashKeyMasked: maskGatewayValue(cfg?.skipcashKeyId),
         hasSkipcashSecret: Boolean(cfg?.skipcashSecretEnc),
         skipcashCheckoutUrl: cfg?.skipcashCheckoutUrl || '',
         sadadMerchantMasked: maskGatewayValue(cfg?.sadadMerchantId),
         hasSadadSecret: Boolean(cfg?.sadadSecretEnc),
         sadadCheckoutUrl: cfg?.sadadCheckoutUrl || '',
+        posProvider: cfg?.posProvider || 'generic',
+        hasPosWebhookSecret: Boolean(cfg?.posWebhookSecretEnc),
+        posWebhookSecretMasked: maskGatewayValue(plainPosSecret),
         updatedAt: cfg?.updatedAt || null,
       });
     } catch (e) {
@@ -263,12 +354,16 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
       const body = z
         .object({
+          gatewayEnvironment: z.enum(['sandbox', 'live']).optional(),
           skipcashKeyId: z.string().trim().max(160).optional().nullable(),
           skipcashSecret: z.string().trim().max(240).optional().nullable(),
           skipcashCheckoutUrl: z.string().trim().url().max(400).or(z.literal('')).optional().nullable(),
           sadadMerchantId: z.string().trim().max(160).optional().nullable(),
           sadadSecret: z.string().trim().max(240).optional().nullable(),
           sadadCheckoutUrl: z.string().trim().url().max(400).or(z.literal('')).optional().nullable(),
+          posProvider: z.enum(['generic', 'foodics', 'square', 'odoo']).optional(),
+          posWebhookSecret: z.string().trim().max(240).optional().nullable(),
+          generatePosSecret: z.boolean().optional(),
         })
         .strict()
         .parse(req.body);
@@ -278,8 +373,23 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         .from(branchPaymentConfigs)
         .where(eq(branchPaymentConfigs.restaurantId, cafe.id));
 
+      let generatedPosSecretPlain: string | null = null;
+      let nextPosSecretEnc = existing?.posWebhookSecretEnc || null;
+      if (body.generatePosSecret) {
+        generatedPosSecretPlain = generatePosWebhookSecret();
+        nextPosSecretEnc = encryptGatewaySecret(generatedPosSecretPlain);
+      } else if (body.posWebhookSecret !== undefined) {
+        nextPosSecretEnc =
+          body.posWebhookSecret && body.posWebhookSecret.length > 0
+            ? encryptGatewaySecret(body.posWebhookSecret)
+            : body.posWebhookSecret === ''
+              ? null
+              : existing?.posWebhookSecretEnc || null;
+      }
+
       const values = {
         restaurantId: cafe.id,
+        gatewayEnvironment: body.gatewayEnvironment || (existing?.gatewayEnvironment === 'live' ? 'live' : 'sandbox'),
         skipcashKeyId:
           body.skipcashKeyId !== undefined ? body.skipcashKeyId || null : existing?.skipcashKeyId || null,
         skipcashSecretEnc:
@@ -302,6 +412,8 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
               : existing?.sadadSecretEnc || null,
         sadadCheckoutUrl:
           body.sadadCheckoutUrl !== undefined ? body.sadadCheckoutUrl || null : existing?.sadadCheckoutUrl || null,
+        posProvider: body.posProvider || (existing?.posProvider as any) || 'generic',
+        posWebhookSecretEnc: nextPosSecretEnc,
         updatedAt: new Date(),
       };
 
@@ -310,13 +422,19 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         .values(values)
         .onConflictDoUpdate({ target: branchPaymentConfigs.restaurantId, set: values });
 
+      const resolvedPosPlain = generatedPosSecretPlain || decryptGatewaySecret(values.posWebhookSecretEnc);
       res.json({
+        gatewayEnvironment: values.gatewayEnvironment,
         skipcashKeyMasked: maskGatewayValue(values.skipcashKeyId),
         hasSkipcashSecret: Boolean(values.skipcashSecretEnc),
         skipcashCheckoutUrl: values.skipcashCheckoutUrl || '',
         sadadMerchantMasked: maskGatewayValue(values.sadadMerchantId),
         hasSadadSecret: Boolean(values.sadadSecretEnc),
         sadadCheckoutUrl: values.sadadCheckoutUrl || '',
+        posProvider: values.posProvider,
+        hasPosWebhookSecret: Boolean(values.posWebhookSecretEnc),
+        posWebhookSecretMasked: maskGatewayValue(resolvedPosPlain),
+        generatedPosSecretPlain,
         updatedAt: values.updatedAt,
       });
     } catch (e) {

@@ -326,23 +326,27 @@ export function mountTableCompanionRoutes(app: Express) {
 
       const paidOrders = dayOrders.filter(o => o.paymentStatus === 'paid');
       const unpaidOrders = dayOrders.filter(o => o.paymentStatus === 'pay_at_venue');
-      const refundedOrders = dayOrders.filter(o => o.paymentStatus === 'refunded');
+      const refundedOrders = dayOrders.filter(
+        o => o.paymentStatus === 'refunded' || Number(o.refundedAmount || 0) > 0,
+      );
 
       const cfg = resolveVenueConfig(cafe.venueConfig);
       let netSubtotalCents = 0;
       let grossPaidCents = 0;
       for (const o of paidOrders) {
-        netSubtotalCents += Math.round(Number(o.subtotal) * 100);
-        grossPaidCents += Math.round(Number(o.total) * 100);
+        const partialRefundCents = Math.round(Number(o.refundedAmount || 0) * 100);
+        netSubtotalCents += Math.max(0, Math.round(Number(o.subtotal) * 100) - partialRefundCents);
+        grossPaidCents += Math.max(0, Math.round(Number(o.total) * 100) - partialRefundCents);
       }
       const feeSplit = computeOrderTotalsWithVenueFees(netSubtotalCents, cfg);
 
       const byChannel: Record<string, { count: number; total: string }> = {};
       for (const o of paidOrders) {
+        const netOrderTotal = Math.max(0, Number(o.total) - Number(o.refundedAmount || 0));
         const prev = byChannel[o.channel] || { count: 0, total: '0.00' };
         byChannel[o.channel] = {
           count: prev.count + 1,
-          total: (Number(prev.total) + Number(o.total)).toFixed(2),
+          total: (Number(prev.total) + netOrderTotal).toFixed(2),
         };
       }
 
@@ -375,7 +379,13 @@ export function mountTableCompanionRoutes(app: Express) {
         serviceCollected: feeSplit.serviceChargeAmount,
         grossPaidTotal: (grossPaidCents / 100).toFixed(2),
         unpaidOpenTotal: unpaidOrders.reduce((s, o) => s + Number(o.total), 0).toFixed(2),
-        refundedTotal: refundedOrders.reduce((s, o) => s + Number(o.total), 0).toFixed(2),
+        refundedTotal: refundedOrders
+          .reduce(
+            (s, o) =>
+              s + (Number(o.refundedAmount || 0) > 0 ? Number(o.refundedAmount) : Number(o.total)),
+            0,
+          )
+          .toFixed(2),
         byChannel,
         ticketsTotal: dayTickets.length,
         collectedCount: dayTickets.filter(t => t.status === 'collected').length,

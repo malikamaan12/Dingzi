@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { OpenCafeAccount } from '@/components/open-cafe-account';
 import PermanentMenuQR from '@/components/permanent-menu-qr';
+import { SaasBillingPanel } from '@/components/super-admin/SaasBillingPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -823,6 +824,14 @@ export default function SuperAdminDashboard() {
             <Network className="w-4 h-4" />
             <span>Brand Groups ({totals?.tenantGroupsCount ?? 0})</span>
           </TabsTrigger>
+          <TabsTrigger
+            value="billing"
+            data-testid="tab-saas-billing"
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5"
+          >
+            <Receipt className="w-4 h-4" />
+            <span>SaaS Billing</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="venues" className="space-y-4">
@@ -1024,6 +1033,10 @@ export default function SuperAdminDashboard() {
 
         <TabsContent value="tenants">
           <MultiBranchTenantGroupsPanel restaurants={restaurants || []} />
+        </TabsContent>
+
+        <TabsContent value="billing">
+          <SaasBillingPanel />
         </TabsContent>
       </Tabs>
 

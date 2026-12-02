@@ -40,6 +40,8 @@ export interface BrandReceiptOrderData {
   subtotal: string;
   promoCode?: string | null;
   discountAmount?: string | null;
+  refundedAmount?: string | null;
+  refundReason?: string | null;
   total: string;
   lineItems: OrderLineItem[];
   roundsCount?: number;
@@ -291,6 +293,11 @@ export function buildStandaloneReceiptHtml(params: {
           <span>TOTAL / الإجمالي</span>
           <span class="amt">${escapeHtml(fees.total)} ${escapeHtml(order.currency)} (${escapeHtml(arCur)})</span>
         </div>
+        ${
+          Number(order.refundedAmount || 0) > 0
+            ? `<div class="trow" style="color:#B91C1C;font-weight:700;margin-top:4px;"><span>Refunded / مسترد${order.refundReason ? ` (${escapeHtml(order.refundReason)})` : ''}</span><span class="amt">-${escapeHtml(Number(order.refundedAmount).toFixed(2))} ${escapeHtml(order.currency)}</span></div>`
+            : ''
+        }
       </div>
 
       <div class="ftr">

@@ -8,8 +8,11 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  Printer,
   RotateCcw,
   Search,
+  Settings2,
+  Usb,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -17,13 +20,35 @@ import { DingziMark } from '@/components/staff-brand';
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
 import { LiveTableServiceBanner } from '@/components/hospitality/LiveTableServiceBanner';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { useManagerMenu } from '@/lib/managerMenu';
+import { useManagerMenu, updateManagerMenu } from '@/lib/managerMenu';
 import { playStaffArrivalChime } from '@/lib/pagerAudio';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import {
+  buildChitFromTicketAndOrder,
+  connectWebSerialPrinter,
+  disconnectWebSerialPrinter,
+  hasAutoPrintedTicket,
+  isWebSerialConnected,
+  isWebSerialSupported,
+  loadLocalPrinterSettings,
+  markTicketAutoPrinted,
+  printKitchenChit,
+  saveLocalPrinterSettings,
+  type LocalPrinterSettings,
+} from '@/lib/silentKitchenPrinter';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import type { GuestOrder, PagerTicket, ServiceBay } from '@shared/schema';
+import { resolveVenueConfig, type KitchenPrinterMode } from '@shared/venueConfig';
 
 export default function AdminStationPage() {
   const { toast } = useToast();
@@ -35,6 +60,32 @@ export default function AdminStationPage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [stockSearch, setStockSearch] = useState('');
   const [lastBumped, setLastBumped] = useState<{ id: string; code: string; expiresAt: number } | null>(null);
+  const [printerModalOpen, setPrinterModalOpen] = useState(false);
+  const [serialReady, setSerialReady] = useState(() => isWebSerialConnected());
+  const [printerSettings, setPrinterSettings] = useState<LocalPrinterSettings>(() =>
+    loadLocalPrinterSettings(),
+  );
+
+  useEffect(() => {
+    if (!cafe) return;
+    const cfg = resolveVenueConfig(cafe.venueConfig);
+    setPrinterSettings(prev => {
+      const hydrated = loadLocalPrinterSettings({
+        autoPrint: cfg.kitchenAutoPrintEnabled,
+        mode: cfg.kitchenPrinterMode,
+        printerUrl: cfg.kitchenPrinterUrl,
+      });
+      return prev.printerUrl || prev.autoPrint ? prev : hydrated;
+    });
+  }, [cafe]);
+
+  const updatePrinterSettings = (patch: Partial<LocalPrinterSettings>) => {
+    setPrinterSettings(prev => {
+      const next = { ...prev, ...patch };
+      saveLocalPrinterSettings(next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 5_000);
@@ -54,8 +105,26 @@ export default function AdminStationPage() {
   useRealtimeStream('/api/hospitality/stream', ev => {
     void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
     void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
-    if (soundEnabled && (ev.type === 'pager.created' || ev.type === 'curbside.arrived')) {
+    if (
+      soundEnabled &&
+      (ev.type === 'pager.created' || ev.type === 'order.created' || ev.type === 'curbside.arrived')
+    ) {
       playStaffArrivalChime();
+    }
+    if (printerSettings.autoPrint && (ev.type === 'pager.created' || ev.type === 'order.created')) {
+      const incomingTicket: PagerTicket | undefined = ev.data?.pager || ev.data?.ticket;
+      const incomingOrder: GuestOrder | undefined = ev.data?.order;
+      if (incomingTicket && !hasAutoPrintedTicket(incomingTicket.id)) {
+        markTicketAutoPrinted(incomingTicket.id);
+        const chit = buildChitFromTicketAndOrder(cafe?.name || 'dingzi Venue', incomingTicket, incomingOrder);
+        void printKitchenChit(chit, printerSettings).catch((err: Error) => {
+          toast({
+            title: `Kitchen print warning (${incomingTicket.ticketCode})`,
+            description: err.message,
+            variant: 'destructive',
+          });
+        });
+      }
     }
   });
 
@@ -176,6 +245,30 @@ export default function AdminStationPage() {
           <Button
             type="button"
             variant="outline"
+            onClick={() => updatePrinterSettings({ autoPrint: !printerSettings.autoPrint })}
+            data-testid="button-toggle-auto-print"
+            className={`min-h-11 rounded-xl cursor-pointer gap-1.5 ${
+              printerSettings.autoPrint
+                ? 'border-[#C8FF42] bg-[#C8FF42]/15 text-[#C8FF42] hover:bg-[#C8FF42]/25'
+                : 'border-white/20 bg-[#241E42] text-white hover:bg-[#312959]'
+            }`}
+          >
+            <Printer className="w-4 h-4" />
+            <span>{printerSettings.autoPrint ? 'Auto-Print On' : 'Auto-Print Off'}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPrinterModalOpen(true)}
+            data-testid="button-open-printer-bridge"
+            className="min-h-11 rounded-xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5"
+          >
+            <Settings2 className="w-4 h-4 text-[#C8FF42]" />
+            <span>Printer Bridge</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => setSoundEnabled(s => !s)}
             className="min-h-11 rounded-xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5"
           >
@@ -281,14 +374,46 @@ export default function AdminStationPage() {
                           {ticket.status}
                         </span>
                       </div>
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-bold ${
-                          isOverdue ? 'bg-[#FF4D6D] text-white' : 'bg-[#17132E] text-white/85'
-                        }`}
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        {elapsedMins}m
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Print kitchen chit for ${ticket.ticketCode}`}
+                          onClick={() => {
+                            const chit = buildChitFromTicketAndOrder(
+                              cafe?.name || 'dingzi Venue',
+                              ticket,
+                              order,
+                            );
+                            void printKitchenChit(chit, printerSettings)
+                              .then(res =>
+                                toast({
+                                  title: `Printed #${ticket.ticketCode}`,
+                                  description: res.fallbackUsed
+                                    ? 'USB port disconnected — printed via browser slip.'
+                                    : `Dispatched via ${res.transport.replace('_', ' ')}.`,
+                                }),
+                              )
+                              .catch((err: Error) =>
+                                toast({
+                                  title: 'Printer error',
+                                  description: err.message,
+                                  variant: 'destructive',
+                                }),
+                              );
+                          }}
+                          className="min-w-11 min-h-11 rounded-xl bg-[#17132E] hover:bg-[#312959] border border-white/15 grid place-items-center text-white/85 cursor-pointer transition-colors"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-bold ${
+                            isOverdue ? 'bg-[#FF4D6D] text-white' : 'bg-[#17132E] text-white/85'
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          {elapsedMins}m
+                        </span>
+                      </div>
                     </div>
 
                     <div className="text-xs text-white/75 flex flex-wrap items-center gap-2">
@@ -473,6 +598,199 @@ export default function AdminStationPage() {
           )}
         </section>
       </div>
+
+      {/* Silent Kitchen Printer Bridge Modal */}
+      <Dialog open={printerModalOpen} onOpenChange={setPrinterModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 font-display">
+              <Printer className="w-5 h-5 text-[#6236FF]" />
+              Silent Kitchen Thermal Printer Bridge
+            </DialogTitle>
+            <DialogDescription>
+              Automatically print 80mm kitchen prep chits whenever QR, Counter POS, or inbound Foodics/Square POS orders arrive on this station.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 text-sm">
+            <div className="grid sm:grid-cols-3 gap-2">
+              {[
+                {
+                  id: 'web_serial',
+                  title: 'USB ESC/POS',
+                  desc: 'Direct WebSerial thermal cut (zero dialog)',
+                },
+                {
+                  id: 'http_epos',
+                  title: 'LAN / ePOS URL',
+                  desc: 'Epson ePOS XML or local HTTP relay',
+                },
+                {
+                  id: 'browser_slip',
+                  title: 'Browser 80mm',
+                  desc: 'Standard OS print queue (kiosk --kiosk-printing)',
+                },
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => updatePrinterSettings({ mode: opt.id as KitchenPrinterMode })}
+                  className={`p-3 rounded-xl border-2 text-start transition-colors cursor-pointer min-h-11 ${
+                    printerSettings.mode === opt.id
+                      ? 'border-[#6236FF] bg-[#EFEAFF]/60'
+                      : 'border-border bg-card hover:bg-muted/50'
+                  }`}
+                >
+                  <strong className="block text-xs">{opt.title}</strong>
+                  <span className="block text-[11px] text-muted-foreground mt-0.5">{opt.desc}</span>
+                </button>
+              ))}
+            </div>
+
+            {printerSettings.mode === 'web_serial' && (
+              <div className="rounded-xl border bg-muted/40 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <strong className="text-xs block">USB Thermal Port Status</strong>
+                    <span className="text-xs text-muted-foreground" role="status">
+                      {!isWebSerialSupported()
+                        ? 'Requires Chrome or Edge desktop / Android OTG'
+                        : serialReady
+                          ? 'Connected — ESC/POS binary ready'
+                          : 'Not paired yet in this tab'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {serialReady ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 cursor-pointer"
+                        onClick={async () => {
+                          await disconnectWebSerialPrinter();
+                          setSerialReady(false);
+                        }}
+                      >
+                        Disconnect
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!isWebSerialSupported()}
+                        className="min-h-11 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
+                        onClick={async () => {
+                          try {
+                            await connectWebSerialPrinter(printerSettings.baudRate);
+                            setSerialReady(true);
+                            toast({ title: 'USB ESC/POS thermal printer paired' });
+                          } catch (err: any) {
+                            toast({
+                              title: 'Could not pair USB printer',
+                              description: err.message,
+                              variant: 'destructive',
+                            });
+                          }
+                        }}
+                      >
+                        <Usb className="w-4 h-4" />
+                        <span>Pair USB Printer</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {printerSettings.mode === 'http_epos' && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">LAN Printer / Epson ePOS Endpoint URL</Label>
+                <Input
+                  value={printerSettings.printerUrl}
+                  onChange={e => updatePrinterSettings({ printerUrl: e.target.value })}
+                  placeholder="http://192.168.1.50/cgi-bin/epos/service.cgi?devid=local_printer"
+                  className="min-h-11 font-mono text-xs"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Supports Epson TM-m30 / TM-T88 ePOS XML (`epos/service.cgi`) or any JSON print relay accepting `escPosBase64`.
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 cursor-pointer gap-1.5"
+                onClick={async () => {
+                  try {
+                    const res = await printKitchenChit(
+                      {
+                        venueName: cafe?.name || 'dingzi Venue',
+                        ticketCode: 'TEST-01',
+                        orderNumber: 'POS-TEST-01',
+                        channel: 'counter_pickup',
+                        customerName: 'Station Printer Check',
+                        notes: 'Thermal alignment & partial cut verification',
+                        lines: [
+                          {
+                            menuItemId: 'test',
+                            name: 'Spanish Latte (Iced)',
+                            quantity: 2,
+                            modifiers: [{ id: 'oat', label: 'Oat Milk', price: '3.00' }],
+                            unitTotal: '27.00',
+                            lineTotal: '54.00',
+                          },
+                        ],
+                      },
+                      printerSettings,
+                    );
+                    toast({
+                      title: 'Test chit dispatched',
+                      description: `Sent via ${res.transport.replace('_', ' ')}.`,
+                    });
+                  } catch (err: any) {
+                    toast({ title: 'Test print failed', description: err.message, variant: 'destructive' });
+                  }
+                }}
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Test Chit</span>
+              </Button>
+
+              {cafe && (
+                <Button
+                  type="button"
+                  className="min-h-11 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer"
+                  onClick={async () => {
+                    try {
+                      const nextVenueConfig = {
+                        ...(cafe.venueConfig || {}),
+                        kitchenAutoPrintEnabled: printerSettings.autoPrint,
+                        kitchenPrinterMode: printerSettings.mode,
+                        kitchenPrinterUrl: printerSettings.printerUrl.trim(),
+                      };
+                      const res = await apiRequest('POST', '/api/restaurant', {
+                        name: cafe.name,
+                        venueConfig: nextVenueConfig,
+                      });
+                      const updated = await res.json();
+                      updateManagerMenu(d => ({ ...d, restaurant: updated }));
+                      setPrinterModalOpen(false);
+                      toast({ title: 'Branch default printer settings saved' });
+                    } catch {
+                      setPrinterModalOpen(false);
+                    }
+                  }}
+                >
+                  Save &amp; Close
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

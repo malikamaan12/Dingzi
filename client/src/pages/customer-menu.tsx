@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRoute } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -24,10 +24,13 @@ import { cafeDate, cafeThemeStyle } from '@/lib/cafeTheme';
 import { liveCafeStyle, menuTone } from '@/lib/menuPalette';
 import { usePersistedGuestCart } from '@/lib/guestSession';
 import { useMenuAnimation, useMenuMotionPreference } from '@/lib/useMenuAnimation';
-import MenuWheel from '@/components/menu/MenuWheel';
 import MenuCategoryBar from '@/components/menu/MenuCategoryBar';
-import { GuestItemDetailDialog } from '@/components/menu/GuestItemDetailDialog';
 import { MENU_GROUPS, categoryGroup, type MenuGroup } from '@/lib/menuDiscovery';
+
+const MenuWheel = lazy(() => import('@/components/menu/MenuWheel'));
+const GuestItemDetailDialog = lazy(() =>
+  import('@/components/menu/GuestItemDetailDialog').then(m => ({ default: m.GuestItemDetailDialog })),
+);
 import { matchesMenuSearch, menuSearchIndex, menuSearchQuery } from '@/lib/menuSearch';
 import {
   arabicMenuLabel,
@@ -127,7 +130,7 @@ function CustomerMenuContent() {
     enabled: !!id,
     queryKey: ['/api/menu/public', id],
     queryFn: ({ signal }) => getMenuData('/api/menu/public/' + id, signal),
-    staleTime: 0,
+    staleTime: 2500,
     refetchInterval: 5000,
     refetchOnWindowFocus: true,
     retry: (attempt, error) =>
@@ -908,63 +911,69 @@ function CustomerMenuContent() {
         />
 
         {wheelOpen && venueCfg.wheelEnabled && (
-          <MenuWheel
-            items={filtered}
-            theme={restaurant.theme}
-            motionEnabled={motion.enabled}
-            maxSlots={venueCfg.wheelMaxItems}
-            scope={
-              selectedCatObj
-                ? localizedEntityText(language, selectedCatObj.title, selectedCatObj.titleAr, label)
-                : group === 'all'
-                  ? 'Your current menu filters'
-                  : MENU_GROUPS.find(g => g.id === group)!.label
-            }
-            onClose={() => setWheelOpen(false)}
-            onSelect={item => {
-              setWheelOpen(false);
-              openItem(item);
-            }}
-            pricing={cardPricing}
-          />
+          <Suspense fallback={null}>
+            <MenuWheel
+              items={filtered}
+              theme={restaurant.theme}
+              motionEnabled={motion.enabled}
+              maxSlots={venueCfg.wheelMaxItems}
+              scope={
+                selectedCatObj
+                  ? localizedEntityText(language, selectedCatObj.title, selectedCatObj.titleAr, label)
+                  : group === 'all'
+                    ? 'Your current menu filters'
+                    : MENU_GROUPS.find(g => g.id === group)!.label
+              }
+              onClose={() => setWheelOpen(false)}
+              onSelect={item => {
+                setWheelOpen(false);
+                openItem(item);
+              }}
+              pricing={cardPricing}
+            />
+          </Suspense>
         )}
 
-        <GuestItemDetailDialog
-          open={detailOpen}
-          onOpenChange={setDetailOpen}
-          setDetailElement={setDetailElement}
-          detailTitleRef={detailTitleRef}
-          motionEnabled={motion.enabled}
-          pageVisible={motion.pageVisible}
-          hasMenuError={hasMenuError}
-          restaurant={restaurant}
-          currencySymbolAr={venueCfg.currencySymbolAr}
-          activeItem={activeItem}
-          activeCategoryObj={activeCategoryObj}
-          activeOptions={activeOptions}
-          activeVariant={activeVariant}
-          setSelectedVariantId={setSelectedVariantId}
-          activeGroups={activeGroups}
-          selectedModifiers={selectedModifiers}
-          setSelectedModifiers={setSelectedModifiers}
-          selectedExtras={selectedExtras}
-          missingChoices={missingChoices}
-          unavailableRequired={unavailableRequired}
-          today={today}
-          itemQty={itemQty}
-          setItemQty={setItemQty}
-          itemNote={itemNote}
-          setItemNote={setItemNote}
-          orderingEnabled={orderingEnabled}
-          activeUnitTotal={activeUnitTotal}
-          activeMultipliedTotal={activeMultipliedTotal}
-          saved={saved}
-          toggleSaved={toggleSaved}
-          setCart={setCart}
-          aggregators={aggregators}
-          onItemAggregatorClick={handleItemAggregatorClick}
-          renderItemPricing={itemPricing}
-        />
+        {detailOpen && (
+          <Suspense fallback={null}>
+            <GuestItemDetailDialog
+              open={detailOpen}
+              onOpenChange={setDetailOpen}
+              setDetailElement={setDetailElement}
+              detailTitleRef={detailTitleRef}
+              motionEnabled={motion.enabled}
+              pageVisible={motion.pageVisible}
+              hasMenuError={hasMenuError}
+              restaurant={restaurant}
+              currencySymbolAr={venueCfg.currencySymbolAr}
+              activeItem={activeItem}
+              activeCategoryObj={activeCategoryObj}
+              activeOptions={activeOptions}
+              activeVariant={activeVariant}
+              setSelectedVariantId={setSelectedVariantId}
+              activeGroups={activeGroups}
+              selectedModifiers={selectedModifiers}
+              setSelectedModifiers={setSelectedModifiers}
+              selectedExtras={selectedExtras}
+              missingChoices={missingChoices}
+              unavailableRequired={unavailableRequired}
+              today={today}
+              itemQty={itemQty}
+              setItemQty={setItemQty}
+              itemNote={itemNote}
+              setItemNote={setItemNote}
+              orderingEnabled={orderingEnabled}
+              activeUnitTotal={activeUnitTotal}
+              activeMultipliedTotal={activeMultipliedTotal}
+              saved={saved}
+              toggleSaved={toggleSaved}
+              setCart={setCart}
+              aggregators={aggregators}
+              onItemAggregatorClick={handleItemAggregatorClick}
+              renderItemPricing={itemPricing}
+            />
+          </Suspense>
+        )}
       </div>
     </MenuCustomTranslationsProvider>
   );

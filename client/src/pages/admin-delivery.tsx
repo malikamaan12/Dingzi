@@ -1,6 +1,24 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, CreditCard, ExternalLink, KeyRound, Plus, Save, ShieldCheck, Trash2, Truck } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Globe,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  Save,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Truck,
+  Webhook,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +35,7 @@ export default function AdminDeliveryAndCommercePage() {
   const cafe = menuQuery.data?.restaurant;
 
   const [slug, setSlug] = useState('');
+  const [customDomain, setCustomDomain] = useState('');
   const [orderingMode, setOrderingMode] = useState<OrderingMode>('browse_and_pager');
   const [paymentGateway, setPaymentGateway] = useState<PaymentGateway>('none');
   const [brandAccentHex, setBrandAccentHex] = useState('');
@@ -32,12 +51,16 @@ export default function AdminDeliveryAndCommercePage() {
   const [closeTime, setCloseTime] = useState('23:00');
 
   // Isolated Payment Gateway Vault inputs (never pre-populated with raw secrets)
+  const [gatewayEnvironment, setGatewayEnvironment] = useState<'sandbox' | 'live'>('sandbox');
   const [skipcashKeyId, setSkipcashKeyId] = useState('');
   const [skipcashSecret, setSkipcashSecret] = useState('');
   const [skipcashCheckoutUrl, setSkipcashCheckoutUrl] = useState('');
   const [sadadMerchantId, setSadadMerchantId] = useState('');
   const [sadadSecret, setSadadSecret] = useState('');
   const [sadadCheckoutUrl, setSadadCheckoutUrl] = useState('');
+  const [posProvider, setPosProvider] = useState<'generic' | 'foodics' | 'square' | 'odoo'>('generic');
+  const [revealedPosSecret, setRevealedPosSecret] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [platform, setPlatform] = useState<'talabat' | 'snoonu' | 'keeta' | 'custom'>('talabat');
   const [displayName, setDisplayName] = useState('Talabat Qatar');
@@ -48,6 +71,7 @@ export default function AdminDeliveryAndCommercePage() {
   useEffect(() => {
     if (!cafe) return;
     setSlug(cafe.slug || '');
+    setCustomDomain(cafe.customDomain || '');
     setOrderingMode((cafe.orderingMode as OrderingMode) || 'browse_and_pager');
     setPaymentGateway((cafe.paymentGateway as PaymentGateway) || 'none');
     setBrandAccentHex(cafe.brandAccentHex || '');
@@ -64,12 +88,16 @@ export default function AdminDeliveryAndCommercePage() {
   }, [cafe]);
 
   const paymentConfigQuery = useQuery<{
+    gatewayEnvironment: 'sandbox' | 'live';
     skipcashKeyMasked: string | null;
     hasSkipcashSecret: boolean;
     skipcashCheckoutUrl: string;
     sadadMerchantMasked: string | null;
     hasSadadSecret: boolean;
     sadadCheckoutUrl: string;
+    posProvider: 'generic' | 'foodics' | 'square' | 'odoo';
+    hasPosWebhookSecret: boolean;
+    posWebhookSecretMasked: string | null;
     updatedAt: string | null;
   }>({
     queryKey: ['/api/hospitality/payment-config'],
@@ -77,32 +105,81 @@ export default function AdminDeliveryAndCommercePage() {
 
   useEffect(() => {
     if (!paymentConfigQuery.data) return;
+    setGatewayEnvironment(paymentConfigQuery.data.gatewayEnvironment || 'sandbox');
     setSkipcashCheckoutUrl(paymentConfigQuery.data.skipcashCheckoutUrl || '');
     setSadadCheckoutUrl(paymentConfigQuery.data.sadadCheckoutUrl || '');
+    setPosProvider(paymentConfigQuery.data.posProvider || 'generic');
   }, [paymentConfigQuery.data]);
 
+  const copyText = (key: string, text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey(k => (k === key ? null : k)), 2000);
+  };
+
   const saveGatewayVault = useMutation({
-    mutationFn: async () => {
-      const payload: Record<string, string | undefined> = {
+    mutationFn: async (extra?: { generatePosSecret?: boolean }) => {
+      const payload: Record<string, unknown> = {
+        gatewayEnvironment,
         skipcashCheckoutUrl: skipcashCheckoutUrl.trim(),
         sadadCheckoutUrl: sadadCheckoutUrl.trim(),
+        posProvider,
       };
       if (skipcashKeyId.trim()) payload.skipcashKeyId = skipcashKeyId.trim();
       if (skipcashSecret.trim()) payload.skipcashSecret = skipcashSecret.trim();
       if (sadadMerchantId.trim()) payload.sadadMerchantId = sadadMerchantId.trim();
       if (sadadSecret.trim()) payload.sadadSecret = sadadSecret.trim();
+      if (extra?.generatePosSecret) payload.generatePosSecret = true;
       const res = await apiRequest('PUT', '/api/hospitality/payment-config', payload);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: data => {
       setSkipcashKeyId('');
       setSkipcashSecret('');
       setSadadMerchantId('');
       setSadadSecret('');
+      if (data?.generatedPosSecretPlain) {
+        setRevealedPosSecret(data.generatedPosSecretPlain);
+      }
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/payment-config'] });
-      toast({ title: 'Encrypted merchant payment vault updated' });
+      toast({
+        title: data?.generatedPosSecretPlain
+          ? 'POS webhook secret generated — copy it now'
+          : 'Encrypted merchant payment & POS vault updated',
+      });
     },
     onError: (e: Error) => toast({ title: 'Could not update payment vault', description: e.message, variant: 'destructive' }),
+  });
+
+  const testPosWebhookMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest('POST', '/api/hospitality/pos/test-webhook', {});
+      return res.json();
+    },
+    onSuccess: data => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+      toast({
+        title: `Synced POS Order ${data?.order?.orderNumber || ''}`,
+        description: `Ticket #${data?.pager?.ticketCode || ''} pushed live to Prep Station & Silent Printer.`,
+      });
+    },
+    onError: (e: Error) => toast({ title: 'POS test webhook failed', description: e.message, variant: 'destructive' }),
+  });
+
+  const domainCheckMutation = useMutation({
+    mutationFn: async () => {
+      const q = encodeURIComponent(customDomain.trim());
+      const res = await fetch(`/api/hospitality/domain-check?domain=${q}`, { credentials: 'include' });
+      if (!res.ok) throw new Error('Could not verify domain');
+      return res.json() as Promise<{
+        domain: string | null;
+        available: boolean;
+        savedOnBranch: boolean;
+        liveHttpsReachable: boolean;
+        cnameTarget: string;
+      }>;
+    },
   });
 
   const aggQuery = useQuery<{ aggregators: any[] }>({
@@ -115,6 +192,7 @@ export default function AdminDeliveryAndCommercePage() {
       const res = await apiRequest('POST', '/api/restaurant', {
         name: cafe.name,
         slug: slug.trim().toLowerCase() || null,
+        customDomain: customDomain.trim().toLowerCase() || null,
         orderingMode,
         paymentGateway,
         brandAccentHex: brandAccentHex.trim() || null,
@@ -250,15 +328,48 @@ export default function AdminDeliveryAndCommercePage() {
           ))}
         </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <Label className="text-xs">Branded URL Slug (`/v/:slug`)</Label>
-            <Input value={slug} onChange={e => setSlug(e.target.value)} placeholder="urban-lusail" className="h-10 font-mono" />
+            <Input value={slug} onChange={e => setSlug(e.target.value)} placeholder="urban-lusail" className="min-h-11 font-mono" />
+          </div>
+          <div>
+            <Label className="text-xs flex items-center gap-1">
+              <Globe className="w-3.5 h-3.5 text-primary" />
+              Custom Domain (optional)
+            </Label>
+            <div className="flex gap-1.5">
+              <Input
+                value={customDomain}
+                onChange={e => setCustomDomain(e.target.value)}
+                placeholder="menu.yourbrand.qa"
+                data-testid="input-custom-domain"
+                className="min-h-11 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => domainCheckMutation.mutate()}
+                disabled={!customDomain.trim() || domainCheckMutation.isPending}
+                className="min-h-11 px-3 cursor-pointer shrink-0 text-xs"
+              >
+                {domainCheckMutation.isPending ? '…' : 'Check DNS'}
+              </Button>
+            </div>
+            {domainCheckMutation.data?.domain && (
+              <p className="text-[11px] mt-1 text-muted-foreground" role="status">
+                {!domainCheckMutation.data.available
+                  ? 'Claimed by another venue.'
+                  : domainCheckMutation.data.liveHttpsReachable
+                    ? 'HTTPS active & reachable.'
+                    : `Available — point CNAME to ${domainCheckMutation.data.cnameTarget}`}
+              </p>
+            )}
           </div>
           <div>
             <Label className="text-xs">Qatar Payment Adapter</Label>
             <select
-              className="manager-select w-full h-10 text-sm"
+              className="manager-select w-full min-h-11 text-sm"
               value={paymentGateway}
               onChange={e => setPaymentGateway(e.target.value as PaymentGateway)}
             >
@@ -269,11 +380,11 @@ export default function AdminDeliveryAndCommercePage() {
           </div>
           <div>
             <Label className="text-xs">Custom Brand Hex (optional)</Label>
-            <Input value={brandAccentHex} onChange={e => setBrandAccentHex(e.target.value)} placeholder="#6236FF" className="h-10 font-mono" />
+            <Input value={brandAccentHex} onChange={e => setBrandAccentHex(e.target.value)} placeholder="#6236FF" className="min-h-11 font-mono" />
           </div>
           <div>
             <Label className="text-xs">Google Maps Review Link</Label>
-            <Input value={googleMapsReviewUrl} onChange={e => setGoogleMapsReviewUrl(e.target.value)} placeholder="https://g.page/r/..." className="h-10" />
+            <Input value={googleMapsReviewUrl} onChange={e => setGoogleMapsReviewUrl(e.target.value)} placeholder="https://g.page/r/..." className="min-h-11" />
           </div>
         </div>
 
@@ -355,7 +466,7 @@ export default function AdminDeliveryAndCommercePage() {
       <form
         onSubmit={e => {
           e.preventDefault();
-          saveGatewayVault.mutate();
+          saveGatewayVault.mutate(undefined);
         }}
         className="manager-panel p-6 space-y-4"
       >
@@ -366,13 +477,34 @@ export default function AdminDeliveryAndCommercePage() {
               Merchant Payment Gateway Vault (SkipCash &amp; Sadad)
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Encrypted at rest with AES-256-GCM and excluded from JSON/SQL backups. Leave secret fields blank to keep existing keys.
+              Encrypted at rest with AES-256-GCM and excluded from JSON/SQL backups. Switch between interactive Sandbox testing and Live Production hosted checkout.
             </p>
           </div>
-          <Button type="submit" variant="outline" className="cursor-pointer gap-2 min-h-10" disabled={saveGatewayVault.isPending}>
-            <ShieldCheck className="w-4 h-4 text-primary" />
-            <span>{saveGatewayVault.isPending ? 'Encrypting…' : 'Save Gateway Vault'}</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border p-1 bg-muted/40">
+              {(['sandbox', 'live'] as const).map(env => (
+                <button
+                  key={env}
+                  type="button"
+                  onClick={() => setGatewayEnvironment(env)}
+                  data-testid={`button-gateway-env-${env}`}
+                  className={`min-h-9 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    gatewayEnvironment === env
+                      ? env === 'live'
+                        ? 'bg-[#6236FF] text-white'
+                        : 'bg-[#17132E] text-white'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {env === 'live' ? 'Live Production' : 'Sandbox Mode'}
+                </button>
+              ))}
+            </div>
+            <Button type="submit" variant="outline" className="cursor-pointer gap-2 min-h-11" disabled={saveGatewayVault.isPending}>
+              <ShieldCheck className="w-4 h-4 text-primary" />
+              <span>{saveGatewayVault.isPending ? 'Encrypting…' : 'Save Gateway Vault'}</span>
+            </Button>
+          </div>
         </div>
 
         <div className="grid md:grid-cols-2 gap-4">
@@ -459,6 +591,124 @@ export default function AdminDeliveryAndCommercePage() {
           </div>
         </div>
       </form>
+
+      {/* POS Auto-Sync Webhook Bridge (Foodics · Square · Odoo · Generic) */}
+      <section className="manager-panel p-6 space-y-4" data-testid="section-pos-webhook-bridge">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-bold text-lg flex items-center gap-2">
+              <Webhook className="w-5 h-5 text-primary" />
+              POS Auto-Sync Webhook Bridge (Foodics · Square · Odoo · Custom POS)
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Zero double-entry: when a cashier rings an order on your external POS, dingzi automatically creates the paid KDS ticket, arms any coaster tag, and prints the kitchen prep chit.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={testPosWebhookMutation.isPending}
+              onClick={() => testPosWebhookMutation.mutate()}
+              data-testid="button-test-pos-webhook"
+              className="min-h-11 cursor-pointer gap-1.5"
+            >
+              <Send className="w-4 h-4 text-primary" />
+              <span>{testPosWebhookMutation.isPending ? 'Dispatching…' : 'Send Test POS Order'}</span>
+            </Button>
+            <Button
+              type="button"
+              disabled={saveGatewayVault.isPending}
+              onClick={() => saveGatewayVault.mutate({ generatePosSecret: true })}
+              data-testid="button-generate-pos-secret"
+              className="min-h-11 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>
+                {paymentConfigQuery.data?.hasPosWebhookSecret ? 'Rotate Webhook Secret' : 'Generate Webhook Secret'}
+              </span>
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-4">
+          <div>
+            <Label className="text-xs">External POS Adapter</Label>
+            <select
+              className="manager-select w-full min-h-11 text-sm"
+              value={posProvider}
+              onChange={e => setPosProvider(e.target.value as any)}
+            >
+              <option value="generic">Generic JSON / Custom POS</option>
+              <option value="foodics">Foodics Cloud POS (GCC)</option>
+              <option value="square">Square POS</option>
+              <option value="odoo">Odoo POS</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <Label className="text-xs">Branch Inbound Webhook Endpoint (POST)</Label>
+            <div className="flex gap-2">
+              <Input
+                readOnly
+                value={cafe ? `${window.location.origin}/api/webhooks/pos/${cafe.id}` : ''}
+                className="min-h-11 font-mono text-xs bg-muted/40"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!cafe}
+                onClick={() =>
+                  cafe && copyText('pos-url', `${window.location.origin}/api/webhooks/pos/${cafe.id}`)
+                }
+                className="min-h-11 px-3 cursor-pointer shrink-0 gap-1.5"
+              >
+                {copiedKey === 'pos-url' ? <Check className="w-4 h-4 text-primary" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedKey === 'pos-url' ? 'Copied' : 'Copy URL'}</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {revealedPosSecret ? (
+          <div className="rounded-2xl border-2 border-[#6236FF] bg-[#EFEAFF]/70 p-4 space-y-2" role="status">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-xs text-[#4B1FE0] flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                Copy your new POS Webhook Secret now (shown once):
+              </strong>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => copyText('pos-sec', revealedPosSecret)}
+                className="min-h-10 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
+              >
+                {copiedKey === 'pos-sec' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedKey === 'pos-sec' ? 'Secret Copied' : 'Copy Secret'}</span>
+              </Button>
+            </div>
+            <code className="block font-mono text-xs bg-white rounded-xl px-3 py-2 border border-[#E5E2F2] break-all">
+              {revealedPosSecret}
+            </code>
+            <p className="text-[11px] text-[#57507A]">
+              Authenticate via <code className="font-mono">Authorization: Bearer &lt;secret&gt;</code> or HMAC-SHA256 in{' '}
+              <code className="font-mono">X-Dingzi-Signature: sha256=&lt;hex&gt;</code>.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground rounded-xl border bg-muted/30 px-3.5 py-2.5">
+            <span>
+              Signing Secret Status:{' '}
+              <strong className="text-foreground font-mono">
+                {paymentConfigQuery.data?.hasPosWebhookSecret
+                  ? `Active (${paymentConfigQuery.data.posWebhookSecretMasked || 'Encrypted'})`
+                  : 'Not generated yet — click Generate Webhook Secret above'}
+              </strong>
+            </span>
+            <span>Idempotent by invoice number (`paymentIdempotencyKey`)</span>
+          </div>
+        )}
+      </section>
 
       {/* Aggregator Storefront Hub */}
       <section className="manager-panel p-6 space-y-4">

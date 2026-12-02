@@ -14,12 +14,15 @@ export async function loadBranchGatewaySecrets(restaurantId: string): Promise<Br
     .where(eq(branchPaymentConfigs.restaurantId, restaurantId));
   if (!cfg) return undefined;
   return {
+    gatewayEnvironment: cfg.gatewayEnvironment === 'live' ? 'live' : 'sandbox',
     skipcashKeyId: cfg.skipcashKeyId,
     skipcashSecret: decryptGatewaySecret(cfg.skipcashSecretEnc),
     skipcashCheckoutUrl: cfg.skipcashCheckoutUrl,
     sadadMerchantId: cfg.sadadMerchantId,
     sadadSecret: decryptGatewaySecret(cfg.sadadSecretEnc),
     sadadCheckoutUrl: cfg.sadadCheckoutUrl,
+    posProvider: (cfg.posProvider as BranchGatewaySecrets['posProvider']) || 'generic',
+    posWebhookSecret: decryptGatewaySecret(cfg.posWebhookSecretEnc),
   };
 }
 
@@ -183,6 +186,7 @@ export function toPublicCafe(restaurant: Restaurant): PublicCafe {
     name,
     nameAr,
     slug,
+    customDomain,
     theme,
     brandAccentHex,
     currency,
@@ -216,6 +220,7 @@ export function toPublicCafe(restaurant: Restaurant): PublicCafe {
     name,
     nameAr: nameAr ?? null,
     slug,
+    customDomain: customDomain ?? null,
     theme,
     brandAccentHex,
     currency,

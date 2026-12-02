@@ -360,6 +360,17 @@ export function BrandedReceiptSheet({
                   {isBilingualStyle ? ` (${arCur})` : ''}
                 </strong>
               </div>
+              {Number(order.refundedAmount || 0) > 0 && (
+                <div className="flex items-start justify-between gap-2 pt-1.5 text-xs font-semibold text-destructive">
+                  <span>
+                    {isBilingualStyle ? 'Refunded · مسترد' : 'Refunded'}
+                    {order.refundReason ? ` (${order.refundReason})` : ''}
+                  </span>
+                  <span className="font-mono shrink-0">
+                    −{Number(order.refundedAmount).toFixed(2)} {order.currency}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Interactive Split-the-Check Calculator (Guest Passes & Dine-In Table Checks) */}

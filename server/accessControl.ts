@@ -278,7 +278,7 @@ export async function authUser(req: any): Promise<AuthUser> {
 
 const publicGet =
   /^\/api\/(?:cafes$|(?:menu|restaurant|categories|menu-items)\/public\/[^/]+$|price-variants\/public\/(?:[^/]+|restaurant\/[^/]+)$|public\/)/;
-const publicPost = /^\/api\/(?:public\/|webhooks\/payments\/)/;
+const publicPost = /^\/api\/(?:public\/|webhooks\/(?:payments|pos)\/)/;
 const cafePath =
   /^\/api\/(?:restaurant|categories|menu-items|price-variants|manager-menu|category-order|cafe-backup|cafe-menu|objects\/upload|hospitality)(?:\/|$)/;
 const sharedPath = /^\/api\/(?:auth\/user|account\/password|menu-library)(?:\/|$)/;
@@ -348,7 +348,8 @@ export function mountAccessControl(app: Express) {
         if (
           requestPath !== '/api/hospitality/switch-branch' &&
           requestPath !== '/api/hospitality/branches' &&
-          requestPath !== '/api/hospitality/portfolio/branches'
+          requestPath !== '/api/hospitality/portfolio/branches' &&
+          requestPath !== '/api/hospitality/saas-billing'
         ) {
           const expected = req.get('X-Cafe-Context');
           if (

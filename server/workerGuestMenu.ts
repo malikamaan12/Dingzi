@@ -2,7 +2,7 @@ import type { Client } from 'pg';
 
 const guestSnapshot = `
 WITH cafe AS (
-  SELECT id, name, name_ar AS "nameAr", slug, theme, brand_accent_hex AS "brandAccentHex", currency, timezone,
+  SELECT id, name, name_ar AS "nameAr", slug, custom_domain AS "customDomain", theme, brand_accent_hex AS "brandAccentHex", currency, timezone,
     logo_url AS "logoUrl", cover_media_url AS "coverMediaUrl", cover_media_type AS "coverMediaType",
     cuisine_type AS "cuisineType", cuisine_type_ar AS "cuisineTypeAr",
     address, address_ar AS "addressAr", phone,

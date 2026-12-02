@@ -15,6 +15,7 @@ import { customizationTotal, missingModifierGroups, reconcileModifierSelections,
 import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
 import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
+import { buildPublicVenueBundle } from './posDomainsAndSaasRoutes';
 import { branchLocalDate, loadBranchGatewaySecrets, nextDailyPagerCode, toPublicCafe } from './helpers';
 
 export function mountPublicGuestOrdersRoutes(app: Express) {
@@ -98,6 +99,9 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .from(restaurants)
         .where(and(sql`lower(${restaurants.slug}) = ${slug}`, eq(restaurants.status, 'active'), eq(restaurants.hidden, false)));
       if (!restaurant) return res.status(404).json({ message: 'Venue not found' });
+      if (req.query.bundle === '1') {
+        return res.json(await buildPublicVenueBundle(restaurant));
+      }
       res.json({ restaurant: toPublicCafe(restaurant) });
     } catch (e: any) {
       if (e.status) {
