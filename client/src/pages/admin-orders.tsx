@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  Tag,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,15 +26,22 @@ import { useManagerMenu } from '@/lib/managerMenu';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import { useToast } from '@/hooks/use-toast';
 import { BrandedReceiptSheet } from '@/components/hospitality/BrandedReceiptSheet';
+import { PromoCodesStudioDialog } from '@/components/hospitality/PromoCodesStudioDialog';
 import { printHtmlSlip } from '@/lib/printBrandedReceipt';
 import { CounterPagerQrModal, type IssuedPagerHandoff } from '@/components/qr-nfc/CounterPagerQrModal';
+import { useAuth } from '@/hooks/useAuth';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
-import type { GuestOrder, PagerTicket } from '@shared/schema';
+import { computeOrderTotalsWithVenueFees, evaluatePromoDiscountCents, resolveVenueConfig } from '@shared/venueConfig';
+import type { GuestOrder, PagerTicket, PromoCode } from '@shared/schema';
 
 export default function AdminOrdersPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
   const menuQuery = useManagerMenu();
   const cafe = menuQuery.data?.restaurant;
+  const venueCfg = resolveVenueConfig(cafe?.venueConfig);
+  const canManagePromos =
+    user?.role === 'super_admin' || user?.staffRole === 'tenant_owner' || user?.staffRole === 'branch_manager';
   const menuItems = (menuQuery.data?.items || []).filter(i => i.isAvailable);
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'pay_at_venue' | 'pending_online' | 'refunded'>('all');
@@ -41,6 +49,7 @@ export default function AdminOrdersPage() {
   const [search, setSearch] = useState('');
   const [receiptOrder, setReceiptOrder] = useState<GuestOrder | null>(null);
   const [zReportOpen, setZReportOpen] = useState(false);
+  const [promosStudioOpen, setPromosStudioOpen] = useState(false);
   const [handoffTicket, setHandoffTicket] = useState<IssuedPagerHandoff | null>(null);
 
   // Counter POS Order Modal State
@@ -50,11 +59,17 @@ export default function AdminOrdersPage() {
   const [posTableCode, setPosTableCode] = useState('');
   const [posPaymentStatus, setPosPaymentStatus] = useState<'paid' | 'pay_at_venue'>('paid');
   const [posNotes, setPosNotes] = useState('');
+  const [posPromoCode, setPosPromoCode] = useState('');
   const [posLines, setPosLines] = useState<Record<string, number>>({});
 
   const ordersQuery = useQuery<{ orders: GuestOrder[]; tickets: PagerTicket[]; currency: string }>({
     queryKey: ['/api/hospitality/orders'],
     refetchInterval: 8000,
+  });
+
+  const promosQuery = useQuery<{ promos: PromoCode[] }>({
+    queryKey: ['/api/hospitality/promos'],
+    enabled: posOpen || promosStudioOpen,
   });
 
   const zReportQuery = useQuery<any>({
@@ -92,6 +107,7 @@ export default function AdminOrdersPage() {
         tableCode: posChannel === 'dine_in' ? posTableCode.trim() || null : null,
         paymentStatus: posPaymentStatus,
         notes: posNotes.trim() || null,
+        promoCode: posPromoCode.trim() || null,
         items,
       });
       return res.json();
@@ -101,6 +117,7 @@ export default function AdminOrdersPage() {
       setPosName('');
       setPosTableCode('');
       setPosNotes('');
+      setPosPromoCode('');
       setPosLines({});
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
@@ -169,6 +186,8 @@ export default function AdminOrdersPage() {
       'PaymentStatus',
       'PaymentProvider',
       'Subtotal',
+      'PromoCode',
+      'Discount',
       'Total',
       'Currency',
     ];
@@ -183,6 +202,8 @@ export default function AdminOrdersPage() {
         o.paymentStatus,
         o.paymentProvider,
         o.subtotal,
+        o.promoCode || '',
+        o.discountAmount || '0.00',
         o.total,
         o.currency,
       ]
@@ -199,9 +220,31 @@ export default function AdminOrdersPage() {
   }
 
   const posSelectedCount = Object.values(posLines).reduce((a, b) => a + b, 0);
-  const posSubtotal = menuItems
-    .reduce((sum, item) => sum + Number(item.price) * (posLines[item.id] || 0), 0)
-    .toFixed(2);
+  const posSubtotalCents = menuItems.reduce(
+    (sum, item) => sum + Math.round(Number(item.price) * 100) * (posLines[item.id] || 0),
+    0,
+  );
+  const activePosPromos = (promosQuery.data?.promos || []).filter(p => p.isActive);
+  const matchedPosPromo = activePosPromos.find(
+    p => p.code.toUpperCase() === posPromoCode.trim().toUpperCase(),
+  );
+  const posPromoEval = evaluatePromoDiscountCents(
+    posSubtotalCents,
+    matchedPosPromo
+      ? {
+          discountType: matchedPosPromo.discountType as 'percentage' | 'fixed',
+          discountValue: matchedPosPromo.discountValue,
+          minOrderSubtotal: matchedPosPromo.minOrderSubtotal,
+          maxDiscountAmount: matchedPosPromo.maxDiscountAmount,
+        }
+      : null,
+  );
+  const posTotals = computeOrderTotalsWithVenueFees(
+    posSubtotalCents,
+    venueCfg,
+    posPromoEval.eligible ? posPromoEval.discountCents : 0,
+  );
+  const posSubtotal = posTotals.subtotal;
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -213,6 +256,18 @@ export default function AdminOrdersPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {canManagePromos && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPromosStudioOpen(true)}
+              data-testid="button-open-orders-promo-studio"
+              className="flex-1 sm:flex-none min-h-11 px-4 rounded-xl cursor-pointer gap-2"
+            >
+              <Tag className="w-4 h-4 text-[#6236FF]" />
+              <span>Promo Codes</span>
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -682,16 +737,69 @@ export default function AdminOrdersPage() {
               className="h-11"
             />
 
+            {/* Optional Counter POS Promo Code */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label htmlFor="pos-promo-input" className="text-xs flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-[#6236FF]" />
+                  <span>Promo Code (optional)</span>
+                </Label>
+                {posPromoEval.eligible && (
+                  <span className="font-mono font-bold text-[#4B1FE0]">
+                    −{posTotals.discountAmount} {cafe?.currency || 'QAR'}
+                  </span>
+                )}
+              </div>
+              <Input
+                id="pos-promo-input"
+                value={posPromoCode}
+                onChange={e => setPosPromoCode(e.target.value.toUpperCase())}
+                placeholder="Type code or tap active promo below"
+                data-testid="input-pos-promo-code"
+                className="h-11 font-mono uppercase text-xs"
+              />
+              {activePosPromos.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {activePosPromos.slice(0, 5).map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPosPromoCode(prev => (prev === p.code ? '' : p.code))}
+                      className={`min-h-8 px-2.5 rounded-full text-[11px] font-mono font-bold border cursor-pointer ${
+                        posPromoCode === p.code
+                          ? 'bg-[#6236FF] text-white border-[#6236FF]'
+                          : 'bg-muted/40 text-foreground border-border'
+                      }`}
+                    >
+                      {p.code} (
+                      {p.discountType === 'percentage'
+                        ? `${Number(p.discountValue)}%`
+                        : `${Number(p.discountValue)} ${cafe?.currency || 'QAR'}`}
+                      )
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <Button
               type="submit"
               disabled={posSelectedCount === 0 || !posName.trim() || createPosOrderMutation.isPending}
               className="w-full min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer"
             >
-              {createPosOrderMutation.isPending ? 'Creating Order & Pager…' : `Submit Order (${posSubtotal} ${cafe?.currency || 'QAR'})`}
+              {createPosOrderMutation.isPending
+                ? 'Creating Order & Pager…'
+                : `Submit Order (${posTotals.total} ${cafe?.currency || 'QAR'})`}
             </Button>
           </form>
         </DialogContent>
       </Dialog>
+
+      <PromoCodesStudioDialog
+        open={promosStudioOpen}
+        onOpenChange={setPromosStudioOpen}
+        currency={cafe?.currency || 'QAR'}
+      />
 
       <CounterPagerQrModal
         venueName={cafe?.name || 'dingzi'}

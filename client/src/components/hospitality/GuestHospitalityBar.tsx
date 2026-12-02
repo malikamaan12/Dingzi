@@ -25,6 +25,7 @@ import { GuestVenueServiceDialogs, type PendingDepositSession } from './GuestVen
 import { TableCompanionBar } from './TableCompanionBar';
 import {
   computeOrderTotalsWithVenueFees,
+  evaluatePromoDiscountCents,
   formatCurrencyForLocale,
   partySizeOptionsForVenue,
   resolveVenueConfig,
@@ -117,6 +118,17 @@ export default function GuestHospitalityBar({
   const [vehType, setVehType] = useState<string>(savedProfile.vehicleType || venueCfg.vehicleTypes[0] || 'SUV');
   const [plate, setPlate] = useState(savedProfile.licensePlate);
   const [orderNotes, setOrderNotes] = useState('');
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    label: string | null;
+    labelAr: string | null;
+    discountType: 'percentage' | 'fixed';
+    discountValue: string;
+    minOrderSubtotal: string;
+    maxDiscountAmount: string | null;
+  } | null>(null);
+  const [promoError, setPromoError] = useState('');
   const [orderError, setOrderError] = useState('');
   const [pendingGateway, setPendingGateway] = useState<{
     orderId: string;
@@ -363,6 +375,31 @@ export default function GuestHospitalityBar({
     onError: (e: Error) => setCsError(e.message),
   });
 
+  const applyPromoMutation = useMutation({
+    mutationFn: async () => {
+      setPromoError('');
+      const currentSubCents = cart.reduce(
+        (sum, i) => sum + Math.round(Number(i.unitTotal) * 100) * i.quantity,
+        0,
+      );
+      const res = await apiRequest('POST', '/api/public/promo/validate', {
+        restaurantId: restaurant.id,
+        code: promoInput.trim(),
+        subtotal: Number((currentSubCents / 100).toFixed(2)),
+      });
+      return res.json();
+    },
+    onSuccess: data => {
+      setAppliedPromo(data.promo);
+      setPromoInput(data.promo.code);
+      setPromoError('');
+    },
+    onError: (e: Error) => {
+      setAppliedPromo(null);
+      setPromoError(e.message);
+    },
+  });
+
   const orderMutation = useMutation({
     mutationFn: async () => {
       setOrderError('');
@@ -388,6 +425,7 @@ export default function GuestHospitalityBar({
         vehicleType: channel === 'curbside' || channel === 'drive_thru' ? vehType : null,
         licensePlate: channel === 'curbside' || channel === 'drive_thru' ? plate.trim() || null : null,
         notes: orderNotes.trim() || null,
+        promoCode: activePromoEval.eligible && appliedPromo ? appliedPromo.code : null,
         items: cart.map(item => ({
           menuItemId: item.menuItemId,
           quantity: item.quantity,
@@ -416,6 +454,8 @@ export default function GuestHospitalityBar({
         return;
       }
       setCart([]);
+      setAppliedPromo(null);
+      setPromoInput('');
       setCartOpen(false);
       if (data.pager?.trackingToken) {
         saveGuestPass({
@@ -444,6 +484,8 @@ export default function GuestHospitalityBar({
     onSuccess: data => {
       setPendingGateway(null);
       setCart([]);
+      setAppliedPromo(null);
+      setPromoInput('');
       setCartOpen(false);
       if (data?.pager?.trackingToken) {
         saveGuestPass({
@@ -461,7 +503,12 @@ export default function GuestHospitalityBar({
 
   const totalCartItems = cart.reduce((sum, i) => sum + i.quantity, 0);
   const subtotalCents = cart.reduce((sum, i) => sum + Math.round(Number(i.unitTotal) * 100) * i.quantity, 0);
-  const feeTotals = computeOrderTotalsWithVenueFees(subtotalCents, venueCfg);
+  const activePromoEval = evaluatePromoDiscountCents(subtotalCents, appliedPromo);
+  const feeTotals = computeOrderTotalsWithVenueFees(
+    subtotalCents,
+    venueCfg,
+    activePromoEval.eligible ? activePromoEval.discountCents : 0,
+  );
   const totalCartAmount = feeTotals.total;
   const orderingEnabled = restaurant.orderingMode !== 'browse_and_pager';
   const lastSavedOrder = orderingEnabled && cart.length === 0 ? readLastGuestOrder(restaurant.id) : [];
@@ -746,6 +793,18 @@ export default function GuestHospitalityBar({
         setPlate={setPlate}
         orderNotes={orderNotes}
         setOrderNotes={setOrderNotes}
+        promoInput={promoInput}
+        setPromoInput={setPromoInput}
+        appliedPromoCode={activePromoEval.eligible && appliedPromo ? appliedPromo.code : null}
+        discountAmount={feeTotals.discountAmount}
+        promoError={promoError}
+        promoPending={applyPromoMutation.isPending}
+        onApplyPromo={() => applyPromoMutation.mutate()}
+        onClearPromo={() => {
+          setAppliedPromo(null);
+          setPromoInput('');
+          setPromoError('');
+        }}
         totalCartAmount={totalCartAmount}
         orderError={orderError}
         orderPending={orderMutation.isPending}

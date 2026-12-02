@@ -38,6 +38,8 @@ export interface BrandReceiptOrderData {
   notes?: string | null;
   currency: string;
   subtotal: string;
+  promoCode?: string | null;
+  discountAmount?: string | null;
   total: string;
   lineItems: OrderLineItem[];
   roundsCount?: number;
@@ -89,14 +91,18 @@ export function computeReceiptFeeBreakdown(
   cfg: ResolvedVenueConfig,
 ) {
   const subtotalCents = Math.round(Number(order.subtotal || order.total) * 100);
+  const discountCents = Math.max(0, Math.round(Number(order.discountAmount || '0') * 100));
   const totalCents = Math.round(Number(order.total) * 100);
-  const computed = computeOrderTotalsWithVenueFees(subtotalCents, cfg);
-  // Respect persisted order total while surfacing configured tax/service breakdown
+  const computed = computeOrderTotalsWithVenueFees(subtotalCents, cfg, discountCents);
+  // Respect persisted order total while surfacing configured discount/tax/service breakdown
   return {
     subtotal: (subtotalCents / 100).toFixed(2),
+    promoCode: order.promoCode || null,
+    discountAmount: (discountCents / 100).toFixed(2),
     taxAmount: computed.taxCents > 0 ? computed.taxAmount : '0.00',
     serviceChargeAmount: computed.serviceCents > 0 ? computed.serviceChargeAmount : '0.00',
     total: (totalCents / 100).toFixed(2),
+    hasDiscount: discountCents > 0,
     hasTax: computed.taxCents > 0,
     hasService: computed.serviceCents > 0,
   };
@@ -262,8 +268,13 @@ export function buildStandaloneReceiptHtml(params: {
 
       <div class="totals">
         ${
-          fees.hasTax || fees.hasService
+          fees.hasDiscount || fees.hasTax || fees.hasService
             ? `<div class="trow"><span>Subtotal / المجموع الفرعي</span><span class="amt">${escapeHtml(fees.subtotal)} ${escapeHtml(order.currency)}</span></div>`
+            : ''
+        }
+        ${
+          fees.hasDiscount
+            ? `<div class="trow" style="color:#4B1FE0;font-weight:700;"><span>Promo${fees.promoCode ? ` (${escapeHtml(fees.promoCode)})` : ''} / خصم</span><span class="amt">-${escapeHtml(fees.discountAmount)} ${escapeHtml(order.currency)}</span></div>`
             : ''
         }
         ${

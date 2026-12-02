@@ -17,6 +17,7 @@ import {
   type OrderLineItem,
 } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
+import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
 import { branchLocalDate, nextDailyPagerCode } from './helpers';
 
 export function mountOrdersTeamAndTenantRoutes(app: Express) {
@@ -56,6 +57,7 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
           tableCode: z.string().trim().max(40).optional().nullable(),
           paymentStatus: z.enum(['paid', 'pay_at_venue']).default('paid'),
           notes: z.string().trim().max(500).optional().nullable(),
+          promoCode: z.string().trim().max(40).optional().nullable(),
           items: z
             .array(
               z
@@ -116,12 +118,27 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         });
       }
 
-      const feeTotals = computeOrderTotalsWithVenueFees(totalCents, cfg);
       const ticketDate = branchLocalDate(cafe.timezone);
 
       const created = await withTenantRlsTransaction(
         { userId: req.user.id, role: req.effectiveStaffRole, tenantId: cafe.tenantId, branchId: cafe.id },
         async tx => {
+          let appliedPromo: { code: string; discountCents: number; discountAmount: string } | null = null;
+          if (body.promoCode?.trim()) {
+            appliedPromo = await resolveAndRedeemPromoInTx(
+              tx,
+              cafe.id,
+              body.promoCode,
+              totalCents,
+              cafe.currency,
+            );
+          }
+          const feeTotals = computeOrderTotalsWithVenueFees(
+            totalCents,
+            cfg,
+            appliedPromo ? appliedPromo.discountCents : 0,
+          );
+
           const { seq, code } = await nextDailyPagerCode(tx as any, cafe.id, ticketDate, cfg.pagerTicketPrefix);
           const orderNumber = `${cfg.posOrderPrefix}-${ticketDate.slice(5).replace('-', '')}-${String(seq).padStart(3, '0')}`;
           const [order] = await tx
@@ -140,6 +157,8 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
               notes: body.notes || null,
               currency: cafe.currency,
               subtotal: feeTotals.subtotal,
+              promoCode: appliedPromo?.code || null,
+              discountAmount: feeTotals.discountAmount,
               total: feeTotals.total,
               lineItems: computedLines,
               paidAt: body.paymentStatus === 'paid' ? new Date() : null,
@@ -173,7 +192,10 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
       });
 
       res.status(201).json(created);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });

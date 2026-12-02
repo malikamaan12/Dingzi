@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'wouter';
-import { Plus, Pencil, Trash2, Search, ImagePlus, X, LibraryBig, BookmarkPlus, Clock, AlertTriangle, Truck } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, ImagePlus, X, LibraryBig, BookmarkPlus, Clock, AlertTriangle, Truck, FileSpreadsheet, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +17,8 @@ import { matchesMenuSearch, menuSearchIndex, menuSearchQuery } from '@/lib/menuS
 import { menuModifierGroupsSchema, type MenuItem, type PriceVariant, type MenuModifierGroup } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
 import ModifierEditor from '@/components/menu/ModifierEditor';
+import { MenuCsvImportDialog } from '@/components/menu/MenuCsvImportDialog';
+import { PromoCodesStudioDialog } from '@/components/hospitality/PromoCodesStudioDialog';
 import '@/components/menu/menu-modifiers.css';
 
 type Option = {
@@ -79,6 +81,8 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
   const [uploading, setUploading] = useState(false);
   const [formError, setFormError] = useState('');
   const [savedCount, setSavedCount] = useState(0);
+  const [csvOpen, setCsvOpen] = useState(false);
+  const [promosOpen, setPromosOpen] = useState(false);
 
   const data = query.data;
   const cafe = data?.restaurant;
@@ -309,6 +313,26 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
           {publish.isPending && <p role="status">Saving {savedCount} of {items.length}. Keep this page open.</p>}
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setCsvOpen(true)}
+            data-testid="button-open-menu-csv-studio"
+            className="cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 mr-2 text-[#6236FF]" />
+            CSV Import / Export
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPromosOpen(true)}
+            data-testid="button-open-menu-promo-studio"
+            className="cursor-pointer"
+          >
+            <Tag className="w-4 h-4 mr-2 text-[#6236FF]" />
+            Promo Codes
+          </Button>
           <Link href="/admin/library">
             <Button variant="outline">
               <LibraryBig className="w-4 h-4 mr-2" />
@@ -341,11 +365,17 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
       </div>
 
       {!categories.length ? (
-        <div className="manager-panel p-8">
-          <p>Create your first category before adding items.</p>
-          <Link href="/admin/categories" className="text-primary underline">
-            Create category →
-          </Link>
+        <div className="manager-panel p-8 space-y-3">
+          <p>Create your first category before adding items manually, or import categories &amp; dishes together via CSV.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/admin/categories" className="text-primary font-semibold underline">
+              Create category →
+            </Link>
+            <Button type="button" variant="outline" size="sm" onClick={() => setCsvOpen(true)} className="cursor-pointer">
+              <FileSpreadsheet className="w-4 h-4 mr-1.5 text-[#6236FF]" />
+              Import Menu CSV
+            </Button>
+          </div>
         </div>
       ) : (
         <>
@@ -904,6 +934,24 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <MenuCsvImportDialog
+        open={csvOpen}
+        onOpenChange={setCsvOpen}
+        venueSlugOrName={cafe.slug || cafe.name}
+        currency={cafe.currency || 'QAR'}
+        defaultUnit={venueCfg.defaultItemUnit}
+        defaultPrepMins={venueCfg.defaultPrepMins}
+        categories={categories}
+        items={items}
+        variants={data?.variants || []}
+      />
+
+      <PromoCodesStudioDialog
+        open={promosOpen}
+        onOpenChange={setPromosOpen}
+        currency={cafe.currency || 'QAR'}
+      />
     </section>
   );
 }

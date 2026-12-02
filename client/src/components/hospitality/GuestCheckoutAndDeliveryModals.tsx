@@ -9,9 +9,11 @@ import {
   Plus,
   ShoppingBag,
   Store,
+  Tag,
   Trash2,
   Truck,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -69,6 +71,14 @@ export function GuestCheckoutAndDeliveryModals({
   setPlate,
   orderNotes,
   setOrderNotes,
+  promoInput,
+  setPromoInput,
+  appliedPromoCode,
+  discountAmount,
+  promoError,
+  promoPending,
+  onApplyPromo,
+  onClearPromo,
   totalCartAmount,
   orderError,
   orderPending,
@@ -111,6 +121,14 @@ export function GuestCheckoutAndDeliveryModals({
   setPlate: (value: string) => void;
   orderNotes: string;
   setOrderNotes: (value: string) => void;
+  promoInput: string;
+  setPromoInput: (value: string) => void;
+  appliedPromoCode: string | null;
+  discountAmount: string;
+  promoError: string;
+  promoPending: boolean;
+  onApplyPromo: () => void;
+  onClearPromo: () => void;
   totalCartAmount: string;
   orderError: string;
   orderPending: boolean;
@@ -126,7 +144,8 @@ export function GuestCheckoutAndDeliveryModals({
   const currencyDisplay = formatCurrencyForLocale(restaurant.currency, lang, venueCfg.currencySymbolAr);
   const cafeDisplayName = localizedEntityText(lang, restaurant.name, restaurant.nameAr, label);
   const subtotalCents = cart.reduce((sum, i) => sum + Math.round(Number(i.unitTotal) * 100) * i.quantity, 0);
-  const feeBreakdown = computeOrderTotalsWithVenueFees(subtotalCents, venueCfg);
+  const discountCents = Math.round(Number(discountAmount || '0') * 100);
+  const feeBreakdown = computeOrderTotalsWithVenueFees(subtotalCents, venueCfg, discountCents);
 
   return (
     <>
@@ -449,8 +468,58 @@ export function GuestCheckoutAndDeliveryModals({
                 className="h-11 rounded-xl"
               />
 
+              {/* Promo Code Bar */}
+              <div className="space-y-1.5">
+                {appliedPromoCode && discountCents > 0 ? (
+                  <div
+                    data-testid="badge-applied-guest-promo"
+                    className="min-h-11 px-3.5 py-2 rounded-xl bg-[#EFEAFF] border border-[#6236FF]/30 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#17132E]">
+                      <Tag className="w-3.5 h-3.5 text-[#6236FF]" />
+                      <strong className="font-mono text-[#4B1FE0]">{appliedPromoCode}</strong>
+                      <span>
+                        · −<bdi dir="ltr">{feeBreakdown.discountAmount}</bdi> {currencyDisplay}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Remove promo code"
+                      onClick={onClearPromo}
+                      className="w-8 h-8 rounded-lg hover:bg-white/70 grid place-items-center text-[#57507A] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Tag className="w-3.5 h-3.5 text-muted-foreground absolute top-3.5 start-3 pointer-events-none" />
+                      <Input
+                        value={promoInput}
+                        onChange={e => setPromoInput(e.target.value.toUpperCase())}
+                        placeholder={lang === 'ar' ? 'رمز الخصم (اختياري)' : 'Promo code (optional)'}
+                        data-testid="input-guest-promo-code"
+                        className="h-11 ps-8 rounded-xl font-mono uppercase text-xs"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!promoInput.trim() || promoPending}
+                      onClick={onApplyPromo}
+                      data-testid="button-apply-guest-promo"
+                      className="min-h-11 px-4 rounded-xl font-semibold text-xs cursor-pointer shrink-0"
+                    >
+                      {promoPending ? '…' : lang === 'ar' ? 'تطبيق' : 'Apply'}
+                    </Button>
+                  </div>
+                )}
+                {promoError && <p className="text-xs text-destructive font-medium">{promoError}</p>}
+              </div>
+
               <div className="rounded-2xl bg-muted/40 p-3.5 space-y-1.5 text-sm">
-                {(venueCfg.taxPercent > 0 || venueCfg.serviceChargePercent > 0) && (
+                {(discountCents > 0 || venueCfg.taxPercent > 0 || venueCfg.serviceChargePercent > 0) && (
                   <>
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span>Subtotal</span>
@@ -458,6 +527,14 @@ export function GuestCheckoutAndDeliveryModals({
                         {feeBreakdown.subtotal} {currencyDisplay}
                       </span>
                     </div>
+                    {discountCents > 0 && (
+                      <div className="flex items-center justify-between text-xs font-semibold text-[#4B1FE0]">
+                        <span>Promo ({appliedPromoCode})</span>
+                        <span className="font-mono">
+                          −{feeBreakdown.discountAmount} {currencyDisplay}
+                        </span>
+                      </div>
+                    )}
                     {venueCfg.serviceChargePercent > 0 && (
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span>Service ({venueCfg.serviceChargePercent}%)</span>

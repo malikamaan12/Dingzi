@@ -181,7 +181,7 @@ export function staffActionAllowed(
   if (
     isRead &&
     (/^\/api\/(?:restaurant|manager-menu|categories|menu-items)$/.test(path) ||
-      /^\/api\/hospitality\/(?:stream|pagers|bays|orders|smart-tags|push\/status)$/.test(path))
+      /^\/api\/hospitality\/(?:stream|pagers|bays|orders|promos|smart-tags|push\/status)$/.test(path))
   ) {
     return true;
   }

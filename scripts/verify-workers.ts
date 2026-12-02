@@ -595,6 +595,74 @@ try {
     orderingMode:'cart_pay_at_venue',
   },oryxOwnerLogin.cookie,403);
   checks.push('Partner onboarding applications, atomic concept starter menus, Day-1 lock-screen dry-run verification, conflict-free multi-branch Station PINs, and strict tenant branch quotas work end-to-end.');
+
+  // End-to-End Bulk Menu CSV Import/Update + Capped Promo Codes across Guest Cart & Counter POS
+  await request(first,'POST','/api/hospitality/switch-branch',{ restaurantId:provisionedOryx.cafe.id },oryxOwnerLogin.cookie);
+  const { parseMenuSpreadsheet, SAMPLE_MENU_CSV_TEMPLATE } = await import('../shared/menuCsv');
+  const csvParsed = parseMenuSpreadsheet(SAMPLE_MENU_CSV_TEMPLATE);
+  assert.equal(csvParsed.errors.length,0);
+  assert.equal(csvParsed.rows.length,5);
+  const csvImport1 = (await request(second,'POST','/api/hospitality/menu/import-csv',{
+    duplicateStrategy:'update_existing',
+    rows:csvParsed.rows,
+  },oryxOwnerLogin.cookie,201)).data;
+  assert.equal(csvImport1.itemsCreated,5);
+  assert.equal(csvImport1.categoriesCreated,3);
+  const updatedRows = csvParsed.rows.map(r => ({ ...r, price: '35.00' }));
+  const csvImport2 = (await request(first,'POST','/api/hospitality/menu/import-csv',{
+    duplicateStrategy:'update_existing',
+    rows:updatedRows,
+  },oryxOwnerLogin.cookie,201)).data;
+  assert.equal(csvImport2.itemsCreated,0);
+  assert.equal(csvImport2.itemsUpdated,5);
+
+  const createdPromo = (await request(second,'POST','/api/hospitality/promos',{
+    code:'opening20',
+    label:'Opening 20% Off',
+    labelAr:'خصم الافتتاح ٢٠٪',
+    discountType:'percentage',
+    discountValue:20,
+    minOrderSubtotal:20,
+    maxDiscountAmount:15,
+    maxUses:1,
+  },oryxOwnerLogin.cookie,201)).data.promo;
+  assert.equal(createdPromo.code,'OPENING20');
+
+  const oryxPublicMenu = (await request(publicInstance,'GET',`/api/menu/public/${provisionedOryx.cafe.id}`)).data;
+  const csvDish = oryxPublicMenu.items.find((i:any) => i.name === 'Iced Matcha Cloud');
+  assert.ok(csvDish);
+  assert.equal(csvDish.price,'35.00');
+
+  const promoValidated = (await request(publicInstance,'POST','/api/public/promo/validate',{
+    restaurantId:provisionedOryx.cafe.id,
+    code:'OPENING20',
+    subtotal:70,
+  })).data;
+  assert.equal(promoValidated.valid,true);
+  assert.equal(promoValidated.discountAmount,'14.00');
+  assert.equal(promoValidated.totals.total,'56.00');
+
+  const promoOrderRes = (await request(publicInstance,'POST','/api/public/orders',{
+    restaurantId:provisionedOryx.cafe.id,
+    channel:'counter_pickup',
+    customerName:'Promo Guest',
+    promoCode:'OPENING20',
+    items:[{ menuItemId:csvDish.id, quantity:2, modifiers:{} }],
+  },'',201)).data;
+  assert.equal(promoOrderRes.order.promoCode,'OPENING20');
+  assert.equal(promoOrderRes.order.subtotal,'70.00');
+  assert.equal(promoOrderRes.order.discountAmount,'14.00');
+  assert.equal(promoOrderRes.order.total,'56.00');
+
+  // Second redemption of maxUses=1 promo code is atomically rejected with 409!
+  await request(publicInstance,'POST','/api/public/orders',{
+    restaurantId:provisionedOryx.cafe.id,
+    channel:'counter_pickup',
+    customerName:'Second Guest',
+    promoCode:'OPENING20',
+    items:[{ menuItemId:csvDish.id, quantity:2, modifiers:{} }],
+  },'',409);
+  checks.push('Bulk bilingual CSV menu import, idempotent re-import price updates, public promo validation, cent-accurate order discounts, and row-locked maxUses limits work end-to-end.');
   for (let i=0;i<5;i++) await request(i%2 ? first : second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,400);
   await request(second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,429);
   for (let i=0;i<10;i++) await request(i%2 ? first : second,'POST','/api/login',{ email:'manager@test.cafe',password:'wrong-password' },'',401,{'CF-Connecting-IP':`192.0.2.${30+i}`});

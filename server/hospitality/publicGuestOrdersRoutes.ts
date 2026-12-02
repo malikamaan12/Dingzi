@@ -14,6 +14,7 @@ import { createPaymentCheckoutSession, verifyGatewaySignature } from '../payment
 import { customizationTotal, missingModifierGroups, reconcileModifierSelections, selectedModifierOptions, type MenuModifierSelections } from '@shared/menuCustomization';
 import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
+import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
 import { branchLocalDate, loadBranchGatewaySecrets, nextDailyPagerCode, toPublicCafe } from './helpers';
 
 export function mountPublicGuestOrdersRoutes(app: Express) {
@@ -26,7 +27,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .where(eq(pagerTickets.trackingToken, token));
       if (!ticket) return res.status(404).json({ message: 'Pager ticket not found' });
       attachSseStream(res, `pager:${token}`, ticket.restaurantId);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -40,7 +44,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .where(eq(waitlistEntries.trackingToken, token));
       if (!entry) return res.status(404).json({ message: 'Waitlist ticket not found' });
       attachSseStream(res, `waitlist:${token}`, entry.restaurantId);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -54,7 +61,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .where(eq(smartTags.token, token));
       if (!tag || !tag.isActive) return res.status(404).json({ message: 'Smart tag not found' });
       attachSseStream(res, `coaster:${token}`, tag.restaurantId);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -64,7 +74,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
       attachSseStream(res, `branch:${cafe.id}`);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -86,7 +99,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .where(and(sql`lower(${restaurants.slug}) = ${slug}`, eq(restaurants.status, 'active'), eq(restaurants.hidden, false)));
       if (!restaurant) return res.status(404).json({ message: 'Venue not found' });
       res.json({ restaurant: toPublicCafe(restaurant) });
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -105,7 +121,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
       res.json({ restaurant: toPublicCafe(restaurant), bay });
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -127,7 +146,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         ? await db.select().from(diningZones).where(eq(diningZones.id, table.zoneId))
         : [];
       res.json({ restaurant: toPublicCafe(restaurant), table, zone: zone || null });
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -241,7 +263,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       }
 
       res.json(resolved);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -277,7 +302,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .returning();
       if (updated) resolved.tag = updated;
       res.json(resolved);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -322,7 +350,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           .orderBy(asc(aggregatorLinks.order)),
       ]);
       res.json({ restaurant: toPublicCafe(restaurant), zones, tables, bays, aggregators });
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -340,6 +371,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       vehicleType: z.string().trim().min(1).max(40).optional().nullable(),
       licensePlate: z.string().trim().max(32).optional().nullable(),
       notes: z.string().trim().max(500).optional().nullable(),
+      promoCode: z.string().trim().max(40).optional().nullable(),
       idempotencyKey: z.string().trim().min(8).max(120).optional(),
       items: z
         .array(
@@ -457,13 +489,28 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         if (!bay) return res.status(400).json({ message: 'Selected parking bay does not belong to this branch' });
       }
 
-      const feeTotals = computeOrderTotalsWithVenueFees(totalCents, cfg);
       const isOnlineCheckout = restaurant.orderingMode === 'full_online_checkout';
       const gateway: 'skipcash' | 'sadad' =
         restaurant.paymentGateway === 'sadad' ? 'sadad' : 'skipcash';
       const ticketDate = branchLocalDate(restaurant.timezone);
 
       const created = await db.transaction(async tx => {
+        let appliedPromo: { code: string; discountCents: number; discountAmount: string } | null = null;
+        if (payload.promoCode?.trim()) {
+          appliedPromo = await resolveAndRedeemPromoInTx(
+            tx,
+            restaurant.id,
+            payload.promoCode,
+            totalCents,
+            restaurant.currency,
+          );
+        }
+        const feeTotals = computeOrderTotalsWithVenueFees(
+          totalCents,
+          cfg,
+          appliedPromo ? appliedPromo.discountCents : 0,
+        );
+
         const { seq, code } = await nextDailyPagerCode(tx as any, restaurant.id, ticketDate, cfg.pagerTicketPrefix);
         const orderNumber = `ORD-${ticketDate.slice(5).replace('-', '')}-${String(seq).padStart(3, '0')}`;
         const [order] = await tx
@@ -486,6 +533,8 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
             notes: payload.notes || null,
             currency: restaurant.currency,
             subtotal: feeTotals.subtotal,
+            promoCode: appliedPromo?.code || null,
+            discountAmount: feeTotals.discountAmount,
             total: feeTotals.total,
             lineItems: computedLines,
           })
@@ -563,7 +612,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       );
 
       res.status(201).json({ order: created.order, pager: created.pager, checkout: null });
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -650,7 +702,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         });
       }
       res.json(result);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });
@@ -746,7 +801,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         });
       }
       res.json({ received: true, status: 'paid', trackingToken: result.pager?.trackingToken });
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status) {
+        return res.status(e.status).json({ message: e.message });
+      }
       next(e);
     }
   });

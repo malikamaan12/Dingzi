@@ -634,6 +634,8 @@ export const guestOrders = pgTable("guest_orders", {
   notes: text("notes"),
   currency: varchar("currency", { length: 10 }).notNull(),
   subtotal: decimal("subtotal", { precision: 10, scale: 2 }).notNull(),
+  promoCode: varchar("promo_code", { length: 32 }),
+  discountAmount: decimal("discount_amount", { precision: 10, scale: 2 }).notNull().default("0"),
   total: decimal("total", { precision: 10, scale: 2 }).notNull(),
   lineItems: jsonb("line_items").$type<OrderLineItem[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -889,6 +891,42 @@ export const onboardingApplications = pgTable(
   ],
 );
 export type OnboardingApplication = typeof onboardingApplications.$inferSelect;
+
+export const promoDiscountTypes = ['percentage', 'fixed'] as const;
+export type PromoDiscountType = (typeof promoDiscountTypes)[number];
+
+export const promoCodes = pgTable(
+  "promo_codes",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    restaurantId: varchar("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    code: varchar("code", { length: 32 }).notNull(),
+    label: text("label"),
+    labelAr: text("label_ar"),
+    discountType: varchar("discount_type", { length: 16 }).notNull().default("percentage"),
+    discountValue: decimal("discount_value", { precision: 10, scale: 2 }).notNull(),
+    minOrderSubtotal: decimal("min_order_subtotal", { precision: 10, scale: 2 }).notNull().default("0"),
+    maxDiscountAmount: decimal("max_discount_amount", { precision: 10, scale: 2 }),
+    maxUses: integer("max_uses"),
+    usedCount: integer("used_count").notNull().default(0),
+    expiresAt: timestamp("expires_at"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("promo_codes_restaurant_code_unique").on(
+      table.restaurantId,
+      sql`upper(btrim(${table.code}))`,
+    ),
+    index("promo_codes_restaurant_active_idx").on(table.restaurantId, table.isActive),
+    check("promo_codes_type_check", sql`${table.discountType} in ('percentage', 'fixed')`),
+    check("promo_codes_value_positive", sql`${table.discountValue} > 0`),
+    check("promo_codes_used_nonnegative", sql`${table.usedCount} >= 0`),
+  ],
+);
+export type PromoCode = typeof promoCodes.$inferSelect;
 
 export type PublicCafe = Pick<
   Restaurant,

@@ -25,7 +25,8 @@ export interface RealtimePayload {
     | 'coaster.updated'
     | 'table.service_requested'
     | 'table.service_resolved'
-    | 'table.tab_settled';
+    | 'table.tab_settled'
+    | 'menu.updated';
   branchId: string;
   at: string;
   data: unknown;

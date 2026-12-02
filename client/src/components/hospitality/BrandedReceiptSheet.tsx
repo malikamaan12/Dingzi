@@ -309,11 +309,19 @@ export function BrandedReceiptSheet({
 
             {/* Subtotal, Service Charge, VAT & Brand-Tinted Grand Total */}
             <div className="pt-3 border-t border-dashed border-[#E5E2F2] space-y-1.5 text-xs">
-              {(fees.hasTax || fees.hasService) && (
+              {(fees.hasDiscount || fees.hasTax || fees.hasService) && (
                 <div className="flex justify-between text-[#57507A]">
                   <span>{isBilingualStyle ? 'Subtotal · المجموع الفرعي' : 'Subtotal'}</span>
                   <span className="font-mono">
                     {fees.subtotal} {order.currency}
+                  </span>
+                </div>
+              )}
+              {fees.hasDiscount && (
+                <div className="flex justify-between font-semibold text-[#4B1FE0]">
+                  <span>Promo{fees.promoCode ? ` (${fees.promoCode})` : ''}</span>
+                  <span className="font-mono">
+                    −{fees.discountAmount} {order.currency}
                   </span>
                 </div>
               )}

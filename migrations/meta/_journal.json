@@ -134,6 +134,13 @@
       "when": 1796242800000,
       "tag": "0018_onboarding_applications",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796329200000,
+      "tag": "0019_promo_codes_and_order_discounts",
+      "breakpoints": true
     }
   ]
 }

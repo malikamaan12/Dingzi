@@ -290,29 +290,80 @@ export function formatCurrencyForLocale(
   return currency;
 }
 
+export interface PromoRuleInput {
+  discountType: 'percentage' | 'fixed';
+  discountValue: string | number;
+  minOrderSubtotal?: string | number | null;
+  maxDiscountAmount?: string | number | null;
+}
+
+export function evaluatePromoDiscountCents(
+  subtotalCents: number,
+  promo: PromoRuleInput | null | undefined,
+): { eligible: boolean; minSubtotalCents: number; discountCents: number } {
+  if (!promo || subtotalCents <= 0) {
+    return { eligible: false, minSubtotalCents: 0, discountCents: 0 };
+  }
+  const minSubtotalCents = Math.max(0, Math.round(Number(promo.minOrderSubtotal || 0) * 100));
+  if (subtotalCents < minSubtotalCents) {
+    return { eligible: false, minSubtotalCents, discountCents: 0 };
+  }
+  const rawVal = Number(promo.discountValue || 0);
+  if (!Number.isFinite(rawVal) || rawVal <= 0) {
+    return { eligible: false, minSubtotalCents, discountCents: 0 };
+  }
+
+  let discountCents =
+    promo.discountType === 'percentage'
+      ? Math.round((subtotalCents * Math.min(100, rawVal)) / 100)
+      : Math.round(rawVal * 100);
+
+  if (promo.maxDiscountAmount !== undefined && promo.maxDiscountAmount !== null && String(promo.maxDiscountAmount) !== '') {
+    const capCents = Math.round(Number(promo.maxDiscountAmount) * 100);
+    if (Number.isFinite(capCents) && capCents > 0) {
+      discountCents = Math.min(discountCents, capCents);
+    }
+  }
+
+  discountCents = Math.max(0, Math.min(subtotalCents, discountCents));
+  return { eligible: discountCents > 0, minSubtotalCents, discountCents };
+}
+
 export function computeOrderTotalsWithVenueFees(
   subtotalCents: number,
   cfg: Pick<ResolvedVenueConfig, 'taxPercent' | 'serviceChargePercent'>,
+  discountCents = 0,
 ): {
   subtotalCents: number;
+  discountCents: number;
+  discountedSubtotalCents: number;
   taxCents: number;
   serviceCents: number;
   totalCents: number;
   subtotal: string;
+  discountAmount: string;
   taxAmount: string;
   serviceChargeAmount: string;
   total: string;
 } {
-  const taxCents = cfg.taxPercent > 0 ? Math.round((subtotalCents * cfg.taxPercent) / 100) : 0;
+  const safeSubtotal = Math.max(0, Math.round(subtotalCents));
+  const appliedDiscountCents = Math.max(0, Math.min(safeSubtotal, Math.round(discountCents)));
+  const discountedSubtotalCents = safeSubtotal - appliedDiscountCents;
+  const taxCents = cfg.taxPercent > 0 ? Math.round((discountedSubtotalCents * cfg.taxPercent) / 100) : 0;
   const serviceCents =
-    cfg.serviceChargePercent > 0 ? Math.round((subtotalCents * cfg.serviceChargePercent) / 100) : 0;
-  const totalCents = subtotalCents + taxCents + serviceCents;
+    cfg.serviceChargePercent > 0
+      ? Math.round((discountedSubtotalCents * cfg.serviceChargePercent) / 100)
+      : 0;
+  const totalCents = discountedSubtotalCents + taxCents + serviceCents;
   return {
-    subtotalCents,
+    subtotalCents: safeSubtotal,
+    discountCents: appliedDiscountCents,
+    discountedSubtotalCents,
     taxCents,
     serviceCents,
     totalCents,
-    subtotal: (subtotalCents / 100).toFixed(2),
+    subtotal: (safeSubtotal / 100).toFixed(2),
+    discountAmount: (appliedDiscountCents / 100).toFixed(2),
     taxAmount: (taxCents / 100).toFixed(2),
     serviceChargeAmount: (serviceCents / 100).toFixed(2),
     total: (totalCents / 100).toFixed(2),
