@@ -28,7 +28,6 @@ function SinglePassChip({ pass, showVenueName }: { pass: SavedGuestPass; showVen
   });
 
   const payload = statusQuery.data;
-  if (statusQuery.isFetched && !payload) return null;
 
   const status =
     pass.kind === 'pager'
@@ -54,6 +53,7 @@ function SinglePassChip({ pass, showVenueName }: { pass: SavedGuestPass; showVen
     prevStateRef.current = stateSignature;
   }, [stateSignature, status, pass.restaurantName, pass.code, pass.kind]);
 
+  if (statusQuery.isFetched && !payload) return null;
   if (status && ['collected', 'no_show', 'cancelled', 'released', 'completed'].includes(status)) {
     return null;
   }
@@ -90,7 +90,7 @@ function SinglePassChip({ pass, showVenueName }: { pass: SavedGuestPass; showVen
           : null
         : null;
 
-  const orderLines = Array.isArray(payload?.order?.items) ? payload.order.items : [];
+  const orderLines = Array.isArray(payload?.order?.lineItems) ? payload.order.lineItems : [];
   const preparedLines = orderLines.filter((l: any) => l?.prepared).length;
 
   return (

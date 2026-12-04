@@ -27,6 +27,7 @@ import { BrandedReceiptSheet } from '@/components/hospitality/BrandedReceiptShee
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { cafeThemeStyle } from '@/lib/cafeTheme';
 import { localizedEntityText, MenuLanguageProvider, MenuLanguageSwitch, useMenuLanguage } from '@/lib/menuLanguage';
+import { safeExternalHttpUrl } from '@shared/safeUrl';
 import { formatCurrencyForLocale, resolveVenueConfig } from '@shared/venueConfig';
 import {
   armLockScreenAudioKeepAlive,
@@ -120,7 +121,7 @@ function VirtualPagerContent() {
   const { language, dir, t, label } = useMenuLanguage();
   const isSilentPreview =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === '1';
-  const savedProfile = readGuestProfile();
+  const [savedProfile] = useState(() => readGuestProfile());
 
   const [audioArmed, setAudioArmed] = useState(false);
   const [claimedOnce, setClaimedOnce] = useState(false);
@@ -155,10 +156,11 @@ function VirtualPagerContent() {
     enabled: Boolean(token),
     queryKey: ['/api/public/pager', token],
     queryFn: async () => {
-      const claimQuery = !isSilentPreview && !claimedOnce ? '?claim=1' : '';
-      if (!isSilentPreview && !claimedOnce) setClaimedOnce(true);
+      const shouldClaim = !isSilentPreview && !claimedOnce;
+      const claimQuery = shouldClaim ? '?claim=1' : '';
       const res = await fetch(`/api/public/pager/${token}${claimQuery}`);
       if (!res.ok) throw new Error('Pager ticket not found');
+      if (shouldClaim) setClaimedOnce(true);
       return res.json();
     },
     refetchInterval: 3500,
@@ -835,22 +837,24 @@ function VirtualPagerContent() {
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   <span>Thank you for your {ticket.rating || rating}-star feedback!</span>
                 </div>
-                {(feedbackSaved?.googleMapsReviewUrl ||
-                  ((ticket.rating || rating) >= venueCfg.reviewPromptMinStars && restaurant.googleMapsReviewUrl)) && (
-                  <div>
-                    <a
-                      href={feedbackSaved?.googleMapsReviewUrl || restaurant.googleMapsReviewUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <Button className="w-full min-h-11 rounded-xl cursor-pointer gap-2">
-                        <Star className="w-4 h-4 fill-current" aria-hidden="true" />
-                        <span>{t('Leave a Google Maps Review')}</span>
-                        <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                {(() => {
+                  const reviewUrl = safeExternalHttpUrl(
+                    feedbackSaved?.googleMapsReviewUrl ||
+                      ((ticket.rating || rating) >= venueCfg.reviewPromptMinStars ? restaurant.googleMapsReviewUrl : null),
+                  );
+                  if (!reviewUrl) return null;
+                  return (
+                    <div>
+                      <Button asChild className="w-full min-h-11 rounded-xl cursor-pointer gap-2">
+                        <a href={reviewUrl} target="_blank" rel="noopener noreferrer">
+                          <Star className="w-4 h-4 fill-current" aria-hidden="true" />
+                          <span>{t('Leave a Google Maps Review')}</span>
+                          <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                        </a>
                       </Button>
-                    </a>
-                  </div>
-                )}
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               <>

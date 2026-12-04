@@ -75,6 +75,13 @@ export function mountPushRoutes(app: Express) {
       }
 
       const normalizedScope = body.scope.toLowerCase();
+      const existingSubs = await db
+        .select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint })
+        .from(pushSubscriptions)
+        .where(eq(pushSubscriptions.scope, normalizedScope));
+      if (existingSubs.length >= 5 && !existingSubs.some(s => s.endpoint === sub.endpoint)) {
+        return res.status(429).json({ message: 'Maximum devices already armed for this ticket.' });
+      }
       await db
         .insert(pushSubscriptions)
         .values({
@@ -139,7 +146,7 @@ export function mountPushRoutes(app: Express) {
     }
   });
 
-  app.post('/api/public/push/unsubscribe', async (req, res, next) => {
+  app.post('/api/public/push/unsubscribe', rateLimit(30, 5 * 60 * 1000, req => req.ip || 'unknown'), async (req, res, next) => {
     try {
       const body = z
         .object({
@@ -176,15 +183,15 @@ export function mountPushRoutes(app: Express) {
       const restaurant = await storage.getRestaurantById(resolved.restaurantId);
 
       const stats = await dispatchPushAlertToScopes([scope.toLowerCase()], {
-        title: `${restaurant?.name || 'Dingzi'} · Lock-Screen Test (${resolved.code})`,
-        body: 'Dingzi lock-screen push & ringing verified! Your phone will alert you as soon as you are called.',
+        title: `${restaurant?.name || 'dingzi'} · Lock-Screen Test (${resolved.code})`,
+        body: 'dingzi lock-screen push & ringing verified! Your phone will alert you as soon as you are called.',
         tag: `test-${resolved.code}`,
         url: resolved.url,
         ticketCode: resolved.code,
         urgent: true,
       });
 
-      res.json({ sent: true, ...stats });
+      res.json({ sent: true, attempted: stats.attempted, delivered: stats.delivered });
     } catch (e) {
       next(e);
     }
@@ -220,12 +227,21 @@ export function mountPushRoutes(app: Express) {
     }
   });
 
-  app.post('/api/hospitality/push/subscribe', isAuthenticated, async (req: any, res, next) => {
+  const staffPushLimit = rateLimit(20, 5 * 60 * 1000, req => 'staff-push:' + ((req as any).user?.id || req.ip || 'anon'));
+
+  app.post('/api/hospitality/push/subscribe', isAuthenticated, staffPushLimit, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
       const sub = subscriptionInputSchema.parse(req.body.subscription);
       const scope = `staff:${cafe.id}`;
+      const existing = await db
+        .select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint })
+        .from(pushSubscriptions)
+        .where(eq(pushSubscriptions.scope, scope));
+      if (existing.length >= 25 && !existing.some(s => s.endpoint === sub.endpoint)) {
+        return res.status(429).json({ message: 'Maximum staff devices already subscribed for this branch.' });
+      }
 
       await db
         .insert(pushSubscriptions)
@@ -254,7 +270,7 @@ export function mountPushRoutes(app: Express) {
     }
   });
 
-  app.post('/api/hospitality/push/test', isAuthenticated, async (req: any, res, next) => {
+  app.post('/api/hospitality/push/test', isAuthenticated, staffPushLimit, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { safeExternalHttpUrl } from '@shared/safeUrl';
 import { useRoute } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -92,7 +93,8 @@ function CustomerMenuContent() {
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const initialTableCode = searchParams?.get('table') || null;
   const initialBayId = searchParams?.get('bay') || null;
-  const initialAction = searchParams?.get('action') || null;
+  const rawAction = searchParams?.get('action') || searchParams?.get('tab') || null;
+  const initialAction = rawAction === 'book' ? 'reserve' : rawAction;
 
   const [now, setNow] = useState(Date.now());
   const menuRef = useRef<HTMLDivElement>(null);
@@ -366,7 +368,8 @@ function CustomerMenuContent() {
   }
 
   function handleItemAggregatorClick(agg: any, item: MenuItem) {
-    const targetUrl = item.aggregatorOverrides?.[agg.platform] || agg.url;
+    const targetUrl = safeExternalHttpUrl(item.aggregatorOverrides?.[agg.platform] || agg.url);
+    if (!targetUrl) return;
     try {
       void fetch('/api/public/aggregator-click', {
         method: 'POST',

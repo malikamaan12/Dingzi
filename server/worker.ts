@@ -81,16 +81,14 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
     } else if (env.APPLICATION_SURFACE !== 'management') {
       return Response.json({ message: 'Application surface is not configured' }, { status: 503 });
     }
-    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/objects/') && !url.pathname.startsWith('/public-objects/')) return env.ASSETS.fetch(request);
-    if (url.pathname.startsWith('/api/ws/public/') && env.BRANCH_HUB) {
-      const match = url.pathname.match(/^\/api\/ws\/public\/([a-f0-9-]{36})\/?$/i);
-      if (!match) return Response.json({ message: 'Invalid branch realtime room' }, { status: 400 });
-      const scope = url.searchParams.get('scope') || '';
-      if (!/^(pager|waitlist|coaster):[a-f0-9-]{36}$/i.test(scope)) {
-        return Response.json({ message: 'Guest sockets require a valid tracking scope' }, { status: 403 });
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/objects/') && !url.pathname.startsWith('/public-objects/')) {
+      const assetRes = await env.ASSETS.fetch(request);
+      // Never return SPA index.html for missing hashed /assets/* JS/CSS bundles (triggers clean chunk recovery)
+      if (url.pathname.startsWith('/assets/') && assetRes.headers.get('Content-Type')?.includes('text/html')) {
+        await assetRes.body?.cancel();
+        return new Response('Asset not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       }
-      const stub = env.BRANCH_HUB.get(env.BRANCH_HUB.idFromName(match[1]));
-      return stub.fetch(request as any) as unknown as Response;
+      return assetRes;
     }
     if (!configured(env)) return Response.json({ message: 'Deployment setup is incomplete' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
     const photo = publicMediaId(request);
@@ -107,13 +105,54 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
         await client.query('SELECT 1'); await client.end();
         return Response.json({ ready: true }, { headers: { 'Cache-Control': 'no-store' } });
       }
+      if (url.pathname.startsWith('/api/ws/public/') && env.BRANCH_HUB) {
+        if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+          await client.end();
+          return Response.json({ message: 'Expected WebSocket upgrade' }, { status: 426 });
+        }
+        const match = url.pathname.match(/^\/api\/ws\/public\/([a-f0-9-]{36})\/?$/i);
+        if (!match) {
+          await client.end();
+          return Response.json({ message: 'Invalid branch realtime room' }, { status: 400 });
+        }
+        const branchId = match[1].toLowerCase();
+        const scope = (url.searchParams.get('scope') || '').toLowerCase();
+        const scopeMatch = scope.match(/^(pager|waitlist|coaster):([a-f0-9-]{36})$/);
+        if (!scopeMatch) {
+          await client.end();
+          return Response.json({ message: 'Guest sockets require a valid tracking scope' }, { status: 403 });
+        }
+        const [, scopeKind, scopeToken] = scopeMatch;
+        const verifySql =
+          scopeKind === 'pager'
+            ? `SELECT EXISTS(SELECT 1 FROM pager_tickets pt JOIN restaurants r ON r.id = pt.restaurant_id LEFT JOIN tenants t ON t.id = r.tenant_id WHERE pt.restaurant_id = $1 AND pt.tracking_token = $2 AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`
+            : scopeKind === 'waitlist'
+              ? `SELECT EXISTS(SELECT 1 FROM waitlist_entries we JOIN restaurants r ON r.id = we.restaurant_id LEFT JOIN tenants t ON t.id = r.tenant_id WHERE we.restaurant_id = $1 AND we.tracking_token = $2 AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`
+              : `SELECT EXISTS(SELECT 1 FROM smart_tags st JOIN restaurants r ON r.id = st.restaurant_id LEFT JOIN tenants t ON t.id = r.tenant_id WHERE st.restaurant_id = $1 AND st.token = $2 AND st.is_active = true AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`;
+        const { rows: pubRows } = await client.query<{ ok: boolean }>(verifySql, [branchId, scopeToken]);
+        await client.end();
+        if (!pubRows[0]?.ok) {
+          return Response.json({ message: 'Invalid or inactive tracking scope' }, { status: 404 });
+        }
+        const stub = env.BRANCH_HUB.get(env.BRANCH_HUB.idFromName(branchId));
+        return stub.fetch(request as any) as unknown as Response;
+      }
       if (env.APPLICATION_SURFACE === 'management' && url.pathname.startsWith('/api/ws/staff/') && env.BRANCH_HUB) {
+        if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+          await client.end();
+          return Response.json({ message: 'Expected WebSocket upgrade' }, { status: 426 });
+        }
+        const origin = request.headers.get('Origin');
+        if (origin && origin !== url.origin) {
+          await client.end();
+          return Response.json({ message: 'Cross-origin WebSocket rejected' }, { status: 403 });
+        }
         const match = url.pathname.match(/^\/api\/ws\/staff\/([a-f0-9-]{36})\/?$/i);
         if (!match) {
           await client.end();
           return Response.json({ message: 'Invalid branch realtime room' }, { status: 400 });
         }
-        const branchId = match[1];
+        const branchId = match[1].toLowerCase();
         const sid = verifySignedSessionCookie(
           request.headers.get('Cookie'),
           env.SESSION_SECRET,
@@ -123,36 +162,42 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
           await client.end();
           return Response.json({ message: 'Unauthorized staff socket' }, { status: 401 });
         }
-        const { rows } = await client.query<{ allowed: boolean }>(
-          `SELECT EXISTS (
-            SELECT 1 FROM sessions s
-            JOIN users u ON u.id = (s.sess->>'userId')
-            LEFT JOIN restaurants r ON r.id = $2
-            WHERE s.sid = $1
-              AND s.expire > now()
-              AND u.account_status = 'active'
-              AND (
-                u.role = 'super_admin'
-                OR r.user_id = u.id
-                OR EXISTS (
-                  SELECT 1 FROM staff_assignments sa
-                  WHERE sa.user_id = u.id AND sa.is_active = true
-                    AND (sa.restaurant_id = $2 OR (sa.restaurant_id IS NULL AND r.tenant_id IS NOT NULL AND sa.tenant_id = r.tenant_id))
-                )
-                OR EXISTS (
-                  SELECT 1 FROM tenants t
-                  WHERE r.tenant_id = t.id AND t.owner_user_id = u.id
-                )
-              )
-          ) AS allowed`,
+        const { rows } = await client.query<{ user_id: string }>(
+          `SELECT u.id AS user_id
+           FROM sessions s
+           JOIN users u ON u.id = (s.sess->>'userId')
+           JOIN restaurants r ON r.id = $2
+           LEFT JOIN tenants t ON t.id = r.tenant_id
+           WHERE s.sid = $1
+             AND s.expire > now()
+             AND u.account_status = 'active'
+             AND u.role IN ('admin', 'super_admin')
+             AND (
+               u.role = 'super_admin'
+               OR (
+                 r.status = 'active'
+                 AND (t.id IS NULL OR (t.status = 'active' AND t.subscription_status <> 'cancelled'))
+                 AND (
+                   r.user_id = u.id
+                   OR EXISTS (
+                     SELECT 1 FROM staff_assignments sa
+                     WHERE sa.user_id = u.id AND sa.is_active = true
+                       AND (sa.restaurant_id = $2 OR (sa.restaurant_id IS NULL AND r.tenant_id IS NOT NULL AND sa.tenant_id = r.tenant_id))
+                   )
+                   OR (t.id IS NOT NULL AND t.owner_user_id = u.id)
+                 )
+               )
+             )
+           LIMIT 1`,
           [sid, branchId],
         );
         await client.end();
-        if (!rows[0]?.allowed) {
+        if (!rows[0]?.user_id) {
           return Response.json({ message: 'Forbidden branch socket' }, { status: 403 });
         }
         const doUrl = new URL(request.url);
         doUrl.searchParams.set('scope', 'staff');
+        doUrl.searchParams.set('uid', rows[0].user_id);
         const stub = env.BRANCH_HUB.get(env.BRANCH_HUB.idFromName(branchId));
         return stub.fetch(new Request(doUrl.toString(), request) as any) as unknown as Response;
       }
@@ -162,7 +207,7 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
         await client.end();
         return response;
       }
-      return await workerRequests.run({ db: drizzle(client, { schema }), env, pending }, async () => {
+      return await workerRequests.run({ db: drizzle(client, { schema }), env, pending, ctx }, async () => {
         await initializeApplication();
         const headers = new Headers(request.headers);
         // Never trust client-supplied forwarding headers for cookies, CSRF or rate limits.
@@ -171,17 +216,19 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
         headers.set('Host', url.host);
         const forwarded = new Request(request, { headers });
         const response = await handleAsNodeRequest(8080, forwarded);
-        // API responses are JSON. Drain them so session writes and finish audit tasks
-        // settle while this request still owns its connection. Media streams stay streaming.
+        // API responses are JSON. Drain DB-dependent tasks (session/audit writes) before closing client.
         if (url.pathname.startsWith('/api/')) {
           const body = await response.arrayBuffer();
-          await Promise.all(pending);
+          while (pending.length > 0) {
+            const batch = pending.splice(0, pending.length);
+            await Promise.allSettled(batch);
+          }
           await cleanExpired(client);
           await client.end();
           return new Response(body, response);
         }
-        // GET media metadata has finished querying before the body is streamed.
-        ctx.waitUntil(client.end());
+        // GET/PUT media metadata finishes before body streaming; ensure deferred tasks settle too.
+        ctx.waitUntil(Promise.allSettled([...pending]).finally(() => client.end()));
         return response;
       });
     } catch (error: any) {

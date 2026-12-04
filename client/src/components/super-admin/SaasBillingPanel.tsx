@@ -454,7 +454,7 @@ export function SaasBillingPanel() {
                         setMaxBranches(Math.max(editingTenant.branchCount || 1, branches));
                       }}
                       className={`p-3 rounded-xl border-2 text-start cursor-pointer min-h-11 ${
-                        planTier === id ? 'border-[#6236FF] bg-[#EFEAFF]/60' : 'border-border'
+                        planTier === id ? 'border-[#6236FF] bg-[#EFEAFF]/60 dark:bg-[#312959]' : 'border-border'
                       }`}
                     >
                       <strong className="block text-xs">{label}</strong>

@@ -9,7 +9,7 @@ import { apiRequest, queryClient } from '@/lib/queryClient';
 import { cafeThemeStyle } from '@/lib/cafeTheme';
 import { localizedEntityText, MenuLanguageProvider, MenuLanguageSwitch, useMenuLanguage } from '@/lib/menuLanguage';
 import { usePlatformConfig } from '@/lib/usePlatformConfig';
-import { isPublicMenuOrigin } from '@shared/menuIdentity';
+import { isCustomVenueOrigin, isPublicMenuOrigin } from '@shared/menuIdentity';
 import { DingziWordmark } from '@/components/staff-brand';
 import { ActiveGuestPassesBar } from '@/components/hospitality/ActiveGuestPassesBar';
 import { QrNfcScannerModal } from '@/components/qr-nfc/QrNfcScannerModal';
@@ -46,22 +46,30 @@ function HomeDirectoryContent() {
   const platformCfg = usePlatformConfig();
   const [, navigate] = useLocation();
   const publicOnly = isPublicMenuOrigin(window.location.origin);
-  const showStaffLink = !publicOnly && platformCfg.showStaffSignInLinkOnDirectory;
-  const { data: cafes, isLoading, isError } = useQuery<Cafe[]>({ queryKey: ['/api/cafes'] });
+  const customDomainHost = isCustomVenueOrigin(window.location.origin);
+  const [customDomainStatus, setCustomDomainStatus] = useState<'loading' | 'not_found' | 'error'>('loading');
+  const [customDomainRetryTick, setCustomDomainRetryTick] = useState(0);
+  const showStaffLink = !publicOnly && !customDomainHost && platformCfg.showStaffSignInLinkOnDirectory;
+  const { data: cafes, isLoading, isError } = useQuery<Cafe[]>({
+    queryKey: ['/api/cafes'],
+    enabled: !customDomainHost,
+  });
 
   useEffect(() => {
+    if (!customDomainHost) return;
     const host = window.location.hostname.toLowerCase();
-    const isPlatformHost =
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.endsWith('.workers.dev') ||
-      host.endsWith('.pages.dev') ||
-      host === 'dingzi.qa' ||
-      host.endsWith('.dingzi.qa');
-    if (isPlatformHost) return;
     let cancelled = false;
+    setCustomDomainStatus('loading');
+    void import('@/pages/customer-menu');
     void fetch(`/api/public/venue-by-domain?domain=${encodeURIComponent(host)}&bundle=1`)
-      .then(res => (res.ok ? res.json() : null))
+      .then(async res => {
+        if (res.status === 404) {
+          if (!cancelled) setCustomDomainStatus('not_found');
+          return null;
+        }
+        if (!res.ok) throw new Error('Network error');
+        return res.json();
+      })
       .then(data => {
         if (cancelled || !data?.restaurant?.id) return;
         const id = data.restaurant.id as string;
@@ -69,11 +77,13 @@ function HomeDirectoryContent() {
         if (data.hospitality) queryClient.setQueryData(['/api/public/hospitality', id], data.hospitality);
         navigate(`/menu/${id}${window.location.search || ''}`, { replace: true });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setCustomDomainStatus('error');
+      });
     return () => {
       cancelled = true;
     };
-  }, [navigate]);
+  }, [customDomainHost, customDomainRetryTick, navigate]);
 
   const [search, setSearch] = useState('');
   const [capability, setCapability] = useState<CapabilityFilter>('all');
@@ -132,6 +142,52 @@ function HomeDirectoryContent() {
     { id: 'curbside', labelKey: 'Curbside' },
     { id: 'waitlist', labelKey: 'Walk-In Waitlist' },
   ];
+
+  if (customDomainHost) {
+    return (
+      <div dir={dir} lang={language} style={cafeThemeStyle()} className="min-h-dvh grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
+        <div className="max-w-sm w-full rounded-3xl border border-[#E5E2F2] bg-white p-8 text-center shadow-sm space-y-4">
+          <div className="flex justify-center">
+            <DingziWordmark tone="light" />
+          </div>
+          {customDomainStatus === 'loading' ? (
+            <p className="text-sm font-medium text-[#57507A]" role="status">
+              {language === 'ar' ? 'جاري فتح قائمة المطعم…' : 'Opening venue menu…'}
+            </p>
+          ) : customDomainStatus === 'not_found' ? (
+            <>
+              <h1 className="text-lg font-bold text-[#17132E]">
+                {language === 'ar' ? 'النطاق غير مرتبط بفرع نشط' : 'Venue Domain Not Active'}
+              </h1>
+              <p className="text-sm text-[#57507A]">
+                {language === 'ar'
+                  ? 'هذا النطاق غير مرتبط حالياً بقائمة نشطة.'
+                  : 'This custom domain is not mapped to an active digital menu right now.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-lg font-bold text-[#17132E]">
+                {language === 'ar' ? 'تعذر تحميل القائمة' : 'Connection Interrupted'}
+              </h1>
+              <p className="text-sm text-[#57507A]">
+                {language === 'ar'
+                  ? 'تحقق من اتصال الإنترنت ثم أعد المحاولة.'
+                  : 'Check your mobile connection and try again.'}
+              </p>
+              <Button
+                type="button"
+                onClick={() => setCustomDomainRetryTick(v => v + 1)}
+                className="w-full min-h-11 rounded-2xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer"
+              >
+                {language === 'ar' ? 'إعادة المحاولة' : 'Try Again'}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div dir={dir} lang={language} style={cafeThemeStyle()} className="min-h-dvh bg-[#FFFFFF] text-[#17132E]">
@@ -314,7 +370,7 @@ function HomeDirectoryContent() {
                     </div>
 
                     <ChevronRight
-                      className="w-5 h-5 text-[#57507A]/60 group-hover:text-[#17132E] group-hover:translate-x-0.5 rtl:rotate-180 transition-all shrink-0"
+                      className="w-5 h-5 text-[#57507A]/60 group-hover:text-[#17132E] group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 rtl:rotate-180 transition-all shrink-0"
                       aria-hidden="true"
                     />
                   </Link>

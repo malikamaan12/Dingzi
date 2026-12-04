@@ -499,7 +499,7 @@ export default function AdminPortfolioPage() {
                 href={branch.slug ? `/v/${branch.slug}` : `/menu/${branch.id}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[#4B1FE0] font-semibold hover:underline"
+                className="inline-flex items-center gap-1 text-[#4B1FE0] dark:text-[#C8FF42] font-semibold hover:underline"
               >
                 <span>Guest Menu</span>
                 <ExternalLink className="w-3.5 h-3.5" />

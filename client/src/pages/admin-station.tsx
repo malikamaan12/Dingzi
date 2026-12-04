@@ -43,18 +43,23 @@ import {
   loadLocalPrinterSettings,
   markTicketAutoPrinted,
   printKitchenChit,
+  reconnectKnownWebSerialPrinter,
   saveLocalPrinterSettings,
+  subscribeSerialConnection,
   type LocalPrinterSettings,
 } from '@/lib/silentKitchenPrinter';
+import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import type { GuestOrder, PagerTicket, ServiceBay } from '@shared/schema';
 import { resolveVenueConfig, type KitchenPrinterMode } from '@shared/venueConfig';
 
 export default function AdminStationPage() {
+  const { user } = useAuth();
   const { toast } = useToast();
   const menuQuery = useManagerMenu();
   const cafe = menuQuery.data?.restaurant;
   const menuItems = menuQuery.data?.items || [];
+  const canSaveBranchSettings = user?.role === 'super_admin' || user?.staffRole === 'tenant_owner' || user?.staffRole === 'branch_manager';
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -88,11 +93,17 @@ export default function AdminStationPage() {
   };
 
   useEffect(() => {
+    const unsub = subscribeSerialConnection(setSerialReady);
+    void reconnectKnownWebSerialPrinter(printerSettings.baudRate);
+    return unsub;
+  }, [printerSettings.baudRate]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 5_000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const pagersQuery = useQuery<{ tickets: PagerTicket[]; bays: ServiceBay[] }>({
+  const pagersQuery = useQuery<{ tickets: PagerTicket[]; orders?: GuestOrder[]; bays: ServiceBay[] }>({
     queryKey: ['/api/hospitality/pagers'],
     refetchInterval: 4_000,
   });
@@ -107,31 +118,44 @@ export default function AdminStationPage() {
     void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
     if (
       soundEnabled &&
-      (ev.type === 'pager.created' || ev.type === 'order.created' || ev.type === 'curbside.arrived')
+      (ev.type === 'pager.created' ||
+        ev.type === 'order.created' ||
+        (ev.type === 'order.paid' && Boolean(ev.data?.pager)) ||
+        ev.type === 'curbside.arrived')
     ) {
       playStaffArrivalChime();
     }
-    if (printerSettings.autoPrint && (ev.type === 'pager.created' || ev.type === 'order.created')) {
+    if (
+      printerSettings.autoPrint &&
+      (ev.type === 'pager.created' ||
+        ev.type === 'order.created' ||
+        (ev.type === 'order.paid' && Boolean(ev.data?.pager)))
+    ) {
       const incomingTicket: PagerTicket | undefined = ev.data?.pager || ev.data?.ticket;
       const incomingOrder: GuestOrder | undefined = ev.data?.order;
       if (incomingTicket && !hasAutoPrintedTicket(incomingTicket.id)) {
-        markTicketAutoPrinted(incomingTicket.id);
         const chit = buildChitFromTicketAndOrder(cafe?.name || 'dingzi Venue', incomingTicket, incomingOrder);
-        void printKitchenChit(chit, printerSettings).catch((err: Error) => {
-          toast({
-            title: `Kitchen print warning (${incomingTicket.ticketCode})`,
-            description: err.message,
-            variant: 'destructive',
+        void printKitchenChit(chit, printerSettings)
+          .then(() => {
+            markTicketAutoPrinted(incomingTicket.id);
+          })
+          .catch((err: Error) => {
+            toast({
+              title: `Kitchen print warning (${incomingTicket.ticketCode})`,
+              description: err.message,
+              variant: 'destructive',
+            });
           });
-        });
       }
     }
   });
 
-  const ordersById = useMemo(
-    () => new Map((ordersQuery.data?.orders || []).map(o => [o.id, o])),
-    [ordersQuery.data?.orders],
-  );
+  const ordersById = useMemo(() => {
+    const merged = new Map<string, GuestOrder>();
+    for (const o of pagersQuery.data?.orders || []) merged.set(o.id, o);
+    for (const o of ordersQuery.data?.orders || []) merged.set(o.id, o);
+    return merged;
+  }, [ordersQuery.data?.orders, pagersQuery.data?.orders]);
   const baysById = useMemo(
     () => new Map((pagersQuery.data?.bays || []).map(b => [b.id, b])),
     [pagersQuery.data?.bays],
@@ -637,7 +661,7 @@ export default function AdminStationPage() {
                   onClick={() => updatePrinterSettings({ mode: opt.id as KitchenPrinterMode })}
                   className={`p-3 rounded-xl border-2 text-start transition-colors cursor-pointer min-h-11 ${
                     printerSettings.mode === opt.id
-                      ? 'border-[#6236FF] bg-[#EFEAFF]/60'
+                      ? 'border-[#6236FF] bg-[#EFEAFF]/60 text-[#17132E] dark:bg-[#312959] dark:text-white'
                       : 'border-border bg-card hover:bg-muted/50'
                   }`}
                 >
@@ -709,11 +733,11 @@ export default function AdminStationPage() {
                 <Input
                   value={printerSettings.printerUrl}
                   onChange={e => updatePrinterSettings({ printerUrl: e.target.value })}
-                  placeholder="http://192.168.1.50/cgi-bin/epos/service.cgi?devid=local_printer"
+                  placeholder="https://printer-relay.local/cgi-bin/epos/service.cgi?devid=local_printer"
                   className="min-h-11 font-mono text-xs"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Supports Epson TM-m30 / TM-T88 ePOS XML (`epos/service.cgi`) or any JSON print relay accepting `escPosBase64`.
+                  Supports Epson TM-m30 / TM-T88 ePOS XML (`epos/service.cgi`) or any local HTTPS print relay with CORS enabled accepting `escPosBase64` (browsers block plain HTTP LAN calls from HTTPS pages).
                 </p>
               </div>
             )}
@@ -759,7 +783,7 @@ export default function AdminStationPage() {
                 <span>Print Test Chit</span>
               </Button>
 
-              {cafe && (
+              {cafe && canSaveBranchSettings ? (
                 <Button
                   type="button"
                   className="min-h-11 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer"
@@ -779,12 +803,27 @@ export default function AdminStationPage() {
                       updateManagerMenu(d => ({ ...d, restaurant: updated }));
                       setPrinterModalOpen(false);
                       toast({ title: 'Branch default printer settings saved' });
-                    } catch {
-                      setPrinterModalOpen(false);
+                    } catch (err: any) {
+                      toast({
+                        title: 'Could not save branch default',
+                        description: err?.message || 'Settings remain saved locally on this tablet.',
+                        variant: 'destructive',
+                      });
                     }
                   }}
                 >
-                  Save &amp; Close
+                  Save Branch Default &amp; Close
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  className="min-h-11 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer"
+                  onClick={() => {
+                    setPrinterModalOpen(false);
+                    toast({ title: 'Tablet printer settings saved locally' });
+                  }}
+                >
+                  Done (This Tablet)
                 </Button>
               )}
             </div>

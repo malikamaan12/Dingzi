@@ -16,6 +16,7 @@ import {
   Receipt,
   RotateCcw,
   Square,
+  Star,
   Wifi,
   X,
   Zap,
@@ -928,7 +929,12 @@ export default function AdminPagersPage() {
                     <Badge variant="outline" className="uppercase text-xs">
                       {t.status.replace('_', '-')}
                     </Badge>
-                    {t.rating ? <span className="font-semibold text-amber-600">★{t.rating}</span> : null}
+                    {t.rating ? (
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#4B1FE0] dark:text-[#C8FF42]">
+                        <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                        <span>{t.rating}</span>
+                      </span>
+                    ) : null}
                   </div>
                   {t.customerName && (
                     <span className="block text-muted-foreground truncate mt-0.5">{t.customerName}</span>

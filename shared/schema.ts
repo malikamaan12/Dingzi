@@ -2,6 +2,7 @@ import { sql, relations } from "drizzle-orm";
 import {
   index,
   uniqueIndex,
+  primaryKey,
   check,
   jsonb,
   pgTable,
@@ -14,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isSafeHttpUrl } from "./safeUrl";
 import type { ResolvedStaffCapabilities, StaffCapabilityOverrides } from "./rbac";
 import {
   CATEGORY_MENU_GROUPS,
@@ -286,7 +288,14 @@ export const cafeProfileSchema = insertRestaurantSchema.pick({
   venueConfig: venueConfigSchema.optional(),
   orderingMode: z.enum(orderingModes).optional(),
   paymentGateway: z.enum(paymentGateways).optional(),
-  googleMapsReviewUrl: z.string().trim().url('Enter a valid URL').max(500).or(z.literal('')).nullable().optional().transform(v => v === '' ? null : v),
+  googleMapsReviewUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(v => v === '' || isSafeHttpUrl(v), 'Enter a valid http:// or https:// URL')
+    .nullable()
+    .optional()
+    .transform(v => (v === '' ? null : v)),
   reservationsEnabled: z.boolean().optional(),
   waitlistEnabled: z.boolean().optional(),
   driveThruEnabled: z.boolean().optional(),
@@ -517,7 +526,12 @@ export const insertMenuItemSchema = createInsertSchema(menuItems).omit({
   tags: z.array(z.string().trim().min(1).max(40)).max(10).refine(v => new Set(v.map(t => t.toLowerCase())).size === v.length, 'Tags must be unique').nullable().optional(),
   allergenTags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   prepTimeMins: z.number().int().min(1).max(180).optional(),
-  aggregatorOverrides: z.record(z.string().max(40), z.string().url().max(500)).optional(),
+  aggregatorOverrides: z
+    .record(
+      z.string().max(40),
+      z.string().trim().max(500).refine(v => isSafeHttpUrl(v, { requireHttps: true }), 'Enter a valid https:// storefront URL'),
+    )
+    .optional(),
   order: z.number().int().min(0).optional(),
   price: moneySchema,
   unit: z.string().trim().min(1).max(30).optional(),
@@ -664,7 +678,10 @@ export const guestOrders = pgTable("guest_orders", {
   subtotal: decimal("subtotal", { precision: 10, scale: 2 }).notNull(),
   promoCode: varchar("promo_code", { length: 32 }),
   discountAmount: decimal("discount_amount", { precision: 10, scale: 2 }).notNull().default("0"),
+  taxAmount: decimal("tax_amount", { precision: 10, scale: 2 }).notNull().default("0"),
+  serviceChargeAmount: decimal("service_charge_amount", { precision: 10, scale: 2 }).notNull().default("0"),
   total: decimal("total", { precision: 10, scale: 2 }).notNull(),
+  isTest: boolean("is_test").notNull().default(false),
   refundedAmount: decimal("refunded_amount", { precision: 10, scale: 2 }).notNull().default("0"),
   refundReason: text("refund_reason"),
   refundedAt: timestamp("refunded_at"),
@@ -988,6 +1005,24 @@ export const saasInvoices = pgTable(
   ],
 );
 export type SaasInvoice = typeof saasInvoices.$inferSelect;
+
+// Atomic per-branch daily sequence counters (eliminates MAX(daily_seq)+1 race conditions under concurrency)
+export const branchDailyCounters = pgTable(
+  "branch_daily_counters",
+  {
+    restaurantId: varchar("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    counterDate: varchar("counter_date", { length: 10 }).notNull(),
+    lastOrderSeq: integer("last_order_seq").notNull().default(0),
+    lastPagerSeq: integer("last_pager_seq").notNull().default(0),
+    lastWaitlistSeq: integer("last_waitlist_seq").notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.restaurantId, table.counterDate], name: "branch_daily_counters_pk" }),
+  ],
+);
+export type BranchDailyCounter = typeof branchDailyCounters.$inferSelect;
 
 export type PublicCafe = Pick<
   Restaurant,

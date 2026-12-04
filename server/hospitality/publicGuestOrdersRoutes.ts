@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { storage } from '../storage';
@@ -12,11 +12,11 @@ import { deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
 import { createPaymentCheckoutSession, verifyGatewaySignature } from '../payments/gateways';
 import { customizationTotal, missingModifierGroups, reconcileModifierSelections, selectedModifierOptions, type MenuModifierSelections } from '@shared/menuCustomization';
-import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
+import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, promoCodes, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
 import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
 import { buildPublicVenueBundle } from './posDomainsAndSaasRoutes';
-import { branchLocalDate, loadBranchGatewaySecrets, nextDailyPagerCode, toPublicCafe } from './helpers';
+import { branchLocalDate, busyTableIdsForWindow, isCategoryAvailableNow, isVenuePubliclyActive, loadBranchGatewaySecrets, nextDailyOrderNumber, nextDailyPagerCode, toPublicCafe, toPublicOrderSummary } from './helpers';
 
 export function mountPublicGuestOrdersRoutes(app: Express) {
   app.get('/api/public/stream/pager/:token', async (req, res, next) => {
@@ -98,7 +98,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .select()
         .from(restaurants)
         .where(and(sql`lower(${restaurants.slug}) = ${slug}`, eq(restaurants.status, 'active'), eq(restaurants.hidden, false)));
-      if (!restaurant) return res.status(404).json({ message: 'Venue not found' });
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) return res.status(404).json({ message: 'Venue not found' });
       if (req.query.bundle === '1') {
         return res.json(await buildPublicVenueBundle(restaurant));
       }
@@ -121,7 +121,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .where(and(eq(serviceBays.qrToken, qrToken), eq(serviceBays.isActive, true)));
       if (!bay) return res.status(404).json({ message: 'Service bay not found' });
       const restaurant = await storage.getRestaurantById(bay.restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
       res.json({ restaurant: toPublicCafe(restaurant), bay });
@@ -143,11 +143,11 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         .where(and(eq(diningTables.qrToken, qrToken), eq(diningTables.isActive, true)));
       if (!table) return res.status(404).json({ message: 'Dining table QR not found' });
       const restaurant = await storage.getRestaurantById(table.restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
       const [zone] = table.zoneId
-        ? await db.select().from(diningZones).where(eq(diningZones.id, table.zoneId))
+        ? await db.select().from(diningZones).where(and(eq(diningZones.id, table.zoneId), eq(diningZones.restaurantId, restaurant.id)))
         : [];
       res.json({ restaurant: toPublicCafe(restaurant), table, zone: zone || null });
     } catch (e: any) {
@@ -161,7 +161,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
   // Resolve Dynamic QR & NFC Smart Tags + Reusable Counter Pager Coasters (/tag/:token)
   async function resolvePublicSmartTagPayload(tag: SmartTag) {
     const restaurant = await storage.getRestaurantById(tag.restaurantId);
-    if (!restaurant || restaurant.hidden || restaurant.status !== 'active') return null;
+    if (!restaurant || !(await isVenuePubliclyActive(restaurant))) return null;
     const publicCafe = toPublicCafe(restaurant);
 
     if (tag.targetType === 'waitlist_join') {
@@ -319,7 +319,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
     try {
       const restaurantId = z.string().uuid().parse(req.params.restaurantId);
       const restaurant = await storage.getRestaurantById(restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
       const [zones, tables, bays, aggregators] = await Promise.all([
@@ -398,27 +398,40 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
     try {
       const payload = orderSubmissionSchema.parse(req.body);
       const restaurant = await storage.getRestaurantById(payload.restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      if (!(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
-      if (restaurant.orderingMode === 'browse_and_pager') {
+      const activeRestaurant = restaurant!;
+      if (activeRestaurant.orderingMode === 'browse_and_pager') {
         return res.status(403).json({
           message: 'Online cart ordering is disabled for this branch. Place your order at the counter and scan your pager.',
         });
       }
 
+      if (payload.idempotencyKey && /^pos:/i.test(payload.idempotencyKey)) {
+        return res.status(400).json({ message: 'Invalid idempotency key prefix.' });
+      }
+      const scopedIdempotencyKey = payload.idempotencyKey
+        ? `web:${activeRestaurant.id}:${payload.idempotencyKey}`
+        : randomUUID();
+
       if (payload.idempotencyKey) {
         const [existingOrder] = await db
           .select()
           .from(guestOrders)
-          .where(eq(guestOrders.paymentIdempotencyKey, payload.idempotencyKey));
+          .where(
+            and(
+              eq(guestOrders.restaurantId, activeRestaurant.id),
+              eq(guestOrders.paymentIdempotencyKey, scopedIdempotencyKey),
+            ),
+          );
         if (existingOrder) {
           const [existingPager] = await db
             .select()
             .from(pagerTickets)
-            .where(eq(pagerTickets.orderId, existingOrder.id));
+            .where(and(eq(pagerTickets.orderId, existingOrder.id), eq(pagerTickets.restaurantId, activeRestaurant.id)));
           return res.json({
-            order: existingOrder,
+            order: toPublicOrderSummary(existingOrder),
             pager: existingPager || null,
             idempotentReplay: true,
           });
@@ -426,16 +439,18 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       }
 
       const [allCats, allItems, allVariants] = await Promise.all([
-        storage.getCategoriesByRestaurantId(restaurant.id),
-        storage.getMenuItemsByRestaurantId(restaurant.id),
-        storage.getPriceVariantsByRestaurantId(restaurant.id),
+        storage.getCategoriesByRestaurantId(activeRestaurant.id),
+        storage.getMenuItemsByRestaurantId(activeRestaurant.id),
+        storage.getPriceVariantsByRestaurantId(activeRestaurant.id),
       ]);
-      const visibleCats = new Set(allCats.filter(c => c.isVisible !== false).map(c => c.id));
+      const visibleCats = new Set(
+        allCats.filter(c => isCategoryAvailableNow(c, activeRestaurant.timezone)).map(c => c.id),
+      );
       const itemMap = new Map(
         allItems.filter(i => i.isAvailable && visibleCats.has(i.categoryId)).map(i => [i.id, i]),
       );
 
-      const cfg = resolveVenueConfig(restaurant.venueConfig);
+      const cfg = resolveVenueConfig(activeRestaurant.venueConfig);
       let totalCents = 0;
       let maxPrepMins = cfg.defaultPrepMins;
       const computedLines: OrderLineItem[] = [];
@@ -448,7 +463,14 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         const itemVariants = allVariants.filter(v => v.menuItemId === menuItem.id);
         let chosenVariant = undefined;
         if (menuItem.hasMultiplePricing) {
-          chosenVariant = itemVariants.find(v => v.id === entry.variantId) || itemVariants[0];
+          if (entry.variantId) {
+            chosenVariant = itemVariants.find(v => v.id === entry.variantId);
+            if (!chosenVariant) {
+              return res.status(409).json({ message: `The selected size for ${menuItem.name} is no longer available. Please refresh the menu.` });
+            }
+          } else {
+            chosenVariant = itemVariants[0];
+          }
           if (!chosenVariant) {
             return res.status(400).json({ message: `Select a size option for ${menuItem.name}` });
           }
@@ -489,24 +511,24 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         const [bay] = await db
           .select()
           .from(serviceBays)
-          .where(and(eq(serviceBays.id, payload.bayId), eq(serviceBays.restaurantId, restaurant.id)));
+          .where(and(eq(serviceBays.id, payload.bayId), eq(serviceBays.restaurantId, activeRestaurant.id)));
         if (!bay) return res.status(400).json({ message: 'Selected parking bay does not belong to this branch' });
       }
 
-      const isOnlineCheckout = restaurant.orderingMode === 'full_online_checkout';
+      const isOnlineCheckout = activeRestaurant.orderingMode === 'full_online_checkout';
       const gateway: 'skipcash' | 'sadad' =
-        restaurant.paymentGateway === 'sadad' ? 'sadad' : 'skipcash';
-      const ticketDate = branchLocalDate(restaurant.timezone);
+        activeRestaurant.paymentGateway === 'sadad' ? 'sadad' : 'skipcash';
+      const ticketDate = branchLocalDate(activeRestaurant.timezone);
 
       const created = await db.transaction(async tx => {
         let appliedPromo: { code: string; discountCents: number; discountAmount: string } | null = null;
         if (payload.promoCode?.trim()) {
           appliedPromo = await resolveAndRedeemPromoInTx(
             tx,
-            restaurant.id,
+            activeRestaurant.id,
             payload.promoCode,
             totalCents,
-            restaurant.currency,
+            activeRestaurant.currency,
           );
         }
         const feeTotals = computeOrderTotalsWithVenueFees(
@@ -515,18 +537,20 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           appliedPromo ? appliedPromo.discountCents : 0,
         );
 
-        const { seq, code } = await nextDailyPagerCode(tx as any, restaurant.id, ticketDate, cfg.pagerTicketPrefix);
-        const orderNumber = `ORD-${ticketDate.slice(5).replace('-', '')}-${String(seq).padStart(3, '0')}`;
+        const zeroTotalOnline = isOnlineCheckout && Number(feeTotals.total) <= 0;
+        const needsOnlineGateway = isOnlineCheckout && !zeroTotalOnline;
+        const { orderNumber } = await nextDailyOrderNumber(tx as any, activeRestaurant.id, ticketDate);
+
         const [order] = await tx
           .insert(guestOrders)
           .values({
-            restaurantId: restaurant.id,
+            restaurantId: activeRestaurant.id,
             orderNumber,
             channel: payload.channel,
-            orderingMode: restaurant.orderingMode,
-            paymentStatus: isOnlineCheckout ? 'pending_online' : 'pay_at_venue',
-            paymentProvider: isOnlineCheckout ? gateway : 'venue',
-            paymentIdempotencyKey: payload.idempotencyKey || randomUUID(),
+            orderingMode: activeRestaurant.orderingMode,
+            paymentStatus: zeroTotalOnline ? 'paid' : needsOnlineGateway ? 'pending_online' : 'pay_at_venue',
+            paymentProvider: needsOnlineGateway ? gateway : 'venue',
+            paymentIdempotencyKey: scopedIdempotencyKey,
             customerName: payload.customerName,
             customerPhone: payload.customerPhone || null,
             tableCode: payload.tableCode || null,
@@ -535,23 +559,26 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
             vehicleType: payload.vehicleType || null,
             licensePlate: payload.licensePlate?.toUpperCase() || null,
             notes: payload.notes || null,
-            currency: restaurant.currency,
+            currency: activeRestaurant.currency,
             subtotal: feeTotals.subtotal,
             promoCode: appliedPromo?.code || null,
             discountAmount: feeTotals.discountAmount,
+            taxAmount: feeTotals.taxAmount,
+            serviceChargeAmount: feeTotals.serviceChargeAmount,
             total: feeTotals.total,
             lineItems: computedLines,
+            paidAt: zeroTotalOnline ? new Date() : null,
           })
           .returning();
 
-        // In Mode B (cart_pay_at_venue), immediately release pager ticket to the live order queue.
-        // In Mode C (full_online_checkout), issue pager ticket only once payment succeeds (or create waiting ticket on confirmation).
+        // In Mode B (cart_pay_at_venue) or 100%-promo-covered Mode C, immediately release pager ticket.
         let pager = null;
-        if (!isOnlineCheckout) {
+        if (!needsOnlineGateway) {
+          const { seq, code } = await nextDailyPagerCode(tx as any, activeRestaurant.id, ticketDate, cfg.pagerTicketPrefix);
           const [ticket] = await tx
             .insert(pagerTickets)
             .values({
-              restaurantId: restaurant.id,
+              restaurantId: activeRestaurant.id,
               orderId: order.id,
               bayId: payload.bayId || null,
               ticketCode: code,
@@ -571,19 +598,19 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
             .returning();
           pager = ticket;
         }
-        return { order, pager, maxPrepMins };
+        return { order, pager, maxPrepMins, needsOnlineGateway };
       });
 
-      if (isOnlineCheckout) {
+      if (created.needsOnlineGateway) {
         const origin = `${req.protocol}://${req.get('host')}`;
-        const branchSecrets = await loadBranchGatewaySecrets(restaurant.id);
+        const branchSecrets = await loadBranchGatewaySecrets(activeRestaurant.id);
         const checkout = await createPaymentCheckoutSession({
           targetKind: 'order',
           orderId: created.order.id,
           orderNumber: created.order.orderNumber,
-          restaurantId: restaurant.id,
+          restaurantId: activeRestaurant.id,
           amount: created.order.total,
-          currency: restaurant.currency,
+          currency: activeRestaurant.currency,
           provider: gateway,
           customerName: payload.customerName,
           customerPhone: payload.customerPhone,
@@ -595,27 +622,27 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           .set({ paymentReference: checkout.paymentReference })
           .where(eq(guestOrders.id, created.order.id));
         return res.status(201).json({
-          order: { ...created.order, paymentReference: checkout.paymentReference },
+          order: { ...toPublicOrderSummary(created.order), paymentReference: checkout.paymentReference },
           pager: null,
           checkout,
         });
       }
 
-      publishRealtimeEvent([`branch:${restaurant.id}`], {
+      publishRealtimeEvent([`branch:${activeRestaurant.id}`], {
         type: 'order.created',
-        branchId: restaurant.id,
+        branchId: activeRestaurant.id,
         data: { order: created.order, pager: created.pager },
       });
       deferRequestTask(
-        dispatchPushAlertToScopes([`staff:${restaurant.id}`], {
-          title: `${restaurant.name} · New Order ${created.order.orderNumber}`,
-          body: `${payload.customerName} (${payload.channel.replace('_', ' ')}) · ${created.order.total} ${restaurant.currency}`,
+        dispatchPushAlertToScopes([`staff:${activeRestaurant.id}`], {
+          title: `${activeRestaurant.name} · New Order ${created.order.orderNumber}`,
+          body: `${payload.customerName} (${payload.channel.replace('_', ' ')}) · ${created.order.total} ${activeRestaurant.currency}`,
           tag: `order-${created.order.orderNumber}`,
           url: '/admin/pagers',
         }),
       );
 
-      res.status(201).json({ order: created.order, pager: created.pager, checkout: null });
+      res.status(201).json({ order: toPublicOrderSummary(created.order), pager: created.pager, checkout: null });
     } catch (e: any) {
       if (e.status) {
         return res.status(e.status).json({ message: e.message });
@@ -632,6 +659,12 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       if (order.paymentStatus === 'paid') {
         const [existingPager] = await tx.select().from(pagerTickets).where(eq(pagerTickets.orderId, order.id));
         return { order, pager: existingPager, alreadyPaid: true };
+      }
+      if (order.paymentStatus !== 'pending_online') {
+        throw Object.assign(
+          new Error(`Order cannot be settled online from status ${order.paymentStatus}.`),
+          { status: 409 },
+        );
       }
       const [restaurant] = await tx
         .select({ timezone: restaurants.timezone, venueConfig: restaurants.venueConfig })
@@ -693,6 +726,15 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       const [order] = await db.select().from(guestOrders).where(eq(guestOrders.id, orderId));
       if (!order) return res.status(404).json({ message: 'Order not found' });
       const branchSecrets = await loadBranchGatewaySecrets(order.restaurantId);
+      if (branchSecrets?.gatewayEnvironment === 'live') {
+        return res.status(403).json({ message: 'Sandbox payment confirmation is disabled in live gateway mode.' });
+      }
+      if (order.paymentProvider && order.paymentProvider !== body.provider) {
+        return res.status(400).json({ message: 'Payment provider mismatch for this order.' });
+      }
+      if (order.paymentReference && order.paymentReference !== body.paymentReference) {
+        return res.status(403).json({ message: 'Payment reference mismatch for this order.' });
+      }
       const canonical = `${order.id}:${body.paymentReference}:${order.total}:${order.currency}`;
       if (!verifyGatewaySignature(body.provider, canonical, body.signatureToken, branchSecrets)) {
         return res.status(403).json({ message: 'Invalid payment signature' });
@@ -705,7 +747,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           data: { order: result.order, pager: result.pager },
         });
       }
-      res.json(result);
+      res.json({ ...result, order: toPublicOrderSummary(result.order) });
     } catch (e: any) {
       if (e.status) {
         return res.status(e.status).json({ message: e.message });
@@ -728,7 +770,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           status: z.enum(['paid', 'failed']),
         })
         .strict()
-        .refine(v => Boolean(v.orderId || v.reservationId), 'Specify orderId or reservationId')
+        .refine(v => Boolean(v.orderId) !== Boolean(v.reservationId), 'Specify exactly one of orderId or reservationId')
         .parse(req.body);
 
       const targetId = (body.orderId || body.reservationId)!;
@@ -746,55 +788,187 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           .where(eq(tableReservations.id, body.reservationId));
         restaurantIdForSecret = r?.restaurantId;
       }
-      const branchSecrets = restaurantIdForSecret ? await loadBranchGatewaySecrets(restaurantIdForSecret) : undefined;
+      if (!restaurantIdForSecret) {
+        return res.status(404).json({ message: 'Payment target not found' });
+      }
+      const branchSecrets = await loadBranchGatewaySecrets(restaurantIdForSecret);
       const canonical = `${targetId}:${body.paymentReference}:${body.amount}:${body.currency}:${body.status}`;
       if (!verifyGatewaySignature(provider, canonical, signature, branchSecrets)) {
         return res.status(401).json({ message: 'Invalid webhook signature' });
       }
 
       if (body.reservationId) {
-        const [existingRes] = await db
-          .select()
-          .from(tableReservations)
-          .where(eq(tableReservations.id, body.reservationId));
-        if (!existingRes) return res.status(404).json({ message: 'Reservation not found' });
-        if (body.status === 'failed') {
-          await db
+        const outcome = await db.transaction(async tx => {
+          const [existingRes] = await tx
+            .select()
+            .from(tableReservations)
+            .where(eq(tableReservations.id, body.reservationId!))
+            .for('update');
+          if (!existingRes) throw Object.assign(new Error('Reservation not found'), { status: 404 });
+          const [branch] = await tx
+            .select({ currency: restaurants.currency, venueConfig: restaurants.venueConfig })
+            .from(restaurants)
+            .where(eq(restaurants.id, existingRes.restaurantId));
+          if (!branch) throw Object.assign(new Error('Venue not found'), { status: 404 });
+          if (existingRes.paymentProvider && existingRes.paymentProvider !== provider) {
+            throw Object.assign(new Error('Webhook provider does not match reservation gateway.'), { status: 400 });
+          }
+          if (existingRes.paymentReference && existingRes.paymentReference !== body.paymentReference) {
+            throw Object.assign(new Error('Webhook paymentReference does not match reservation.'), { status: 400 });
+          }
+          const expectedCents = Math.round(Number(existingRes.depositAmount || 0) * 100);
+          const gotCents = Math.round(Number(body.amount) * 100);
+          if (!Number.isFinite(gotCents) || gotCents !== expectedCents || body.currency.toUpperCase() !== branch.currency.toUpperCase()) {
+            throw Object.assign(new Error('Webhook amount or currency mismatch.'), { status: 400 });
+          }
+
+          if (body.status === 'failed') {
+            if (existingRes.status !== 'pending_deposit') {
+              return { status: 'ignored' as const, reservation: existingRes };
+            }
+            const [cancelled] = await tx
+              .update(tableReservations)
+              .set({
+                status: 'cancelled',
+                depositStatus: 'failed',
+                paymentProvider: provider,
+                paymentReference: body.paymentReference,
+                cancelledAt: new Date(),
+              })
+              .where(eq(tableReservations.id, existingRes.id))
+              .returning();
+            return { status: 'failed' as const, reservation: cancelled };
+          }
+
+          if (existingRes.status === 'confirmed' && existingRes.depositStatus === 'paid') {
+            return { status: 'already_paid' as const, reservation: existingRes };
+          }
+          if (existingRes.status !== 'pending_deposit') {
+            throw Object.assign(
+              new Error(`Reservation cannot be confirmed from status ${existingRes.status}.`),
+              { status: 409 },
+            );
+          }
+          const cfg = resolveVenueConfig(branch.venueConfig);
+          await tx
+            .select({ id: diningTables.id })
+            .from(diningTables)
+            .where(eq(diningTables.restaurantId, existingRes.restaurantId))
+            .for('update');
+          const holdCutoff = new Date(Date.now() - cfg.depositHoldMins * 60_000);
+          await tx
+            .update(tableReservations)
+            .set({ status: 'cancelled', depositStatus: 'expired', cancelledAt: new Date() })
+            .where(
+              and(
+                eq(tableReservations.restaurantId, existingRes.restaurantId),
+                eq(tableReservations.status, 'pending_deposit'),
+                lt(tableReservations.createdAt, holdCutoff),
+                sql`${tableReservations.id} <> ${existingRes.id}`,
+              ),
+            );
+          const overlapping = await tx
+            .select({
+              id: tableReservations.id,
+              tableId: tableReservations.tableId,
+              combinedTableIds: tableReservations.combinedTableIds,
+              status: tableReservations.status,
+              startAt: tableReservations.startAt,
+              endAt: tableReservations.endAt,
+              createdAt: tableReservations.createdAt,
+            })
+            .from(tableReservations)
+            .where(
+              and(
+                eq(tableReservations.restaurantId, existingRes.restaurantId),
+                inArray(tableReservations.status, ['confirmed', 'seated', 'pending_deposit']),
+                lt(tableReservations.startAt, existingRes.endAt),
+                gt(tableReservations.endAt, existingRes.startAt),
+                sql`${tableReservations.id} <> ${existingRes.id}`,
+              ),
+            );
+          const busyIds = busyTableIdsForWindow(overlapping, existingRes.startAt, existingRes.endAt, cfg.depositHoldMins * 60_000);
+          const neededTables =
+            existingRes.combinedTableIds && existingRes.combinedTableIds.length > 0
+              ? existingRes.combinedTableIds
+              : [existingRes.tableId];
+          if (neededTables.some(tid => busyIds.has(tid))) {
+            throw Object.assign(new Error('Reservation hold expired and table was reassigned.'), { status: 409 });
+          }
+
+          const [confirmedRes] = await tx
             .update(tableReservations)
             .set({
-              status: 'cancelled',
-              depositStatus: 'failed',
+              status: 'confirmed',
+              depositStatus: 'paid',
               paymentProvider: provider,
               paymentReference: body.paymentReference,
-              cancelledAt: new Date(),
             })
-            .where(eq(tableReservations.id, existingRes.id));
-          return res.json({ received: true, status: 'failed' });
-        }
-        const [confirmedRes] = await db
-          .update(tableReservations)
-          .set({
-            status: 'confirmed',
-            depositStatus: 'paid',
-            paymentProvider: provider,
-            paymentReference: body.paymentReference,
-          })
-          .where(eq(tableReservations.id, existingRes.id))
-          .returning();
-        publishRealtimeEvent([`branch:${existingRes.restaurantId}`], {
-          type: 'reservation.updated',
-          branchId: existingRes.restaurantId,
-          data: { reservation: confirmedRes },
+            .where(eq(tableReservations.id, existingRes.id))
+            .returning();
+          return { status: 'paid' as const, reservation: confirmedRes };
         });
-        return res.json({ received: true, status: 'paid', trackingToken: confirmedRes.trackingToken });
+
+        if (outcome.status === 'paid') {
+          publishRealtimeEvent([`branch:${outcome.reservation.restaurantId}`], {
+            type: 'reservation.updated',
+            branchId: outcome.reservation.restaurantId,
+            data: { reservation: outcome.reservation },
+          });
+        }
+        return res.json({
+          received: true,
+          status: outcome.status === 'already_paid' ? 'paid' : outcome.status,
+          trackingToken: outcome.reservation.trackingToken,
+        });
       }
 
-      if (body.status === 'failed') {
-        await db
-          .update(guestOrders)
-          .set({ paymentStatus: 'failed', paymentReference: body.paymentReference })
-          .where(eq(guestOrders.id, body.orderId!));
-        return res.json({ received: true, status: 'failed' });
+      // Order payment webhook: validate amount, currency, provider, and reference inside row lock
+      const orderValidation = await db.transaction(async tx => {
+        const [order] = await tx
+          .select()
+          .from(guestOrders)
+          .where(eq(guestOrders.id, body.orderId!))
+          .for('update');
+        if (!order) throw Object.assign(new Error('Order not found'), { status: 404 });
+        if (order.paymentProvider && order.paymentProvider !== provider) {
+          throw Object.assign(new Error('Webhook provider does not match order gateway.'), { status: 400 });
+        }
+        if (order.paymentReference && order.paymentReference !== body.paymentReference) {
+          throw Object.assign(new Error('Webhook paymentReference does not match order.'), { status: 400 });
+        }
+        const expectedCents = Math.round(Number(order.total) * 100);
+        const gotCents = Math.round(Number(body.amount) * 100);
+        if (!Number.isFinite(gotCents) || gotCents !== expectedCents || body.currency.toUpperCase() !== order.currency.toUpperCase()) {
+          throw Object.assign(new Error('Webhook amount or currency mismatch.'), { status: 400 });
+        }
+
+        if (body.status === 'failed') {
+          if (order.paymentStatus !== 'pending_online') {
+            return { failedHandled: true, ignored: true };
+          }
+          await tx
+            .update(guestOrders)
+            .set({ paymentStatus: 'failed', paymentReference: body.paymentReference })
+            .where(eq(guestOrders.id, order.id));
+          if (order.promoCode) {
+            await tx
+              .update(promoCodes)
+              .set({ usedCount: sql`GREATEST(0, ${promoCodes.usedCount} - 1)` })
+              .where(
+                and(
+                  eq(promoCodes.restaurantId, order.restaurantId),
+                  sql`upper(btrim(${promoCodes.code})) = ${order.promoCode.toUpperCase()}`,
+                ),
+              );
+          }
+          return { failedHandled: true, ignored: false };
+        }
+        return { failedHandled: false, ignored: false };
+      });
+
+      if (orderValidation.failedHandled) {
+        return res.json({ received: true, status: orderValidation.ignored ? 'ignored' : 'failed' });
       }
       const result = await finalizePaidOrder(body.orderId!, provider, body.paymentReference);
       if (!result.alreadyPaid) {

@@ -350,7 +350,7 @@ export default function AdminTeamPage() {
               {(auditQuery.data?.logs || []).slice(0, 30).map(entry => (
                 <div key={entry.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-bold text-[#4B1FE0]">{entry.action}</span>
+                    <span className="font-mono font-bold text-[#4B1FE0] dark:text-[#C8FF42]">{entry.action}</span>
                     <Badge variant="outline" className="text-[11px] font-mono">
                       {entry.actorRole}
                     </Badge>
@@ -422,7 +422,7 @@ export default function AdminTeamPage() {
                   setCapabilities({});
                 }}
                 className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                  selected ? 'border-[#6236FF] bg-[#EFEAFF]/70' : 'border-border bg-card'
+                  selected ? 'border-[#6236FF] bg-[#EFEAFF]/70 text-[#17132E] dark:bg-[#312959] dark:text-white' : 'border-border bg-card'
                 }`}
               >
                 <strong className="block text-sm">{info.label}</strong>

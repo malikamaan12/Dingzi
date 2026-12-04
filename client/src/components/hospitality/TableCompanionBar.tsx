@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, CheckCircle2, GlassWater, Receipt, UtensilsCrossed } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -53,6 +53,11 @@ export function TableCompanionBar({
 
   const summary = sessionQuery.data?.tabSummary;
   const openRequests: any[] = sessionQuery.data?.openRequests || [];
+  useEffect(() => {
+    if (lastSentType && sessionQuery.isFetched && !openRequests.some(r => r.requestType === lastSentType)) {
+      setLastSentType(null);
+    }
+  }, [lastSentType, openRequests, sessionQuery.isFetched]);
   const hasOpenTab = Boolean(summary && summary.roundsCount > 0);
   const isRequested = (type: TableServiceRequestType) =>
     lastSentType === type || openRequests.some(r => r.requestType === type);

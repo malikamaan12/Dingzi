@@ -8,10 +8,10 @@ import { publishRealtimeEvent } from '../realtimeHub';
 import { deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
 import { withTenantRlsTransaction } from '../rlsContext';
-import { createPaymentCheckoutSession, signGatewayPayload, verifyGatewaySignature } from '../payments/gateways';
-import { aggregatorClicks, diningTables, diningZones, guestOrders, pagerTickets, serviceBays, smartTags, tableReservations, waitlistEntries } from '@shared/schema';
+import { createPaymentCheckoutSession, verifyGatewaySignature } from '../payments/gateways';
+import { aggregatorClicks, diningTables, diningZones, guestOrders, pagerTickets, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
-import { branchLocalDate, busyTableIdsForWindow, countAvailableSlotAllocations, findTableAllocation, loadBranchGatewaySecrets, nextDailyPagerCode, nextWaitlistCode, resolveBranchOperatingMinutes, toPublicCafe } from './helpers';
+import { branchLocalDate, branchMidnightEpochMs, busyTableIdsForWindow, countAvailableSlotAllocations, findTableAllocation, isVenuePubliclyActive, loadBranchGatewaySecrets, nextDailyPagerCode, nextWaitlistCode, resolveBranchOperatingMinutes, toPublicCafe, toPublicOrderSummary } from './helpers';
 
 export function mountPublicPagerAndTableRoutes(app: Express) {
   // Public Clear QR Display Screen payload (zero private trackingTokens exposed; safe for counter/entrance tablets)
@@ -20,11 +20,18 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       const raw = String(req.params.slugOrId || '').trim().toLowerCase();
       if (!raw || raw.length > 120) return res.status(404).json({ message: 'Display screen not found' });
       const isUuid = z.string().uuid().safeParse(raw).success;
-      const all = await storage.getAllRestaurants();
-      const restaurant = all.find(r =>
-        isUuid ? r.id.toLowerCase() === raw || r.slug?.toLowerCase() === raw : r.slug?.toLowerCase() === raw,
-      );
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      const [restaurant] = isUuid
+        ? await db
+            .select()
+            .from(restaurants)
+            .where(sql`lower(${restaurants.id}) = ${raw} OR lower(${restaurants.slug}) = ${raw}`)
+            .limit(1)
+        : await db
+            .select()
+            .from(restaurants)
+            .where(sql`lower(${restaurants.slug}) = ${raw}`)
+            .limit(1);
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue display unavailable' });
       }
 
@@ -76,7 +83,9 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       if (!ticket) return res.status(404).json({ message: 'Pager ticket not found' });
 
       const restaurant = await storage.getRestaurantById(ticket.restaurantId);
-      if (!restaurant) return res.status(404).json({ message: 'Venue not found' });
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
+        return res.status(404).json({ message: 'Venue unavailable' });
+      }
 
       let activeTicket = ticket;
       if (req.query.claim === '1') {
@@ -110,8 +119,12 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
               lt(pagerTickets.queuedAt, ticket.queuedAt),
             ),
           ),
-        ticket.orderId ? db.select().from(guestOrders).where(eq(guestOrders.id, ticket.orderId)) : Promise.resolve([]),
-        ticket.bayId ? db.select().from(serviceBays).where(eq(serviceBays.id, ticket.bayId)) : Promise.resolve([]),
+        ticket.orderId
+          ? db.select().from(guestOrders).where(and(eq(guestOrders.id, ticket.orderId), eq(guestOrders.restaurantId, ticket.restaurantId)))
+          : Promise.resolve([]),
+        ticket.bayId
+          ? db.select().from(serviceBays).where(and(eq(serviceBays.id, ticket.bayId), eq(serviceBays.restaurantId, ticket.restaurantId)))
+          : Promise.resolve([]),
         storage.getMenuItemsByRestaurantId(restaurant.id),
       ]);
 
@@ -140,7 +153,7 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         restaurant: toPublicCafe(restaurant),
         queueAhead,
         dynamicPrepMins,
-        order: orderRow[0] || null,
+        order: orderRow[0] ? toPublicOrderSummary(orderRow[0]) : null,
         bay: bayRow[0] || null,
         bays,
         specials,
@@ -160,12 +173,19 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         .strict()
         .parse(req.body);
       const normalized = ticketCode.toUpperCase();
+      const restaurant = await storage.getRestaurantById(restaurantId);
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
+        return res.status(404).json({ message: 'Venue unavailable' });
+      }
+      const todayIso = branchLocalDate(restaurant.timezone);
       const [ticket] = await db
         .select()
         .from(pagerTickets)
         .where(
           and(
             eq(pagerTickets.restaurantId, restaurantId),
+            eq(pagerTickets.ticketDate, todayIso),
+            inArray(pagerTickets.status, ['waiting', 'preparing', 'ready']),
             sql`upper(${pagerTickets.ticketCode}) = ${normalized}`,
           ),
         )
@@ -323,6 +343,13 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
 
       const [bay] = await db.select().from(serviceBays).where(and(eq(serviceBays.id, body.bayId), eq(serviceBays.isActive, true)));
       if (!bay) return res.status(404).json({ message: 'Parking bay not found' });
+      const restaurant = await storage.getRestaurantById(bay.restaurantId);
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
+        return res.status(404).json({ message: 'Venue unavailable' });
+      }
+      if (!restaurant.driveThruEnabled) {
+        return res.status(403).json({ message: 'Curbside & drive-thru check-in is disabled for this branch.' });
+      }
 
       let updatedTicket;
       if (body.trackingToken) {
@@ -346,10 +373,6 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         updatedTicket = saved;
       } else {
         // Drive-up guest without a pre-order scanning Bay QR in browse_and_pager mode
-        const restaurant = await storage.getRestaurantById(bay.restaurantId);
-        if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
-          return res.status(404).json({ message: 'Venue unavailable' });
-        }
         const cfg = resolveVenueConfig(restaurant.venueConfig);
         const ticketDate = branchLocalDate(restaurant.timezone);
         updatedTicket = await db.transaction(async tx => {
@@ -408,7 +431,7 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       const zoneId = req.query.zoneId ? z.string().uuid().parse(req.query.zoneId) : undefined;
 
       const restaurant = await storage.getRestaurantById(restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active' || !restaurant.reservationsEnabled) {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant)) || !restaurant.reservationsEnabled) {
         return res.status(404).json({ message: 'Table reservations are not enabled for this branch' });
       }
       const cfg = resolveVenueConfig(restaurant.venueConfig);
@@ -454,7 +477,7 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       const duration = restaurant.defaultTurnDurationMins || 90;
       const { openMins, closeMins } = resolveBranchOperatingMinutes(restaurant);
       const lastSeatingMins = Math.max(openMins, closeMins - 30);
-      const baseMidnightMs = new Date(`${date}T00:00:00+03:00`).getTime();
+      const baseMidnightMs = branchMidnightEpochMs(date, restaurant.timezone);
 
       const slots: {
         time: string;
@@ -513,15 +536,25 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         .parse(req.body);
 
       const restaurant = await storage.getRestaurantById(restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active' || !restaurant.reservationsEnabled) {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant)) || !restaurant.reservationsEnabled) {
         return res.status(404).json({ message: 'Reservations are unavailable for this branch' });
       }
       const cfg = resolveVenueConfig(restaurant.venueConfig);
       if (restaurant.venueConfig?.maxPartySize && body.partySize > restaurant.venueConfig.maxPartySize) {
         return res.status(400).json({ message: `Maximum online party size for this branch is ${restaurant.venueConfig.maxPartySize}.` });
       }
+      if (body.zoneId) {
+        const [zoneRow] = await db
+          .select({ id: diningZones.id })
+          .from(diningZones)
+          .where(and(eq(diningZones.id, body.zoneId), eq(diningZones.restaurantId, restaurantId)));
+        if (!zoneRow) return res.status(400).json({ message: 'Selected dining zone does not belong to this branch.' });
+      }
 
       const startAt = new Date(body.startIso);
+      if (startAt.getTime() < Date.now() - 5 * 60_000) {
+        return res.status(400).json({ message: 'Choose a reservation time in the future.' });
+      }
       const endAt = new Date(startAt.getTime() + (restaurant.defaultTurnDurationMins || 90) * 60_000);
       const requiresDeposit =
         restaurant.orderingMode === 'full_online_checkout' &&
@@ -539,6 +572,19 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
             .where(and(eq(diningTables.restaurantId, restaurantId), eq(diningTables.isActive, true)))
             .orderBy(asc(diningTables.maxCovers), asc(diningTables.tableCode))
             .for('update');
+
+          // Expire abandoned pending_deposit holds so Postgres GIST exclusion constraints never stay blocked.
+          const holdCutoff = new Date(Date.now() - cfg.depositHoldMins * 60_000);
+          await tx
+            .update(tableReservations)
+            .set({ status: 'cancelled', depositStatus: 'expired', cancelledAt: new Date() })
+            .where(
+              and(
+                eq(tableReservations.restaurantId, restaurantId),
+                eq(tableReservations.status, 'pending_deposit'),
+                lt(tableReservations.createdAt, holdCutoff),
+              ),
+            );
 
           if (!findTableAllocation(tables, new Set(), body.partySize, body.zoneId)) {
             throw Object.assign(
@@ -664,24 +710,97 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       if (!restaurant) return res.status(404).json({ message: 'Venue not found' });
 
       const branchSecrets = await loadBranchGatewaySecrets(restaurant.id);
+      if (branchSecrets?.gatewayEnvironment === 'live') {
+        return res.status(403).json({ message: 'Sandbox deposit confirmation is disabled in live gateway mode.' });
+      }
+      if (existing.paymentProvider && existing.paymentProvider !== body.provider) {
+        return res.status(400).json({ message: 'Payment provider mismatch for this reservation.' });
+      }
+      if (existing.paymentReference && existing.paymentReference !== body.paymentReference) {
+        return res.status(403).json({ message: 'Payment reference mismatch for this reservation.' });
+      }
       const canonical = `${existing.id}:${body.paymentReference}:${existing.depositAmount}:${restaurant.currency}`;
       if (!verifyGatewaySignature(body.provider, canonical, body.signatureToken, branchSecrets)) {
         return res.status(403).json({ message: 'Invalid deposit payment signature' });
       }
 
-      const [confirmed] =
-        existing.status === 'confirmed' && existing.depositStatus === 'paid'
-          ? [existing]
-          : await db
-              .update(tableReservations)
-              .set({
-                status: 'confirmed',
-                depositStatus: 'paid',
-                paymentProvider: body.provider,
-                paymentReference: body.paymentReference,
-              })
-              .where(eq(tableReservations.id, existing.id))
-              .returning();
+      const cfg = resolveVenueConfig(restaurant.venueConfig);
+      const confirmed = await withTenantRlsTransaction(
+        { role: 'public', tenantId: restaurant.tenantId, branchId: restaurant.id },
+        async tx => {
+          await tx
+            .select({ id: diningTables.id })
+            .from(diningTables)
+            .where(eq(diningTables.restaurantId, restaurant.id))
+            .for('update');
+          const [locked] = await tx
+            .select()
+            .from(tableReservations)
+            .where(eq(tableReservations.id, existing.id))
+            .for('update');
+          if (!locked) throw Object.assign(new Error('Reservation not found'), { status: 404 });
+          if (locked.status === 'confirmed' && locked.depositStatus === 'paid') {
+            return locked;
+          }
+          if (locked.status !== 'pending_deposit') {
+            throw Object.assign(
+              new Error(`Reservation cannot be confirmed from status ${locked.status}.`),
+              { status: 409 },
+            );
+          }
+          const holdCutoff = new Date(Date.now() - cfg.depositHoldMins * 60_000);
+          await tx
+            .update(tableReservations)
+            .set({ status: 'cancelled', depositStatus: 'expired', cancelledAt: new Date() })
+            .where(
+              and(
+                eq(tableReservations.restaurantId, restaurant.id),
+                eq(tableReservations.status, 'pending_deposit'),
+                lt(tableReservations.createdAt, holdCutoff),
+                sql`${tableReservations.id} <> ${locked.id}`,
+              ),
+            );
+          const overlapping = await tx
+            .select({
+              tableId: tableReservations.tableId,
+              combinedTableIds: tableReservations.combinedTableIds,
+              status: tableReservations.status,
+              startAt: tableReservations.startAt,
+              endAt: tableReservations.endAt,
+              createdAt: tableReservations.createdAt,
+            })
+            .from(tableReservations)
+            .where(
+              and(
+                eq(tableReservations.restaurantId, restaurant.id),
+                inArray(tableReservations.status, ['confirmed', 'seated', 'pending_deposit']),
+                lt(tableReservations.startAt, locked.endAt),
+                gt(tableReservations.endAt, locked.startAt),
+                sql`${tableReservations.id} <> ${locked.id}`,
+              ),
+            );
+          const busyIds = busyTableIdsForWindow(overlapping, locked.startAt, locked.endAt, cfg.depositHoldMins * 60_000);
+          const neededTables =
+            locked.combinedTableIds && locked.combinedTableIds.length > 0
+              ? locked.combinedTableIds
+              : [locked.tableId];
+          if (neededTables.some(tid => busyIds.has(tid))) {
+            throw Object.assign(new Error('Deposit hold expired and the table is no longer available.'), { status: 409 });
+          }
+
+          const [saved] = await tx
+            .update(tableReservations)
+            .set({
+              status: 'confirmed',
+              depositStatus: 'paid',
+              paymentProvider: body.provider,
+              paymentReference: body.paymentReference,
+            })
+            .where(eq(tableReservations.id, locked.id))
+            .returning();
+          return saved;
+        },
+      );
 
       const tableIds =
         confirmed.combinedTableIds && confirmed.combinedTableIds.length > 0
@@ -690,7 +809,7 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       const combinedTables = await db
         .select()
         .from(diningTables)
-        .where(inArray(diningTables.id, tableIds));
+        .where(and(eq(diningTables.restaurantId, restaurant.id), inArray(diningTables.id, tableIds)));
       const primaryTable = combinedTables.find(t => t.id === confirmed.tableId) || combinedTables[0] || null;
 
       publishRealtimeEvent([`branch:${existing.restaurantId}`], {
@@ -716,8 +835,16 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
           : [reservation.tableId];
       const [restaurant, combinedTables, [zone]] = await Promise.all([
         storage.getRestaurantById(reservation.restaurantId),
-        db.select().from(diningTables).where(inArray(diningTables.id, tableIds)),
-        reservation.zoneId ? db.select().from(diningZones).where(eq(diningZones.id, reservation.zoneId)) : Promise.resolve([]),
+        db
+          .select()
+          .from(diningTables)
+          .where(and(eq(diningTables.restaurantId, reservation.restaurantId), inArray(diningTables.id, tableIds))),
+        reservation.zoneId
+          ? db
+              .select()
+              .from(diningZones)
+              .where(and(eq(diningZones.id, reservation.zoneId), eq(diningZones.restaurantId, reservation.restaurantId)))
+          : Promise.resolve([]),
       ]);
       if (!restaurant) return res.status(404).json({ message: 'Venue not found' });
       const primaryTable = combinedTables.find(t => t.id === reservation.tableId) || combinedTables[0] || null;
@@ -728,15 +855,25 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         const branchSecrets = await loadBranchGatewaySecrets(restaurant.id);
         const provider: 'skipcash' | 'sadad' =
           reservation.paymentProvider === 'sadad' || restaurant.paymentGateway === 'sadad' ? 'sadad' : 'skipcash';
-        const ref = reservation.paymentReference || `DEP-${reservation.id.slice(0, 12).toUpperCase()}`;
-        const canonical = `${reservation.id}:${ref}:${reservation.depositAmount}:${restaurant.currency}`;
-        pendingDepositCheckout = {
+        pendingDepositCheckout = await createPaymentCheckoutSession({
+          targetKind: 'reservation',
+          orderId: reservation.id,
+          orderNumber: `RES-${reservation.id.slice(0, 8).toUpperCase()}`,
+          restaurantId: restaurant.id,
+          amount: String(reservation.depositAmount),
+          currency: restaurant.currency,
           provider,
-          paymentReference: ref,
-          checkoutMode: 'sandbox_interactive' as const,
-          checkoutUrl: `${origin}/api/public/reservations/${reservation.id}/confirm-deposit`,
-          signatureToken: signGatewayPayload(provider, canonical, branchSecrets),
-        };
+          customerName: reservation.guestName,
+          customerPhone: reservation.guestPhone,
+          returnOrigin: origin,
+          branchSecrets,
+        });
+        if (!reservation.paymentReference && pendingDepositCheckout.paymentReference) {
+          await db
+            .update(tableReservations)
+            .set({ paymentReference: pendingDepositCheckout.paymentReference })
+            .where(eq(tableReservations.id, reservation.id));
+        }
       }
 
       res.json({
@@ -792,16 +929,23 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         .parse(req.body);
 
       const restaurant = await storage.getRestaurantById(restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active' || !restaurant.waitlistEnabled) {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant)) || !restaurant.waitlistEnabled) {
         return res.status(404).json({ message: 'Walk-in waitlist is currently closed for this branch' });
       }
       const cfg = resolveVenueConfig(restaurant.venueConfig);
       if (restaurant.venueConfig?.maxPartySize && body.partySize > restaurant.venueConfig.maxPartySize) {
         return res.status(400).json({ message: `Maximum waitlist party size for this branch is ${restaurant.venueConfig.maxPartySize}.` });
       }
+      if (body.zoneId) {
+        const [zoneRow] = await db
+          .select({ id: diningZones.id })
+          .from(diningZones)
+          .where(and(eq(diningZones.id, body.zoneId), eq(diningZones.restaurantId, restaurantId)));
+        if (!zoneRow) return res.status(400).json({ message: 'Selected dining zone does not belong to this branch.' });
+      }
 
       const entry = await db.transaction(async tx => {
-        const ticketCode = await nextWaitlistCode(tx as any, restaurantId, cfg.waitlistTicketPrefix);
+        const ticketCode = await nextWaitlistCode(tx as any, restaurantId, cfg.waitlistTicketPrefix, restaurant.timezone);
         const [created] = await tx
           .insert(waitlistEntries)
           .values({
@@ -954,7 +1098,7 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         .parse(req.body);
 
       const restaurant = await storage.getRestaurantById(body.restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      if (!(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
       await db.insert(aggregatorClicks).values({

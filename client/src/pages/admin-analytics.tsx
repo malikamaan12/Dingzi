@@ -112,7 +112,7 @@ export default function AdminAnalyticsPage() {
               Hourly Queue &amp; Order Congestion (24h)
             </h2>
             <div className="overflow-x-auto pb-2 -mx-1 px-1">
-              <div className="grid grid-cols-24 min-w-[540px] gap-1.5 items-end h-40 pt-4">
+              <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] min-w-[540px] gap-1.5 items-end h-40 pt-4">
                 {hourlyBuckets.map(bucket => {
                   const total = bucket.tickets + bucket.orders;
                   const pct = Math.max(6, Math.round((total / maxHourCount) * 100));
@@ -137,7 +137,7 @@ export default function AdminAnalyticsPage() {
               Hourly Average Prep-Time SLA (mins)
             </h3>
             <div className="overflow-x-auto pb-2 -mx-1 px-1">
-              <div className="grid grid-cols-24 min-w-[540px] gap-1.5 items-end h-32 pt-3">
+              <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] min-w-[540px] gap-1.5 items-end h-32 pt-3">
                 {hourlyBuckets.map(bucket => {
                   const prep = bucket.avgPrepMins || 0;
                   const pct = Math.max(6, Math.round((prep / maxHourPrep) * 100));

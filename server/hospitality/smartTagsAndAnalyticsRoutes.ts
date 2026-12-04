@@ -1,15 +1,15 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { storage } from '../storage';
 import { isAuthenticated, isSuperAdmin } from '../localAuth';
 import { getManagedCafe } from '../accessControl';
 import { publishRealtimeEvent } from '../realtimeHub';
-import { aggregatorClicks, aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, serviceBays, smartTagHardwareKinds, smartTags, smartTagTargetTypes, tableReservations, tenants, waitlistEntries } from '@shared/schema';
+import { aggregatorClicks, aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, serviceBays, smartTagHardwareKinds, smartTags, smartTagTargetTypes, tableReservations, tenants, users, waitlistEntries } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
-import { branchLocalDate } from './helpers';
+import { branchLocalDate, branchLocalDayBounds, branchLocalHour } from './helpers';
 
 export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
   app.get('/api/hospitality/smart-tags', isAuthenticated, async (req: any, res, next) => {
@@ -326,11 +326,15 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
 
+      const todayIso = branchLocalDate(cafe.timezone);
+      const { startUtc: todayStartUtc, endUtc: todayEndUtc } = branchLocalDayBounds(todayIso, cafe.timezone);
+
       const [
         cats,
         items,
-        tickets,
-        orders,
+        activeTickets,
+        todayOrders,
+        orderStatsRow,
         zones,
         tables,
         reservations,
@@ -344,15 +348,35 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
         db
           .select()
           .from(pagerTickets)
-          .where(eq(pagerTickets.restaurantId, cafe.id))
-          .orderBy(asc(pagerTickets.queuedAt))
-          .limit(250),
+          .where(
+            and(
+              eq(pagerTickets.restaurantId, cafe.id),
+              inArray(pagerTickets.status, ['waiting', 'preparing', 'ready']),
+            ),
+          )
+          .orderBy(asc(pagerTickets.queuedAt)),
         db
           .select()
           .from(guestOrders)
-          .where(eq(guestOrders.restaurantId, cafe.id))
+          .where(
+            and(
+              eq(guestOrders.restaurantId, cafe.id),
+              eq(guestOrders.isTest, false),
+              gte(guestOrders.createdAt, todayStartUtc),
+              lt(guestOrders.createdAt, todayEndUtc),
+            ),
+          )
           .orderBy(desc(guestOrders.createdAt))
-          .limit(250),
+          .limit(300),
+        db
+          .select({
+            totalCount: sql<number>`count(*)::int`,
+            unpaidVenueCount: sql<number>`count(*) filter (where ${guestOrders.paymentStatus} = 'pay_at_venue')::int`,
+            unpaidVenueTotal: sql<string>`coalesce(sum(${guestOrders.total}) filter (where ${guestOrders.paymentStatus} = 'pay_at_venue'), 0)`,
+            todayPaidNet: sql<string>`coalesce(sum(greatest(0, ${guestOrders.total} - ${guestOrders.refundedAmount})) filter (where ${guestOrders.paymentStatus} = 'paid' and ${guestOrders.paidAt} >= ${todayStartUtc} and ${guestOrders.paidAt} < ${todayEndUtc}), 0)`,
+          })
+          .from(guestOrders)
+          .where(and(eq(guestOrders.restaurantId, cafe.id), eq(guestOrders.isTest, false))),
         db.select().from(diningZones).where(eq(diningZones.restaurantId, cafe.id)),
         db.select().from(diningTables).where(eq(diningTables.restaurantId, cafe.id)),
         db
@@ -383,37 +407,20 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
       ]);
 
       const nowMs = Date.now();
-      const todayIso = branchLocalDate(cafe.timezone);
-      const ordersById = new Map(orders.map(o => [o.id, o]));
+      const ordersById = new Map(todayOrders.map(o => [o.id, o]));
       const baysById = new Map(bays.map(b => [b.id, b]));
       const tablesById = new Map(tables.map(t => [t.id, t]));
 
-      const activeTickets = tickets.filter(t => ['waiting', 'preparing', 'ready'].includes(t.status));
       const activeTicketIds = new Set(activeTickets.map(t => t.id));
       const overdueCount = activeTickets.filter(
         t => nowMs - new Date(t.queuedAt).getTime() >= 15 * 60_000,
       ).length;
 
-      const todayOrders = orders.filter(o => {
-        try {
-          return (
-            new Intl.DateTimeFormat('en-CA', {
-              timeZone: cafe.timezone || 'Asia/Qatar',
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-            }).format(new Date(o.createdAt)) === todayIso
-          );
-        } catch {
-          return new Date(o.createdAt).toISOString().slice(0, 10) === todayIso;
-        }
-      });
-
-      const todayRevenue = todayOrders
-        .filter(o => o.paymentStatus === 'paid' || o.paymentStatus === 'pay_at_venue')
-        .reduce((sum, o) => sum + Number(o.total), 0)
-        .toFixed(2);
-      const unpaidVenueCount = orders.filter(o => o.paymentStatus === 'pay_at_venue').length;
+      const stats = orderStatsRow[0];
+      const todayRevenue = Number(stats?.todayPaidNet || 0).toFixed(2);
+      const unpaidVenueCount = Number(stats?.unpaidVenueCount || 0);
+      const unpaidVenueTotal = Number(stats?.unpaidVenueTotal || 0).toFixed(2);
+      const totalOrdersCount = Number(stats?.totalCount || 0);
 
       const arrivedVehicles = activeTickets
         .filter(t => t.bayId || t.licensePlate)
@@ -500,9 +507,10 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
           },
           orders: {
             todayCount: todayOrders.length,
-            totalCount: orders.length,
+            totalCount: totalOrdersCount,
             todayRevenue,
             unpaidVenueCount,
+            unpaidVenueTotal,
             currency: cafe.currency,
           },
           floor: {
@@ -572,45 +580,119 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
     }
   });
 
-  // Branch SLA, Congestion, Channel & QR/NFC Analytics
+  // Branch SLA, Congestion, Channel & QR/NFC Analytics (SQL-aggregated + branch-timezone hourly bucketing)
   app.get('/api/hospitality/analytics', isAuthenticated, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
-      const [tickets, orders, reservations, waitlist, clicks, tags, allItems] = await Promise.all([
-        db.select().from(pagerTickets).where(eq(pagerTickets.restaurantId, cafe.id)),
-        db.select().from(guestOrders).where(eq(guestOrders.restaurantId, cafe.id)),
-        db.select().from(tableReservations).where(eq(tableReservations.restaurantId, cafe.id)),
-        db.select().from(waitlistEntries).where(eq(waitlistEntries.restaurantId, cafe.id)),
-        db.select().from(aggregatorClicks).where(eq(aggregatorClicks.restaurantId, cafe.id)),
+      const windowDays = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+      const sinceDate = new Date(Date.now() - windowDays * 24 * 3_600_000);
+      const tz = cafe.timezone || 'Asia/Qatar';
+
+      const [
+        [ticketAgg],
+        [orderAgg],
+        channelRows,
+        [resAgg],
+        [waitlistAgg],
+        clickPlatformRows,
+        clickItemRows,
+        tags,
+        allItems,
+        recentTicketsForHours,
+        recentOrdersForHours,
+      ] = await Promise.all([
+        db
+          .select({
+            totalTickets: sql<number>`count(*)::int`,
+            activeTickets: sql<number>`count(*) filter (where ${pagerTickets.status} in ('waiting','preparing','ready'))::int`,
+            readyCount: sql<number>`count(*) filter (where ${pagerTickets.readyAt} is not null and ${pagerTickets.queuedAt} is not null)::int`,
+            withinSlaCount: sql<number>`count(*) filter (where ${pagerTickets.readyAt} is not null and ${pagerTickets.queuedAt} is not null and extract(epoch from (${pagerTickets.readyAt} - ${pagerTickets.queuedAt})) <= 600)::int`,
+            avgPrepMins: sql<number>`coalesce(avg(greatest(0, extract(epoch from (${pagerTickets.readyAt} - ${pagerTickets.queuedAt})) / 60.0)) filter (where ${pagerTickets.readyAt} is not null and ${pagerTickets.queuedAt} is not null), 0)`,
+            avgRating: sql<number | null>`avg(${pagerTickets.rating})`,
+            ratingsCount: sql<number>`count(${pagerTickets.rating})::int`,
+          })
+          .from(pagerTickets)
+          .where(and(eq(pagerTickets.restaurantId, cafe.id), gte(pagerTickets.queuedAt, sinceDate))),
+        db
+          .select({
+            totalOrders: sql<number>`count(*)::int`,
+            paidRevenue: sql<string>`coalesce(sum(greatest(0, ${guestOrders.total} - ${guestOrders.refundedAmount})) filter (where ${guestOrders.paymentStatus} = 'paid'), 0)`,
+          })
+          .from(guestOrders)
+          .where(and(eq(guestOrders.restaurantId, cafe.id), eq(guestOrders.isTest, false), gte(guestOrders.createdAt, sinceDate))),
+        db
+          .select({
+            channel: guestOrders.channel,
+            count: sql<number>`count(*)::int`,
+            revenue: sql<string>`coalesce(sum(greatest(0, ${guestOrders.total} - ${guestOrders.refundedAmount})) filter (where ${guestOrders.paymentStatus} = 'paid'), 0)`,
+          })
+          .from(guestOrders)
+          .where(and(eq(guestOrders.restaurantId, cafe.id), eq(guestOrders.isTest, false), gte(guestOrders.createdAt, sinceDate)))
+          .groupBy(guestOrders.channel),
+        db
+          .select({
+            reservationsCount: sql<number>`count(*) filter (where ${tableReservations.status} <> 'cancelled')::int`,
+          })
+          .from(tableReservations)
+          .where(and(eq(tableReservations.restaurantId, cafe.id), gte(tableReservations.createdAt, sinceDate))),
+        db
+          .select({ waitlistCount: sql<number>`count(*)::int` })
+          .from(waitlistEntries)
+          .where(and(eq(waitlistEntries.restaurantId, cafe.id), gte(waitlistEntries.joinedAt, sinceDate))),
+        db
+          .select({ platform: aggregatorClicks.platform, count: sql<number>`count(*)::int` })
+          .from(aggregatorClicks)
+          .where(and(eq(aggregatorClicks.restaurantId, cafe.id), gte(aggregatorClicks.clickedAt, sinceDate)))
+          .groupBy(aggregatorClicks.platform),
+        db
+          .select({ menuItemId: aggregatorClicks.menuItemId, count: sql<number>`count(*)::int` })
+          .from(aggregatorClicks)
+          .where(
+            and(
+              eq(aggregatorClicks.restaurantId, cafe.id),
+              gte(aggregatorClicks.clickedAt, sinceDate),
+              sql`${aggregatorClicks.menuItemId} IS NOT NULL`,
+            ),
+          )
+          .groupBy(aggregatorClicks.menuItemId)
+          .orderBy(desc(sql`count(*)`))
+          .limit(8),
         db.select().from(smartTags).where(eq(smartTags.restaurantId, cafe.id)),
         storage.getMenuItemsByRestaurantId(cafe.id),
+        db
+          .select({ queuedAt: pagerTickets.queuedAt, readyAt: pagerTickets.readyAt })
+          .from(pagerTickets)
+          .where(and(eq(pagerTickets.restaurantId, cafe.id), gte(pagerTickets.queuedAt, sinceDate)))
+          .orderBy(desc(pagerTickets.queuedAt))
+          .limit(5000),
+        db
+          .select({ createdAt: guestOrders.createdAt })
+          .from(guestOrders)
+          .where(and(eq(guestOrders.restaurantId, cafe.id), eq(guestOrders.isTest, false), gte(guestOrders.createdAt, sinceDate)))
+          .orderBy(desc(guestOrders.createdAt))
+          .limit(5000),
       ]);
 
-      const completedWithReady = tickets.filter(t => t.readyAt && t.queuedAt);
-      const prepDurationsMins = completedWithReady.map(
-        t => Math.max(0, (new Date(t.readyAt!).getTime() - new Date(t.queuedAt).getTime()) / 60_000),
-      );
-      const avgPrepMins = prepDurationsMins.length
-        ? Number((prepDurationsMins.reduce((a, b) => a + b, 0) / prepDurationsMins.length).toFixed(1))
-        : 0;
-      const withinSlaCount = prepDurationsMins.filter(m => m <= 10).length;
-      const slaCompliancePct = prepDurationsMins.length
-        ? Math.round((withinSlaCount / prepDurationsMins.length) * 100)
-        : 100;
+      const readyCount = Number(ticketAgg?.readyCount || 0);
+      const withinSlaCount = Number(ticketAgg?.withinSlaCount || 0);
+      const avgPrepMins = readyCount > 0 ? Number(Number(ticketAgg?.avgPrepMins || 0).toFixed(1)) : 0;
+      const slaCompliancePct = readyCount > 0 ? Math.round((withinSlaCount / readyCount) * 100) : 100;
+      const ratingsCount = Number(ticketAgg?.ratingsCount || 0);
+      const avgRating = ratingsCount > 0 && ticketAgg?.avgRating != null ? Number(Number(ticketAgg.avgRating).toFixed(2)) : null;
 
       const hourlyPrepSums = Array.from({ length: 24 }, () => ({ sum: 0, count: 0 }));
       const hourlyBuckets = Array.from({ length: 24 }, (_, hour) => ({ hour, tickets: 0, orders: 0, avgPrepMins: 0 }));
-      for (const t of tickets) {
-        const hour = new Date(t.queuedAt).getHours();
+      for (const t of recentTicketsForHours) {
+        const hour = branchLocalHour(t.queuedAt, tz);
         hourlyBuckets[hour].tickets++;
         if (t.readyAt && t.queuedAt) {
           hourlyPrepSums[hour].sum += Math.max(0, (new Date(t.readyAt).getTime() - new Date(t.queuedAt).getTime()) / 60_000);
           hourlyPrepSums[hour].count++;
         }
       }
-      for (const o of orders) {
-        const hour = new Date(o.createdAt).getHours();
+      for (const o of recentOrdersForHours) {
+        const hour = branchLocalHour(o.createdAt, tz);
         hourlyBuckets[hour].orders++;
       }
       for (let h = 0; h < 24; h++) {
@@ -620,32 +702,24 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
       }
 
       const clicksByPlatform: Record<string, number> = {};
-      const clicksByItemId: Record<string, number> = {};
-      for (const c of clicks) {
-        clicksByPlatform[c.platform] = (clicksByPlatform[c.platform] || 0) + 1;
-        if (c.menuItemId) {
-          clicksByItemId[c.menuItemId] = (clicksByItemId[c.menuItemId] || 0) + 1;
-        }
+      let aggregatorClicksTotal = 0;
+      for (const c of clickPlatformRows) {
+        clicksByPlatform[c.platform] = Number(c.count || 0);
+        aggregatorClicksTotal += Number(c.count || 0);
       }
       const itemNameById = new Map(allItems.map(i => [i.id, i.name]));
-      const topClickedItems = Object.entries(clicksByItemId)
-        .map(([itemId, count]) => ({ itemId, name: itemNameById.get(itemId) || 'Menu Item', clicks: count }))
-        .sort((a, b) => b.clicks - a.clicks)
-        .slice(0, 8);
+      const topClickedItems = clickItemRows.map(c => ({
+        itemId: c.menuItemId!,
+        name: itemNameById.get(c.menuItemId!) || 'Menu Item',
+        clicks: Number(c.count || 0),
+      }));
 
-      const ratings = tickets.map(t => t.rating).filter((r): r is number => typeof r === 'number');
-      const avgRating = ratings.length
-        ? Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2))
-        : null;
-
-      const ordersByChannel: Record<string, { count: number; revenue: number }> = {};
-      for (const o of orders) {
-        const bucket = ordersByChannel[o.channel] || { count: 0, revenue: 0 };
-        bucket.count += 1;
-        if (o.paymentStatus === 'paid' || o.paymentStatus === 'pay_at_venue') {
-          bucket.revenue += Number(o.total);
-        }
-        ordersByChannel[o.channel] = bucket;
+      const ordersByChannel: Record<string, { count: number; revenue: string }> = {};
+      for (const row of channelRows) {
+        ordersByChannel[row.channel] = {
+          count: Number(row.count || 0),
+          revenue: Number(row.revenue || 0).toFixed(2),
+        };
       }
 
       const totalQrScans = tags.reduce((s, t) => s + (t.qrScans || 0), 0);
@@ -663,29 +737,25 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
         }));
 
       res.json({
+        windowDays,
         summary: {
-          totalTickets: tickets.length,
-          activeTickets: tickets.filter(t => ['waiting', 'preparing', 'ready'].includes(t.status)).length,
+          totalTickets: Number(ticketAgg?.totalTickets || 0),
+          activeTickets: Number(ticketAgg?.activeTickets || 0),
           avgPrepMins,
           slaCompliancePct,
           avgRating,
-          ratingsCount: ratings.length,
-          totalOrders: orders.length,
-          paidRevenue: orders
-            .filter(o => o.paymentStatus === 'paid' || o.paymentStatus === 'pay_at_venue')
-            .reduce((sum, o) => sum + Number(o.total), 0)
-            .toFixed(2),
+          ratingsCount,
+          totalOrders: Number(orderAgg?.totalOrders || 0),
+          paidRevenue: Number(orderAgg?.paidRevenue || 0).toFixed(2),
           currency: cafe.currency,
-          reservationsCount: reservations.filter(r => r.status !== 'cancelled').length,
-          waitlistCount: waitlist.length,
-          aggregatorClicksTotal: clicks.length,
+          reservationsCount: Number(resAgg?.reservationsCount || 0),
+          waitlistCount: Number(waitlistAgg?.waitlistCount || 0),
+          aggregatorClicksTotal,
           totalQrScans,
           totalNfcTaps,
           smartTagsCount: tags.length,
         },
-        ordersByChannel: Object.fromEntries(
-          Object.entries(ordersByChannel).map(([k, v]) => [k, { count: v.count, revenue: v.revenue.toFixed(2) }]),
-        ),
+        ordersByChannel,
         topSmartTags,
         clicksByPlatform,
         topClickedItems,
@@ -696,47 +766,87 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
     }
   });
 
-  // Super Admin Platform Network & Multi-Branch Comparison Analytics
+  // Super Admin Platform Network & Multi-Branch Comparison Analytics (SQL GROUP BY aggregates, O(branches) memory)
   app.get('/api/super-admin/portfolio-analytics', isSuperAdmin, async (_req, res, next) => {
     try {
-      const [cafes, tickets, orders, reservations, clicks, tags, waitlist, allTenants, allUsers] = await Promise.all([
+      const [
+        cafes,
+        ticketRows,
+        orderRows,
+        resRows,
+        clickRows,
+        tagRows,
+        waitlistRows,
+        [tenantCountRow],
+        [userCountRow],
+      ] = await Promise.all([
         storage.getAllRestaurants(),
-        db.select().from(pagerTickets),
-        db.select().from(guestOrders),
-        db.select().from(tableReservations),
-        db.select().from(aggregatorClicks),
-        db.select().from(smartTags),
-        db.select().from(waitlistEntries),
-        db.select().from(tenants),
-        storage.getAllUsers(),
+        db
+          .select({
+            restaurantId: pagerTickets.restaurantId,
+            totalTickets: sql<number>`count(*)::int`,
+            activeTickets: sql<number>`count(*) filter (where ${pagerTickets.status} in ('waiting','preparing','ready'))::int`,
+            avgPrepMins: sql<number>`coalesce(avg(greatest(0, extract(epoch from (${pagerTickets.readyAt} - ${pagerTickets.queuedAt})) / 60.0)) filter (where ${pagerTickets.readyAt} is not null and ${pagerTickets.queuedAt} is not null), 0)`,
+          })
+          .from(pagerTickets)
+          .groupBy(pagerTickets.restaurantId),
+        db
+          .select({
+            restaurantId: guestOrders.restaurantId,
+            totalOrders: sql<number>`count(*)::int`,
+            revenue: sql<string>`coalesce(sum(greatest(0, ${guestOrders.total} - ${guestOrders.refundedAmount})) filter (where ${guestOrders.paymentStatus} = 'paid'), 0)`,
+          })
+          .from(guestOrders)
+          .where(eq(guestOrders.isTest, false))
+          .groupBy(guestOrders.restaurantId),
+        db
+          .select({
+            restaurantId: tableReservations.restaurantId,
+            reservations: sql<number>`count(*) filter (where ${tableReservations.status} <> 'cancelled')::int`,
+          })
+          .from(tableReservations)
+          .groupBy(tableReservations.restaurantId),
+        db
+          .select({
+            restaurantId: aggregatorClicks.restaurantId,
+            clicks: sql<number>`count(*)::int`,
+          })
+          .from(aggregatorClicks)
+          .groupBy(aggregatorClicks.restaurantId),
+        db
+          .select({
+            restaurantId: smartTags.restaurantId,
+            smartTagsCount: sql<number>`count(*)::int`,
+            qrScans: sql<number>`coalesce(sum(${smartTags.qrScans}), 0)::int`,
+            nfcTaps: sql<number>`coalesce(sum(${smartTags.nfcTaps}), 0)::int`,
+          })
+          .from(smartTags)
+          .groupBy(smartTags.restaurantId),
+        db
+          .select({
+            restaurantId: waitlistEntries.restaurantId,
+            waitlistWaiting: sql<number>`count(*) filter (where ${waitlistEntries.status} in ('waiting','ready'))::int`,
+          })
+          .from(waitlistEntries)
+          .groupBy(waitlistEntries.restaurantId),
+        db.select({ n: sql<number>`count(*)::int` }).from(tenants),
+        db.select({ n: sql<number>`count(*)::int` }).from(users),
       ]);
 
-      const branches = cafes.map(cafe => {
-        const branchTickets = tickets.filter(t => t.restaurantId === cafe.id);
-        const activeTickets = branchTickets.filter(t => ['waiting', 'preparing', 'ready'].includes(t.status)).length;
-        const readyTickets = branchTickets.filter(t => t.readyAt && t.queuedAt);
-        const avgPrepMins = readyTickets.length
-          ? Number(
-              (
-                readyTickets.reduce(
-                  (sum, t) => sum + Math.max(0, (new Date(t.readyAt!).getTime() - new Date(t.queuedAt).getTime()) / 60_000),
-                  0,
-                ) / readyTickets.length
-              ).toFixed(1),
-            )
-          : 0;
-        const branchOrders = orders.filter(o => o.restaurantId === cafe.id);
-        const revenue = branchOrders
-          .filter(o => o.paymentStatus === 'paid' || o.paymentStatus === 'pay_at_venue')
-          .reduce((sum, o) => sum + Number(o.total), 0)
-          .toFixed(2);
-        const branchRes = reservations.filter(r => r.restaurantId === cafe.id && r.status !== 'cancelled');
-        const branchClicks = clicks.filter(c => c.restaurantId === cafe.id);
-        const branchTags = tags.filter(t => t.restaurantId === cafe.id);
-        const qrScans = branchTags.reduce((s, t) => s + (t.qrScans || 0), 0);
-        const nfcTaps = branchTags.reduce((s, t) => s + (t.nfcTaps || 0), 0);
-        const waitlistWaiting = waitlist.filter(w => w.restaurantId === cafe.id && ['waiting', 'ready'].includes(w.status)).length;
+      const ticketsByCafe = new Map(ticketRows.map(r => [r.restaurantId, r]));
+      const ordersByCafe = new Map(orderRows.map(r => [r.restaurantId, r]));
+      const resByCafe = new Map(resRows.map(r => [r.restaurantId, r]));
+      const clicksByCafe = new Map(clickRows.map(r => [r.restaurantId, r]));
+      const tagsByCafe = new Map(tagRows.map(r => [r.restaurantId, r]));
+      const waitByCafe = new Map(waitlistRows.map(r => [r.restaurantId, r]));
 
+      const branches = cafes.map(cafe => {
+        const t = ticketsByCafe.get(cafe.id);
+        const o = ordersByCafe.get(cafe.id);
+        const r = resByCafe.get(cafe.id);
+        const c = clicksByCafe.get(cafe.id);
+        const g = tagsByCafe.get(cafe.id);
+        const w = waitByCafe.get(cafe.id);
         return {
           id: cafe.id,
           name: cafe.name,
@@ -746,17 +856,17 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
           tenantId: cafe.tenantId,
           orderingMode: cafe.orderingMode,
           currency: cafe.currency,
-          activeTickets,
-          totalTickets: branchTickets.length,
-          avgPrepMins,
-          totalOrders: branchOrders.length,
-          revenue,
-          reservations: branchRes.length,
-          waitlistWaiting,
-          aggregatorClicks: branchClicks.length,
-          smartTagsCount: branchTags.length,
-          qrScans,
-          nfcTaps,
+          activeTickets: Number(t?.activeTickets || 0),
+          totalTickets: Number(t?.totalTickets || 0),
+          avgPrepMins: Number(Number(t?.avgPrepMins || 0).toFixed(1)),
+          totalOrders: Number(o?.totalOrders || 0),
+          revenue: Number(o?.revenue || 0).toFixed(2),
+          reservations: Number(r?.reservations || 0),
+          waitlistWaiting: Number(w?.waitlistWaiting || 0),
+          aggregatorClicks: Number(c?.clicks || 0),
+          smartTagsCount: Number(g?.smartTagsCount || 0),
+          qrScans: Number(g?.qrScans || 0),
+          nfcTaps: Number(g?.nfcTaps || 0),
         };
       });
 
@@ -764,15 +874,15 @@ export function mountSmartTagsAndAnalyticsRoutes(app: Express) {
         totalRestaurants: cafes.length,
         livePublicMenus: cafes.filter(c => c.status === 'active' && !c.hidden).length,
         pausedRestaurants: cafes.filter(c => c.status !== 'active').length,
-        tenantGroupsCount: allTenants.length,
-        totalUsers: allUsers.length,
+        tenantGroupsCount: Number(tenantCountRow?.n || 0),
+        totalUsers: Number(userCountRow?.n || 0),
         activeTicketsNow: branches.reduce((s, b) => s + b.activeTickets, 0),
-        totalTickets: tickets.length,
-        totalOrders: orders.length,
+        totalTickets: branches.reduce((s, b) => s + b.totalTickets, 0),
+        totalOrders: branches.reduce((s, b) => s + b.totalOrders, 0),
         settledRevenueTotal: branches.reduce((s, b) => s + Number(b.revenue), 0).toFixed(2),
         reservationsCount: branches.reduce((s, b) => s + b.reservations, 0),
         waitlistWaitingNow: branches.reduce((s, b) => s + b.waitlistWaiting, 0),
-        smartTagsCount: tags.length,
+        smartTagsCount: branches.reduce((s, b) => s + b.smartTagsCount, 0),
         totalQrScans: branches.reduce((s, b) => s + b.qrScans, 0),
         totalNfcTaps: branches.reduce((s, b) => s + b.nfcTaps, 0),
       };

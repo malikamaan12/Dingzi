@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
+import { safeExternalHttpUrl } from '@shared/safeUrl';
 import {
   ArrowDown,
   ArrowUp,
@@ -68,8 +69,13 @@ export default function AdminDeliveryAndCommercePage() {
   const [badgeEn, setBadgeEn] = useState('');
   const [badgeAr, setBadgeAr] = useState('');
 
+  const hydratedCafeIdRef = useRef<string | null>(null);
+  const hydratedPaymentRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!cafe) return;
+    if (hydratedCafeIdRef.current === cafe.id) return;
+    hydratedCafeIdRef.current = cafe.id;
     setSlug(cafe.slug || '');
     setCustomDomain(cafe.customDomain || '');
     setOrderingMode((cafe.orderingMode as OrderingMode) || 'browse_and_pager');
@@ -105,11 +111,14 @@ export default function AdminDeliveryAndCommercePage() {
 
   useEffect(() => {
     if (!paymentConfigQuery.data) return;
+    const key = `${cafe?.id || ''}:${paymentConfigQuery.data.updatedAt || 'init'}`;
+    if (hydratedPaymentRef.current === key) return;
+    hydratedPaymentRef.current = key;
     setGatewayEnvironment(paymentConfigQuery.data.gatewayEnvironment || 'sandbox');
     setSkipcashCheckoutUrl(paymentConfigQuery.data.skipcashCheckoutUrl || '');
     setSadadCheckoutUrl(paymentConfigQuery.data.sadadCheckoutUrl || '');
     setPosProvider(paymentConfigQuery.data.posProvider || 'generic');
-  }, [paymentConfigQuery.data]);
+  }, [paymentConfigQuery.data, cafe?.id]);
 
   const copyText = (key: string, text: string) => {
     void navigator.clipboard?.writeText(text);
@@ -671,9 +680,9 @@ export default function AdminDeliveryAndCommercePage() {
         </div>
 
         {revealedPosSecret ? (
-          <div className="rounded-2xl border-2 border-[#6236FF] bg-[#EFEAFF]/70 p-4 space-y-2" role="status">
+          <div className="rounded-2xl border-2 border-[#6236FF] bg-[#EFEAFF] text-[#17132E] dark:bg-[#241E42] dark:text-white p-4 space-y-2" role="status">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong className="text-xs text-[#4B1FE0] flex items-center gap-1.5">
+              <strong className="text-xs text-[#4B1FE0] dark:text-[#C8FF42] flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" />
                 Copy your new POS Webhook Secret now (shown once):
               </strong>
@@ -681,16 +690,16 @@ export default function AdminDeliveryAndCommercePage() {
                 type="button"
                 size="sm"
                 onClick={() => copyText('pos-sec', revealedPosSecret)}
-                className="min-h-10 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
+                className="min-h-11 bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
               >
                 {copiedKey === 'pos-sec' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedKey === 'pos-sec' ? 'Secret Copied' : 'Copy Secret'}</span>
               </Button>
             </div>
-            <code className="block font-mono text-xs bg-white rounded-xl px-3 py-2 border border-[#E5E2F2] break-all">
+            <code className="block font-mono text-xs bg-white text-[#17132E] dark:bg-[#17132E] dark:text-[#C8FF42] rounded-xl px-3 py-2 border border-[#E5E2F2] dark:border-[#312959] break-all">
               {revealedPosSecret}
             </code>
-            <p className="text-[11px] text-[#57507A]">
+            <p className="text-[11px] text-[#57507A] dark:text-white/75">
               Authenticate via <code className="font-mono">Authorization: Bearer &lt;secret&gt;</code> or HMAC-SHA256 in{' '}
               <code className="font-mono">X-Dingzi-Signature: sha256=&lt;hex&gt;</code>.
             </p>
@@ -783,14 +792,16 @@ export default function AdminDeliveryAndCommercePage() {
                   <Badge className="uppercase">{agg.platform}</Badge>
                   <strong>{agg.displayName}</strong>
                   {agg.badgeEn && <span className="text-xs text-primary">· {agg.badgeEn}</span>}
-                  <a
-                    href={agg.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-muted-foreground hover:underline inline-flex items-center gap-1"
-                  >
-                    Open <ExternalLink className="w-3 h-3" />
-                  </a>
+                  {safeExternalHttpUrl(agg.url) && (
+                    <a
+                      href={safeExternalHttpUrl(agg.url)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-muted-foreground hover:underline inline-flex items-center gap-1"
+                    >
+                      Open <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <label className="flex items-center gap-1.5 text-xs cursor-pointer mr-1">

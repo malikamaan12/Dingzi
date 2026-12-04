@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { storage } from '../storage';
@@ -8,28 +8,45 @@ import { getManagedCafe } from '../accessControl';
 import { publishRealtimeEvent } from '../realtimeHub';
 import { deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
+import { withTenantRlsTransaction } from '../rlsContext';
+import { isSafeHttpUrl } from '@shared/safeUrl';
 import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
-import { branchLocalDate, nextDailyPagerCode, nextWaitlistCode } from './helpers';
+import { branchLocalDate, busyTableIdsForWindow, findTableAllocation, nextDailyPagerCode, nextWaitlistCode } from './helpers';
 
 export function mountStaffPagerAndFloorRoutes(app: Express) {
   app.get('/api/hospitality/pagers', isAuthenticated, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
-      const [tickets, orders, bays, coasters] = await Promise.all([
+      const [activeTickets, recentHistory, orders, bays, coasters] = await Promise.all([
         db
           .select()
           .from(pagerTickets)
-          .where(eq(pagerTickets.restaurantId, cafe.id))
-          .orderBy(asc(pagerTickets.queuedAt))
-          .limit(200),
+          .where(
+            and(
+              eq(pagerTickets.restaurantId, cafe.id),
+              inArray(pagerTickets.status, ['waiting', 'preparing', 'ready']),
+            ),
+          )
+          .orderBy(asc(pagerTickets.queuedAt)),
+        db
+          .select()
+          .from(pagerTickets)
+          .where(
+            and(
+              eq(pagerTickets.restaurantId, cafe.id),
+              notInArray(pagerTickets.status, ['waiting', 'preparing', 'ready']),
+            ),
+          )
+          .orderBy(desc(pagerTickets.queuedAt))
+          .limit(50),
         db
           .select()
           .from(guestOrders)
           .where(eq(guestOrders.restaurantId, cafe.id))
           .orderBy(desc(guestOrders.createdAt))
-          .limit(100),
+          .limit(150),
         db
           .select()
           .from(serviceBays)
@@ -41,6 +58,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
           .where(and(eq(smartTags.restaurantId, cafe.id), eq(smartTags.targetType, 'reusable_pager'), eq(smartTags.isActive, true)))
           .orderBy(asc(smartTags.tagCode)),
       ]);
+      const tickets = [...activeTickets, ...recentHistory];
       res.json({ tickets, orders, bays, coasters });
     } catch (e) {
       next(e);
@@ -62,12 +80,22 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
           estimatedPrepMins: z.number().int().min(1).max(180).optional(),
           bayId: z.string().uuid().optional().nullable(),
           smartTagId: z.string().uuid().optional().nullable(),
+          forceRebind: z.boolean().optional(),
         })
         .strict()
         .parse(req.body);
 
       if (body.mode === 'pos_invoice' && !body.invoiceNumber?.trim()) {
         return res.status(400).json({ message: 'Enter the POS invoice or receipt number.' });
+      }
+      if (body.bayId) {
+        const [bayRow] = await db
+          .select({ id: serviceBays.id })
+          .from(serviceBays)
+          .where(and(eq(serviceBays.id, body.bayId), eq(serviceBays.restaurantId, cafe.id)));
+        if (!bayRow) {
+          return res.status(400).json({ message: 'Selected service bay does not belong to this branch.' });
+        }
       }
 
       const ticketDate = branchLocalDate(cafe.timezone);
@@ -81,6 +109,18 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
             .for('update');
           if (!found || !found.isActive || found.targetType !== 'reusable_pager') {
             throw Object.assign(new Error('Selected reusable NFC/QR coaster is unavailable.'), { status: 400 });
+          }
+          if (found.activeTicketId && !body.forceRebind) {
+            const [boundTicket] = await tx
+              .select({ id: pagerTickets.id, status: pagerTickets.status, ticketCode: pagerTickets.ticketCode })
+              .from(pagerTickets)
+              .where(eq(pagerTickets.id, found.activeTicketId));
+            if (boundTicket && ['waiting', 'preparing', 'ready'].includes(boundTicket.status)) {
+              throw Object.assign(
+                new Error(`Coaster ${found.tagCode} is currently assigned to active ticket ${boundTicket.ticketCode}.`),
+                { status: 409 },
+              );
+            }
           }
           targetCoaster = found;
         }
@@ -487,23 +527,64 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
-      const [zones, tables, reservations, waitlist] = await Promise.all([
+      const cutoff24h = new Date(Date.now() - 24 * 3_600_000);
+      const [zones, tables, activeReservations, recentReservations, activeWaitlist, recentWaitlist] = await Promise.all([
         db.select().from(diningZones).where(eq(diningZones.restaurantId, cafe.id)).orderBy(asc(diningZones.order)),
         db.select().from(diningTables).where(eq(diningTables.restaurantId, cafe.id)).orderBy(asc(diningTables.tableCode)),
         db
           .select()
           .from(tableReservations)
-          .where(eq(tableReservations.restaurantId, cafe.id))
+          .where(
+            and(
+              eq(tableReservations.restaurantId, cafe.id),
+              or(
+                inArray(tableReservations.status, ['pending_deposit', 'confirmed', 'seated']),
+                gte(tableReservations.startAt, cutoff24h),
+              ),
+            ),
+          )
           .orderBy(asc(tableReservations.startAt))
           .limit(200),
         db
           .select()
+          .from(tableReservations)
+          .where(
+            and(
+              eq(tableReservations.restaurantId, cafe.id),
+              notInArray(tableReservations.status, ['pending_deposit', 'confirmed', 'seated']),
+              lt(tableReservations.startAt, cutoff24h),
+            ),
+          )
+          .orderBy(desc(tableReservations.startAt))
+          .limit(50),
+        db
+          .select()
           .from(waitlistEntries)
-          .where(eq(waitlistEntries.restaurantId, cafe.id))
-          .orderBy(asc(waitlistEntries.joinedAt))
-          .limit(200),
+          .where(
+            and(
+              eq(waitlistEntries.restaurantId, cafe.id),
+              inArray(waitlistEntries.status, ['waiting', 'ready']),
+            ),
+          )
+          .orderBy(asc(waitlistEntries.joinedAt)),
+        db
+          .select()
+          .from(waitlistEntries)
+          .where(
+            and(
+              eq(waitlistEntries.restaurantId, cafe.id),
+              notInArray(waitlistEntries.status, ['waiting', 'ready']),
+            ),
+          )
+          .orderBy(desc(waitlistEntries.joinedAt))
+          .limit(50),
       ]);
-      res.json({ zones, tables, reservations, waitlist });
+      res.json({
+        zones,
+        tables,
+        reservations: [...activeReservations, ...recentReservations],
+        waitlist: [...activeWaitlist, ...recentWaitlist],
+      });
     } catch (e) {
       next(e);
     }
@@ -535,7 +616,8 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
-      await db.delete(diningZones).where(and(eq(diningZones.id, req.params.id), eq(diningZones.restaurantId, cafe.id)));
+      const id = z.string().uuid().parse(req.params.id);
+      await db.delete(diningZones).where(and(eq(diningZones.id, id), eq(diningZones.restaurantId, cafe.id)));
       res.json({ success: true });
     } catch (e) {
       next(e);
@@ -585,7 +667,8 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
-      await db.delete(diningTables).where(and(eq(diningTables.id, req.params.id), eq(diningTables.restaurantId, cafe.id)));
+      const id = z.string().uuid().parse(req.params.id);
+      await db.delete(diningTables).where(and(eq(diningTables.id, id), eq(diningTables.restaurantId, cafe.id)));
       res.json({ success: true });
     } catch (e) {
       next(e);
@@ -596,6 +679,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const id = z.string().uuid().parse(req.params.id);
       const { status } = z
         .object({ status: z.enum(['confirmed', 'seated', 'completed', 'cancelled', 'no_show']) })
         .strict()
@@ -603,7 +687,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
       const [updated] = await db
         .update(tableReservations)
         .set({ status, ...(status === 'cancelled' ? { cancelledAt: new Date() } : {}) })
-        .where(and(eq(tableReservations.id, req.params.id), eq(tableReservations.restaurantId, cafe.id)))
+        .where(and(eq(tableReservations.id, id), eq(tableReservations.restaurantId, cafe.id)))
         .returning();
       if (!updated) return res.status(404).json({ message: 'Reservation not found' });
       publishRealtimeEvent([`branch:${cafe.id}`], {
@@ -621,6 +705,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const id = z.string().uuid().parse(req.params.id);
       const { action } = z
         .object({ action: z.enum(['ready', 'rebuzz', 'seated', 'expired']) })
         .strict()
@@ -629,7 +714,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
       const [existing] = await db
         .select()
         .from(waitlistEntries)
-        .where(and(eq(waitlistEntries.id, req.params.id), eq(waitlistEntries.restaurantId, cafe.id)));
+        .where(and(eq(waitlistEntries.id, id), eq(waitlistEntries.restaurantId, cafe.id)));
       if (!existing) return res.status(404).json({ message: 'Waitlist entry not found' });
 
       const cfg = resolveVenueConfig(cafe.venueConfig);
@@ -699,9 +784,19 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
         .strict()
         .parse(req.body);
 
+      if (body.zoneId) {
+        const [zoneRow] = await db
+          .select({ id: diningZones.id })
+          .from(diningZones)
+          .where(and(eq(diningZones.id, body.zoneId), eq(diningZones.restaurantId, cafe.id)));
+        if (!zoneRow) {
+          return res.status(400).json({ message: 'Selected dining zone does not belong to this branch.' });
+        }
+      }
+
       const cfg = resolveVenueConfig(cafe.venueConfig);
       const entry = await db.transaction(async tx => {
-        const code = await nextWaitlistCode(tx as any, cafe.id, cfg.waitlistTicketPrefix);
+        const code = await nextWaitlistCode(tx as any, cafe.id, cfg.waitlistTicketPrefix, cafe.timezone);
         const [created] = await tx
           .insert(waitlistEntries)
           .values({
@@ -754,44 +849,102 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
       }
       const duration = body.durationMins || cafe.defaultTurnDurationMins || 90;
       const end = new Date(start.getTime() + duration * 60_000);
+      const cfg = resolveVenueConfig(cafe.venueConfig);
 
-      let chosenTableId = body.tableId || null;
-      if (!chosenTableId) {
-        const candidateTables = await db
-          .select()
-          .from(diningTables)
-          .where(
-            and(
-              eq(diningTables.restaurantId, cafe.id),
-              eq(diningTables.isActive, true),
-              ...(body.zoneId ? [eq(diningTables.zoneId, body.zoneId)] : []),
-            ),
-          )
-          .orderBy(asc(diningTables.maxCovers));
-        const fit = candidateTables.find(t => t.maxCovers >= body.partySize) || candidateTables[0];
-        if (!fit) {
-          return res.status(409).json({ message: 'Add at least one active dining table before booking.' });
-        }
-        chosenTableId = fit.id;
-      }
+      const reservation = await withTenantRlsTransaction(
+        { role: 'branch_manager', tenantId: cafe.tenantId, branchId: cafe.id },
+        async tx => {
+          if (body.zoneId) {
+            const [zoneRow] = await tx
+              .select({ id: diningZones.id })
+              .from(diningZones)
+              .where(and(eq(diningZones.id, body.zoneId), eq(diningZones.restaurantId, cafe.id)));
+            if (!zoneRow) {
+              throw Object.assign(new Error('Selected dining zone does not belong to this branch.'), { status: 400 });
+            }
+          }
 
-      const [reservation] = await db
-        .insert(tableReservations)
-        .values({
-          restaurantId: cafe.id,
-          tableId: chosenTableId,
-          zoneId: body.zoneId || null,
-          guestName: body.guestName,
-          guestPhone: body.guestPhone || '',
-          partySize: body.partySize,
-          startAt: start,
-          endAt: end,
-          status: 'confirmed',
-          depositStatus: 'waived',
-          depositAmount: '0',
-          notes: body.notes || null,
-        })
-        .returning();
+          const allActiveTables = await tx
+            .select()
+            .from(diningTables)
+            .where(and(eq(diningTables.restaurantId, cafe.id), eq(diningTables.isActive, true)))
+            .orderBy(asc(diningTables.maxCovers), asc(diningTables.tableCode))
+            .for('update');
+
+          const holdCutoff = new Date(Date.now() - cfg.depositHoldMins * 60_000);
+          await tx
+            .update(tableReservations)
+            .set({ status: 'cancelled', depositStatus: 'expired', cancelledAt: new Date() })
+            .where(
+              and(
+                eq(tableReservations.restaurantId, cafe.id),
+                eq(tableReservations.status, 'pending_deposit'),
+                lt(tableReservations.createdAt, holdCutoff),
+              ),
+            );
+
+          const overlapping = await tx
+            .select({
+              tableId: tableReservations.tableId,
+              combinedTableIds: tableReservations.combinedTableIds,
+              status: tableReservations.status,
+              startAt: tableReservations.startAt,
+              endAt: tableReservations.endAt,
+              createdAt: tableReservations.createdAt,
+            })
+            .from(tableReservations)
+            .where(
+              and(
+                eq(tableReservations.restaurantId, cafe.id),
+                inArray(tableReservations.status, ['confirmed', 'seated', 'pending_deposit']),
+                lt(tableReservations.startAt, end),
+                gt(tableReservations.endAt, start),
+              ),
+            );
+          const busyIds = busyTableIdsForWindow(overlapping, start, end, cfg.depositHoldMins * 60_000);
+
+          let chosenTableIds: string[] = [];
+          let resolvedZoneId: string | null = body.zoneId || null;
+          if (body.tableId) {
+            const matched = allActiveTables.find(t => t.id === body.tableId);
+            if (!matched) {
+              throw Object.assign(new Error('Selected dining table does not belong to this branch or is inactive.'), { status: 400 });
+            }
+            if (busyIds.has(matched.id)) {
+              throw Object.assign(new Error(`Table ${matched.tableCode} is already booked during this time window.`), { status: 409 });
+            }
+            chosenTableIds = [matched.id];
+            resolvedZoneId = resolvedZoneId || matched.zoneId;
+          } else {
+            const alloc = findTableAllocation(allActiveTables, busyIds, body.partySize, body.zoneId);
+            if (!alloc || alloc.length === 0) {
+              throw Object.assign(new Error('No available table fits that party size during the selected window.'), { status: 409 });
+            }
+            chosenTableIds = alloc.map(t => t.id);
+            resolvedZoneId = resolvedZoneId || alloc[0].zoneId;
+          }
+
+          const [created] = await tx
+            .insert(tableReservations)
+            .values({
+              restaurantId: cafe.id,
+              tableId: chosenTableIds[0],
+              combinedTableIds: chosenTableIds,
+              zoneId: resolvedZoneId,
+              guestName: body.guestName,
+              guestPhone: body.guestPhone || '',
+              partySize: body.partySize,
+              startAt: start,
+              endAt: end,
+              status: 'confirmed',
+              depositStatus: 'waived',
+              depositAmount: '0',
+              notes: body.notes || null,
+            })
+            .returning();
+          return created;
+        },
+      );
 
       publishRealtimeEvent([`branch:${cafe.id}`], {
         type: 'reservation.updated',
@@ -862,7 +1015,8 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
-      await db.delete(serviceBays).where(and(eq(serviceBays.id, req.params.id), eq(serviceBays.restaurantId, cafe.id)));
+      const id = z.string().uuid().parse(req.params.id);
+      await db.delete(serviceBays).where(and(eq(serviceBays.id, id), eq(serviceBays.restaurantId, cafe.id)));
       res.json({ success: true });
     } catch (e) {
       next(e);
@@ -893,7 +1047,11 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
         .object({
           platform: z.enum(['talabat', 'snoonu', 'keeta', 'custom']),
           displayName: z.string().trim().min(1).max(80),
-          url: z.string().trim().url('Enter a valid https:// storefront URL').max(500),
+          url: z
+            .string()
+            .trim()
+            .max(500)
+            .refine(v => isSafeHttpUrl(v, { requireHttps: true }), 'Enter a valid https:// storefront URL'),
           badgeEn: z.string().trim().max(80).optional().nullable(),
           badgeAr: z.string().trim().max(80).optional().nullable(),
           isActive: z.boolean().default(true),
@@ -924,10 +1082,16 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const id = z.string().uuid().parse(req.params.id);
       const body = z
         .object({
           displayName: z.string().trim().min(1).max(80).optional(),
-          url: z.string().trim().url().max(500).optional(),
+          url: z
+            .string()
+            .trim()
+            .max(500)
+            .refine(v => isSafeHttpUrl(v, { requireHttps: true }), 'Enter a valid https:// storefront URL')
+            .optional(),
           badgeEn: z.string().trim().max(80).nullable().optional(),
           badgeAr: z.string().trim().max(80).nullable().optional(),
           isActive: z.boolean().optional(),
@@ -938,7 +1102,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
       const [updated] = await db
         .update(aggregatorLinks)
         .set(body)
-        .where(and(eq(aggregatorLinks.id, req.params.id), eq(aggregatorLinks.restaurantId, cafe.id)))
+        .where(and(eq(aggregatorLinks.id, id), eq(aggregatorLinks.restaurantId, cafe.id)))
         .returning();
       if (!updated) return res.status(404).json({ message: 'Aggregator link not found' });
       res.json({ aggregator: updated });
@@ -951,9 +1115,10 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const id = z.string().uuid().parse(req.params.id);
       await db
         .delete(aggregatorLinks)
-        .where(and(eq(aggregatorLinks.id, req.params.id), eq(aggregatorLinks.restaurantId, cafe.id)));
+        .where(and(eq(aggregatorLinks.id, id), eq(aggregatorLinks.restaurantId, cafe.id)));
       res.json({ success: true });
     } catch (e) {
       next(e);

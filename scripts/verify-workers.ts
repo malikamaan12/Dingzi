@@ -768,6 +768,139 @@ try {
   assert.equal(ownerSaasView.invoices[0].id,issuedInvoice.id);
   assert.equal(ownerSaasView.invoices[0].status,'paid');
   checks.push('HMAC-signed POS auto-sync webhooks with idempotent replay, partial & full order refunds, custom domain + 3G/4G single-roundtrip QR bundles, and SaaS subscription billing/invoicing work end-to-end.');
+
+  // Adversarial Security & Day-2 Hardening Regression Suite (Waves 1–2)
+  // 1. Trailing-slash RBAC bypass & branch_manager privilege escalation blocked
+  const bmCreated = (await request(first,'POST','/api/hospitality/team',{
+    email:'oryx-bm@oryxroastery.qa',
+    password,
+    firstName:'Branch',
+    lastName:'Manager',
+    staffRole:'branch_manager',
+    stationPin:'829341',
+  },oryxOwnerLogin.cookie,201)).data;
+  const bmLogin = await request(second,'POST','/api/login',{ email:'oryx-bm@oryxroastery.qa', password });
+  await request(first,'GET','/api/hospitality/saas-billing/',undefined,bmLogin.cookie,403);
+  await request(first,'POST','/api/hospitality/team',{
+    email:'khalid@oryxroastery.qa',
+    password,
+    firstName:'Takeover',
+    lastName:'Attempt',
+    staffRole:'branch_manager',
+    stationPin:'918273',
+  },bmLogin.cookie,403);
+  await request(first,'PATCH',`/api/hospitality/team/${oryxOwnerLogin.data.user.id}`,{
+    stationPin:'918273',
+  },bmLogin.cookie,403);
+  assert.ok(bmCreated.user.id);
+
+  // 2. Host cashier cannot refund orders even with trailing slash
+  const oryxDeskLogin = await request(second,'POST','/api/login/pin',{ venueCode:provisionedOryx.cafe.slug, pin:'111222' });
+  await request(first,'POST',`/api/hospitality/orders/${posSynced1.order.id}/refund/`,{
+    refundAmount:'5.00',
+    reason:'Cashier unauthorized refund',
+  },oryxDeskLogin.cookie,403);
+
+  // 3. Unscoped idempotencyKey cannot use pos: prefix or leak orders across branches
+  await request(publicInstance,'POST','/api/public/orders',{
+    restaurantId:provisionedOryx.cafe.id,
+    channel:'counter_pickup',
+    customerName:'Bad Key',
+    idempotencyKey:'pos:hijack-attempt',
+    items:[{ menuItemId:csvDish.id, quantity:1, modifiers:{} }],
+  },'',400);
+  const sharedIdemKey = 'guest-shared-idem-key-0001';
+  const oryxIdemOrder = (await request(publicInstance,'POST','/api/public/orders',{
+    restaurantId:provisionedOryx.cafe.id,
+    channel:'counter_pickup',
+    customerName:'Oryx Guest',
+    idempotencyKey:sharedIdemKey,
+    items:[{ menuItemId:csvDish.id, quantity:1, modifiers:{} }],
+  },'',201)).data;
+  const cafeIdemOrder = (await request(publicInstance,'POST','/api/public/orders',{
+    restaurantId:cafe,
+    channel:'counter_pickup',
+    customerName:'Other Branch Guest',
+    idempotencyKey:sharedIdemKey,
+    items:[{ menuItemId:mine.items[0].id, quantity:1, modifiers:reqMods }],
+  },'',201)).data;
+  assert.notEqual(oryxIdemOrder.order.id, cafeIdemOrder.order.id);
+  assert.equal(cafeIdemOrder.order.restaurantId, cafe);
+
+  // 4. Live-mode fails closed without hosted checkout URL (503), never leaks signatureToken, blocks confirm-sandbox (403) & enforces webhook XOR (400)
+  await db.query("UPDATE restaurants SET ordering_mode='full_online_checkout', payment_gateway='skipcash' WHERE id=$1",[provisionedOryx.cafe.id]);
+  await request(first,'PUT','/api/hospitality/payment-config',{
+    gatewayEnvironment:'live',
+    skipcashSecret:'live_sk_secret_value_1234567890',
+  },oryxOwnerLogin.cookie);
+  await request(publicInstance,'POST','/api/public/orders',{
+    restaurantId:provisionedOryx.cafe.id,
+    channel:'counter_pickup',
+    customerName:'Unconfigured Live Guest',
+    items:[{ menuItemId:csvDish.id, quantity:1, modifiers:{} }],
+  },'',503);
+  await request(first,'PUT','/api/hospitality/payment-config',{
+    gatewayEnvironment:'live',
+    skipcashCheckoutUrl:'https://checkout.skipcash.app/pay',
+  },oryxOwnerLogin.cookie);
+  const liveOrderRes = (await request(publicInstance,'POST','/api/public/orders',{
+    restaurantId:provisionedOryx.cafe.id,
+    channel:'counter_pickup',
+    customerName:'Live Checkout Guest',
+    items:[{ menuItemId:csvDish.id, quantity:1, modifiers:{} }],
+  },'',201)).data;
+  assert.equal(liveOrderRes.checkout.checkoutMode, 'hosted_redirect');
+  assert.equal(liveOrderRes.checkout.signatureToken, '');
+  assert.ok(!liveOrderRes.checkout.checkoutUrl.includes('sig='));
+  await request(publicInstance,'POST',`/api/public/payments/${liveOrderRes.order.id}/confirm-sandbox`,{
+    provider:'skipcash',
+    paymentReference:liveOrderRes.checkout.paymentReference,
+    signatureToken:'0'.repeat(64),
+  },'',403);
+  await request(publicInstance,'POST','/api/webhooks/payments/skipcash',{
+    orderId:liveOrderRes.order.id,
+    reservationId:randomUUID(),
+    paymentReference:liveOrderRes.checkout.paymentReference,
+    amount:liveOrderRes.order.total,
+    currency:'QAR',
+    status:'paid',
+  },'',400);
+  await db.query("UPDATE restaurants SET ordering_mode='cart_pay_at_venue' WHERE id=$1",[provisionedOryx.cafe.id]);
+
+  // 5. Day-2 KDS Blackout Regression: 210 old completed tickets never hide fresh active tickets
+  for (let i = 0; i < 210; i++) {
+    await db.query(
+      `INSERT INTO pager_tickets (restaurant_id, ticket_code, ticket_date, status, queued_at, collected_at)
+       VALUES ($1, $2, '2026-01-01', 'collected', now() - interval '10 days', now() - interval '10 days')`,
+      [provisionedOryx.cafe.id, `OLD-${i}`],
+    );
+  }
+  const day2Ticket = (await request(first,'POST','/api/hospitality/pagers/issue',{
+    mode:'auto_number',
+    customerName:'Day 2 Rush Guest',
+  },oryxOwnerLogin.cookie,201)).data.ticket;
+  const day2Queue = (await request(second,'GET','/api/hospitality/pagers',undefined,oryxOwnerLogin.cookie)).data;
+  assert.ok(day2Queue.tickets.some((t: any) => t.id === day2Ticket.id), 'Active Day-2 ticket must remain visible beyond 200 historical rows');
+  const day2Dash = (await request(first,'GET','/api/hospitality/dashboard',undefined,oryxOwnerLogin.cookie)).data;
+  assert.ok(day2Dash.liveOps.pagers.activeTotal >= 1);
+
+  // 6. Z-Report cent reconciliation & POS test-webhook exclusion (isTest=true)
+  await request(first,'POST','/api/hospitality/pos/test-webhook',{},oryxOwnerLogin.cookie,201);
+  const oryxZ = (await request(second,'GET','/api/hospitality/z-report',undefined,oryxOwnerLogin.cookie)).data;
+  const zSumCents =
+    Math.round(Number(oryxZ.netSubtotal) * 100) +
+    Math.round(Number(oryxZ.taxCollected) * 100) +
+    Math.round(Number(oryxZ.serviceCollected) * 100);
+  assert.equal(zSumCents, Math.round(Number(oryxZ.grossPaidTotal) * 100));
+
+  // 7. Voiding already-paid SaaS invoice rejected (409)
+  await request(first,'PATCH',`/api/super-admin/saas-invoices/${issuedInvoice.id}`,{ status:'void' },platformCookie,409);
+
+  // 8. Private/internal custom domain probe blocked (400)
+  await request(first,'GET','/api/hospitality/domain-check?domain=localhost',undefined,oryxOwnerLogin.cookie,400);
+  await request(first,'GET','/api/hospitality/domain-check?domain=169.254.169.254',undefined,oryxOwnerLogin.cookie,400);
+
+  checks.push('Adversarial hardening regressions verified: trailing-slash RBAC, branch_manager PIN takeover blocked, cross-branch idempotency isolation, live confirm-sandbox blocked, webhook XOR enforced, Day-2 210+ ticket KDS visibility, Z-Report exact reconciliation, and domain-check SSRF protection.');
   for (let i=0;i<5;i++) await request(i%2 ? first : second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,400);
   await request(second,'PUT','/api/account/password',{currentPassword:'incorrect',newPassword:password},otherCookie,429);
   for (let i=0;i<10;i++) await request(i%2 ? first : second,'POST','/api/login',{ email:'manager@test.cafe',password:'wrong-password' },'',401,{'CF-Connecting-IP':`192.0.2.${30+i}`});

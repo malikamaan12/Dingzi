@@ -13,12 +13,14 @@ import { MenuLanguageProvider, MenuLanguageSwitch, useMenuLanguage } from '@/lib
 function EntryShell({
   errorTitle,
   errorBody,
+  onRetry,
 }: {
   errorTitle?: string;
   errorBody?: string;
+  onRetry?: () => void;
 }) {
   return (
-    <div className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
+    <div className="min-h-dvh grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
       <div className="max-w-sm w-full rounded-3xl border border-[#E5E2F2] bg-white p-8 text-center shadow-sm space-y-4">
         <div className="flex justify-center">
           <DingziWordmark tone="light" />
@@ -30,12 +32,25 @@ function EntryShell({
             </div>
             <h1 className="text-xl font-bold">{errorTitle}</h1>
             <p className="text-sm text-[#57507A]">{errorBody}</p>
-            <Link href="/">
-              <Button className="w-full min-h-11 rounded-2xl cursor-pointer gap-2">
-                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                <span>Browse dingzi Venues</span>
+            <div className="space-y-2">
+              {onRetry && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onRetry}
+                  className="w-full min-h-11 rounded-2xl cursor-pointer gap-2"
+                >
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  <span>Try Again</span>
+                </Button>
+              )}
+              <Button asChild className="w-full min-h-11 rounded-2xl cursor-pointer gap-2">
+                <Link href="/">
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+                  <span>Browse dingzi Venues</span>
+                </Link>
               </Button>
-            </Link>
+            </div>
           </>
         ) : (
           <p className="text-sm font-medium text-[#57507A] animate-pulse" role="status">
@@ -64,6 +79,8 @@ export function VenueBySlugEntry() {
   }>({
     enabled: Boolean(slug),
     queryKey: ['/api/public/venue-by-slug', slug],
+    retry: 2,
+    retryDelay: attempt => Math.min(2000, 600 * (attempt + 1)),
     queryFn: async () => {
       const res = await fetch(`/api/public/venue-by-slug/${encodeURIComponent(slug)}?bundle=1`);
       if (!res.ok) throw new Error('Venue not found');
@@ -89,7 +106,8 @@ export function VenueBySlugEntry() {
     return (
       <EntryShell
         errorTitle="Venue Link Not Found"
-        errorBody="This venue link may have changed or is currently offline. Explore active dingzi venues below."
+        errorBody="This venue link may have changed or your mobile connection dropped. Try again or explore active dingzi venues."
+        onRetry={() => void query.refetch()}
       />
     );
   }
@@ -104,6 +122,7 @@ export function BayQrEntry() {
   const query = useQuery<{ restaurant: { id: string; orderingMode?: string }; bay: { id: string; code: string } }>({
     enabled: Boolean(token),
     queryKey: ['/api/public/bay', token],
+    retry: 2,
     queryFn: async () => {
       const res = await fetch(`/api/public/bay/${token}`);
       if (!res.ok) throw new Error('Bay QR not found');
@@ -122,7 +141,8 @@ export function BayQrEntry() {
     return (
       <EntryShell
         errorTitle="Parking Bay QR Not Found"
-        errorBody="Please rescan the curbside or drive-thru signage QR code, or open the venue menu directly."
+        errorBody="Please rescan the curbside or drive-thru signage QR code, or retry below."
+        onRetry={() => void query.refetch()}
       />
     );
   }
@@ -137,6 +157,7 @@ export function TableQrEntry() {
   const query = useQuery<{ restaurant: { id: string }; table: { id: string; tableCode: string } }>({
     enabled: Boolean(token),
     queryKey: ['/api/public/table', token],
+    retry: 2,
     queryFn: async () => {
       const res = await fetch(`/api/public/table/${token}`);
       if (!res.ok) throw new Error('Table QR not found');
@@ -157,7 +178,8 @@ export function TableQrEntry() {
     return (
       <EntryShell
         errorTitle="Table QR Not Found"
-        errorBody="This table QR code is inactive. Please scan the venue menu QR or ask a team member."
+        errorBody="This table QR code is inactive or your connection dropped. Retry or scan the venue menu QR."
+        onRetry={() => void query.refetch()}
       />
     );
   }

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { Response } from 'express';
-import { deferRequestTask, workerRequests } from './workerContext';
+import { deferBackgroundTask, workerRequests } from './workerContext';
 
 export type RealtimeChannelScope =
   | `branch:${string}`
@@ -18,6 +18,7 @@ export interface RealtimePayload {
     | 'pager.buzzed'
     | 'order.created'
     | 'order.paid'
+    | 'order.refunded'
     | 'waitlist.updated'
     | 'waitlist.buzzed'
     | 'reservation.updated'
@@ -48,18 +49,20 @@ export function publishRealtimeEvent(
     bus.emit(scope, message);
   }
 
-  // When running on Cloudflare Workers with BranchRealtimeDO bound, push to the branch Durable Object room.
+  // When running on Cloudflare Workers with BranchRealtimeDO bound, push to the branch Durable Object room via waitUntil.
   const store = workerRequests.getStore();
   const hubNamespace = store?.env?.BRANCH_HUB;
   if (hubNamespace && payload.branchId) {
     const tags = uniqueScopes.map(scope => (scope.startsWith('branch:') ? 'staff' : scope.toLowerCase()));
-    const stub = hubNamespace.get(hubNamespace.idFromName(payload.branchId));
-    deferRequestTask(
-      stub.fetch('https://branch-hub.internal/broadcast', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tags, payload: message }),
-      }),
+    const stub = hubNamespace.get(hubNamespace.idFromName(payload.branchId.toLowerCase()));
+    deferBackgroundTask(
+      stub
+        .fetch('https://branch-hub.internal/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tags, payload: message }),
+        })
+        .then(r => r.body?.cancel()),
     );
   }
 }

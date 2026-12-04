@@ -48,6 +48,9 @@ export function getSession() {
   });
 }
 
+// Dummy bcrypt hash used to equalize login latency when an email does not exist or is inactive.
+const DUMMY_BCRYPT_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9u6M6G3h3rM2wG2hX8q1L6vT6mE9q9S';
+
 export async function setupAuth(app: Express) {
   app.use(getSession());
 
@@ -68,14 +71,15 @@ export async function setupAuth(app: Express) {
 
       // Find user by email
       const user = await storage.getUserByEmail(email);
-      
+
       if (!user || user.accountStatus !== 'active' || !['admin','super_admin'].includes(user.role)) {
+        await bcrypt.compare(password, DUMMY_BCRYPT_HASH).catch(() => {});
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
       // Verify password
       const isValidPassword = await bcrypt.compare(password, user.password);
-      
+
       if (!isValidPassword) {
         return res.status(401).json({ message: "Invalid email or password" });
       }
@@ -91,11 +95,22 @@ export async function setupAuth(app: Express) {
       await new Promise<void>((resolve, reject) => req.session.regenerate(err => err ? reject(err) : resolve()));
       (req.session as any).userId = user.id;
       await new Promise<void>((resolve, reject) => req.session.save(err => err ? reject(err) : resolve()));
-      
+
+      await db.insert(accessAudit).values({
+        actorId: user.id,
+        actorEmail: user.email,
+        actorRole: user.role,
+        tenantId: user.tenantId || null,
+        cafeId: null,
+        cafeName: null,
+        action: 'POST /api/login',
+        status: 200,
+      }).catch(() => {});
+
       // Sanitize password from response
       const { password: _, ...sanitizedUser } = user;
-      
-      res.json({ 
+
+      res.json({
         success: true,
         user: sanitizedUser,
       });
@@ -107,19 +122,18 @@ export async function setupAuth(app: Express) {
 
   // 6-Digit Station PIN Login for Reception & Prep Terminals (scoped to venue slug or ID)
   const pinIpLimit = rateLimit(40, 15 * 60 * 1000, req => 'pin-ip:' + (req.ip || 'unknown'));
-  const pinVenueLimit = rateLimit(
-    10,
+  const pinTenantLimit = rateLimit(
+    20,
     15 * 60 * 1000,
-    req => 'pin-venue:' + String(req.body?.venueCode || '').trim().toLowerCase().slice(0, 120),
-    true,
+    req => 'pin-tenant:' + String((req as any).resolvedPinTenantId || req.body?.venueCode || '').trim().toLowerCase().slice(0, 120),
+    false,
   );
-  app.post("/api/login/pin", pinIpLimit, pinVenueLimit, async (req, res) => {
+  app.post("/api/login/pin", pinIpLimit, async (req: any, res, next) => {
     try {
       const parsed = pinLoginSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ message: fromZodError(parsed.error).message });
       }
-
       const codeNormalized = parsed.data.venueCode.trim().toLowerCase();
       const isUuid = z.string().uuid().safeParse(codeNormalized).success;
       const [cafe] = await db
@@ -134,14 +148,28 @@ export async function setupAuth(app: Express) {
               ),
         )
         .limit(1);
+      req.resolvedPinCafe = cafe || null;
+      req.resolvedPinTenantId = cafe?.tenantId || codeNormalized;
+      next();
+    } catch (error) {
+      console.error("PIN precheck error:", safeError(error));
+      res.status(500).json({ message: "Internal server error" });
+    }
+  }, pinTenantLimit, async (req: any, res) => {
+    try {
+      const parsed = pinLoginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: fromZodError(parsed.error).message });
+      }
 
-      if (!cafe || !cafe.tenantId) {
+      const cafe = req.resolvedPinCafe;
+      if (!cafe || !cafe.tenantId || cafe.status !== 'active') {
         return res.status(401).json({ message: "Invalid venue code or station PIN" });
       }
 
       const [tenant] = await db.select().from(tenants).where(eq(tenants.id, cafe.tenantId));
-      if (!tenant || tenant.status === 'suspended') {
-        return res.status(403).json({ message: "This tenant organization is currently suspended." });
+      if (!tenant || tenant.status === 'suspended' || tenant.subscriptionStatus === 'cancelled') {
+        return res.status(401).json({ message: "Invalid venue code or station PIN" });
       }
 
       const lookupHash = computeStationPinLookup(cafe.tenantId, parsed.data.pin);
@@ -176,17 +204,18 @@ export async function setupAuth(app: Express) {
         return res.status(401).json({ message: "Invalid venue code or station PIN" });
       }
 
-      const validPin =
-        (await bcrypt.compare(formatStationPinSecret(parsed.data.pin), match.assignment.pinHash)) ||
-        (await bcrypt.compare(parsed.data.pin, match.assignment.pinHash));
+      let validPin = await bcrypt.compare(formatStationPinSecret(parsed.data.pin), match.assignment.pinHash);
+      if (!validPin && process.env.CAFE_RUNTIME !== 'workers') {
+        validPin = await bcrypt.compare(parsed.data.pin, match.assignment.pinHash);
+      }
       if (!validPin) {
         return res.status(401).json({ message: "Invalid venue code or station PIN" });
       }
 
-      await new Promise<void>((resolve, reject) => req.session.regenerate(err => (err ? reject(err) : resolve())));
+      await new Promise<void>((resolve, reject) => req.session.regenerate((err: any) => (err ? reject(err) : resolve())));
       (req.session as any).userId = match.user.id;
       (req.session as any).cafeId = cafe.id;
-      await new Promise<void>((resolve, reject) => req.session.save(err => (err ? reject(err) : resolve())));
+      await new Promise<void>((resolve, reject) => req.session.save((err: any) => (err ? reject(err) : resolve())));
 
       await db.insert(accessAudit).values({
         actorId: match.user.id,

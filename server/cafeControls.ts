@@ -1,7 +1,7 @@
 import { type Express, type RequestHandler } from 'express';
 import { storage } from './storage';
 import { db } from './db';
-import { categories, restaurants, menuItems, menuItemPriceVariants, diningZones, diningTables, serviceBays, aggregatorLinks, smartTags, sessions, users, insertMenuItemSchema, insertPriceVariantSchema, cafeProfileSchema, passwordSchema } from '@shared/schema';
+import { categories, restaurants, menuItems, menuItemPriceVariants, diningZones, diningTables, serviceBays, aggregatorLinks, smartTags, sessions, tenants, users, insertMenuItemSchema, insertPriceVariantSchema, cafeProfileSchema, passwordSchema } from '@shared/schema';
 import { CATEGORY_MENU_GROUPS } from '@shared/venueConfig';
 import { toPublicCafe } from './hospitality/helpers';
 import { eq, and, ne, sql } from 'drizzle-orm';
@@ -22,23 +22,43 @@ const profileFields = [
 export function mountCafeControls(app: Express) {
   const guarded: RequestHandler = async (req: any, res, next) => {
     try {
+      const cleanPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
       // Enforce ownership on the original API, including moved category/item IDs.
-      if (req.path.startsWith('/api/super-admin') || !req.path.startsWith('/api/')) return next();
-      const publicMatch = req.path.match(/^\/api\/(restaurant|categories|menu-items)\/public\/([^/]+)$/) || req.path.match(/^\/api\/price-variants\/public\/restaurant\/([^/]+)$/);
+      if (cleanPath.startsWith('/api/super-admin') || !cleanPath.startsWith('/api/')) return next();
+      const publicMatch = cleanPath.match(/^\/api\/(restaurant|categories|menu-items)\/public\/([^/]+)$/) || cleanPath.match(/^\/api\/price-variants\/public\/restaurant\/([^/]+)$/);
       if (publicMatch) {
         const id = publicMatch.length === 3 ? publicMatch[2] : publicMatch[1];
         const cafe = await storage.getRestaurantById(id);
         if (!cafe || cafe.hidden || cafe.status !== 'active') return res.status(404).json({ message: 'Café unavailable' });
+        if (cafe.tenantId) {
+          const [parentTenant] = await db.select({ status: tenants.status }).from(tenants).where(eq(tenants.id, cafe.tenantId));
+          if (parentTenant?.status === 'suspended') return res.status(404).json({ message: 'Café unavailable' });
+        }
       }
-      const variantPublic = req.path.match(/^\/api\/price-variants\/public\/([^/]+)$/);
+      const variantPublic = cleanPath.match(/^\/api\/price-variants\/public\/([^/]+)$/);
       if (variantPublic) {
-        const cafes = (await storage.getAllRestaurants()).filter(c => !c.hidden && c.status === 'active');
-        let allowed = false;
-        for (const cafe of cafes) if ((await storage.getMenuItemsByRestaurantId(cafe.id)).some(i => i.id === variantPublic[1] && i.isAvailable)) allowed = true;
-        if (!allowed) return res.sendStatus(404);
+        const menuItemId = variantPublic[1];
+        if (!z.string().uuid().safeParse(menuItemId).success) return res.sendStatus(404);
+        const [visibleRow] = await db
+          .select({ id: menuItems.id, tenantStatus: tenants.status })
+          .from(menuItems)
+          .innerJoin(categories, eq(menuItems.categoryId, categories.id))
+          .innerJoin(restaurants, eq(categories.restaurantId, restaurants.id))
+          .leftJoin(tenants, eq(restaurants.tenantId, tenants.id))
+          .where(
+            and(
+              eq(menuItems.id, menuItemId),
+              eq(menuItems.isAvailable, true),
+              eq(categories.isVisible, true),
+              eq(restaurants.hidden, false),
+              eq(restaurants.status, 'active'),
+            ),
+          )
+          .limit(1);
+        if (!visibleRow || visibleRow.tenantStatus === 'suspended') return res.sendStatus(404);
       }
-      const resource = req.path.match(/^\/api\/(restaurant|categories|menu-items|price-variants)(?:\/|$)/);
-      if (!resource || req.path.includes('/public/')) return next();
+      const resource = cleanPath.match(/^\/api\/(restaurant|categories|menu-items|price-variants)(?:\/|$)/);
+      if (!resource || cleanPath.includes('/public/')) return next();
       const user = req.user || await storage.getUser(req.session?.userId || '');
       if (!user) return res.status(401).json({ message: 'Unauthorized' });
       req.user = user;
@@ -98,14 +118,16 @@ export function mountCafeControls(app: Express) {
   app.post('/api/restaurant', isAuthenticated, async (req: any, res, next) => {
     try {
       const managed = await getManagedCafe(req);
-      const { userId, expectedUpdatedAt, ...profile } = req.body;
+      if (!managed) {
+        return res.status(404).json({ message: 'No active venue workspace assigned. Ask a Super Admin to provision your café.' });
+      }
+      const { userId: _ignoredUserId, expectedUpdatedAt, ...profile } = req.body;
       const data = cafeProfileSchema.parse(profile);
       const result = await db.transaction(async tx => {
-        const [current] = managed
-          ? await tx.select().from(restaurants).where(eq(restaurants.id, managed.id)).for('update')
-          : await tx.select().from(restaurants).where(eq(restaurants.userId, userId)).for('update');
-        if (current && expectedUpdatedAt && current.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()) throw Object.assign(new Error('This café profile changed after you opened it. Reload before saving.'), { status: 409 });
-        const [cafe] = current ? await tx.update(restaurants).set({ ...data, version: (current.version || 1) + 1, updatedAt: new Date() }).where(eq(restaurants.id, current.id)).returning() : await tx.insert(restaurants).values({ ...data, userId }).returning();
+        const [current] = await tx.select().from(restaurants).where(eq(restaurants.id, managed.id)).for('update');
+        if (!current) throw Object.assign(new Error('Café not found'), { status: 404 });
+        if (expectedUpdatedAt && current.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()) throw Object.assign(new Error('This café profile changed after you opened it. Reload before saving.'), { status: 409 });
+        const [cafe] = await tx.update(restaurants).set({ ...data, version: (current.version || 1) + 1, updatedAt: new Date() }).where(eq(restaurants.id, current.id)).returning();
         return cafe;
       });
       res.json(result);
@@ -170,13 +192,50 @@ export function mountCafeControls(app: Express) {
     } catch(e) { next(e); }
   });
   app.get('/api/cafes', async (_req, res, next) => {
-    try { res.json((await storage.getAllRestaurants()).filter(c => c.status === 'active' && !c.hidden).map(({ id, name, nameAr, slug, theme, brandAccentHex, cuisineType, cuisineTypeAr, logoUrl, orderingMode, reservationsEnabled, waitlistEnabled, driveThruEnabled }) => ({ id, name, nameAr: nameAr ?? null, slug, theme, brandAccentHex, cuisineType, cuisineTypeAr: cuisineTypeAr ?? null, logoUrl, orderingMode, reservationsEnabled, waitlistEnabled, driveThruEnabled }))); } catch(e) { next(e); }
+    try {
+      const rows = await db
+        .select({
+          id: restaurants.id,
+          name: restaurants.name,
+          nameAr: restaurants.nameAr,
+          slug: restaurants.slug,
+          theme: restaurants.theme,
+          brandAccentHex: restaurants.brandAccentHex,
+          cuisineType: restaurants.cuisineType,
+          cuisineTypeAr: restaurants.cuisineTypeAr,
+          logoUrl: restaurants.logoUrl,
+          orderingMode: restaurants.orderingMode,
+          reservationsEnabled: restaurants.reservationsEnabled,
+          waitlistEnabled: restaurants.waitlistEnabled,
+          driveThruEnabled: restaurants.driveThruEnabled,
+          tenantStatus: tenants.status,
+        })
+        .from(restaurants)
+        .leftJoin(tenants, eq(restaurants.tenantId, tenants.id))
+        .where(and(eq(restaurants.status, 'active'), eq(restaurants.hidden, false)))
+        .limit(200);
+      res.json(
+        rows
+          .filter(c => c.tenantStatus !== 'suspended')
+          .map(({ tenantStatus: _ts, ...c }) => ({
+            ...c,
+            nameAr: c.nameAr ?? null,
+            cuisineTypeAr: c.cuisineTypeAr ?? null,
+          })),
+      );
+    } catch (e) {
+      next(e);
+    }
   });
   app.get('/api/menu/public/:id', async (req, res, next) => {
     try {
       const id = z.string().uuid().parse(req.params.id);
       const restaurant = await storage.getRestaurantById(id);
       if (!restaurant || restaurant.hidden || restaurant.status !== 'active') return res.status(404).json({ message: 'Café unavailable' });
+      if (restaurant.tenantId) {
+        const [parentTenant] = await db.select({ status: tenants.status }).from(tenants).where(eq(tenants.id, restaurant.tenantId));
+        if (parentTenant?.status === 'suspended') return res.status(404).json({ message: 'Café unavailable' });
+      }
       const [allCats, allItems, allVariants] = await Promise.all([storage.getCategoriesByRestaurantId(id), storage.getMenuItemsByRestaurantId(id), storage.getPriceVariantsByRestaurantId(id)]);
       const cats = allCats.filter(c => c.isVisible !== false);
       const visibleCatIds = new Set(cats.map(c => c.id));

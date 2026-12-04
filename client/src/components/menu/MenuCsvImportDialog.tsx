@@ -226,7 +226,7 @@ export function MenuCsvImportDialog({
               onClick={() => setDuplicateStrategy('update_existing')}
               className={`p-3 rounded-2xl border-2 text-start transition-colors cursor-pointer ${
                 duplicateStrategy === 'update_existing'
-                  ? 'border-[#6236FF] bg-[#EFEAFF]/50'
+                  ? 'border-[#6236FF] bg-[#EFEAFF]/50 dark:bg-[#312959]'
                   : 'border-border hover:bg-muted/40'
               }`}
             >
@@ -240,7 +240,7 @@ export function MenuCsvImportDialog({
               onClick={() => setDuplicateStrategy('skip_existing')}
               className={`p-3 rounded-2xl border-2 text-start transition-colors cursor-pointer ${
                 duplicateStrategy === 'skip_existing'
-                  ? 'border-[#6236FF] bg-[#EFEAFF]/50'
+                  ? 'border-[#6236FF] bg-[#EFEAFF]/50 dark:bg-[#312959]'
                   : 'border-border hover:bg-muted/40'
               }`}
             >

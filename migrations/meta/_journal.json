@@ -148,6 +148,13 @@
       "when": 1796415600000,
       "tag": "0020_pos_sync_domains_refunds_and_saas_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796502000000,
+      "tag": "0021_audit_hardening_counters_indexes_and_constraints",
+      "breakpoints": true
     }
   ]
 }

@@ -16,9 +16,9 @@ export function formatStationPinSecret(pin: string): string {
  * before running a single constant-time `bcrypt.compare` verification.
  */
 export function computeStationPinLookup(tenantId: string, pin: string): string {
-  const secret = process.env.SESSION_SECRET || '';
+  const secret = process.env.PIN_LOOKUP_PEPPER || process.env.SESSION_SECRET || '';
   if (secret.length < 32) {
-    throw new Error('SESSION_SECRET must be configured for station PIN verification');
+    throw new Error('PIN_LOOKUP_PEPPER or SESSION_SECRET must be configured for station PIN verification');
   }
   return createHmac('sha256', secret)
     .update(`dingzi-station-pin:v1:${tenantId}:${pin.trim()}`)

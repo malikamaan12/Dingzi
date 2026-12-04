@@ -1,7 +1,48 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { decryptGatewaySecret, type BranchGatewaySecrets } from '../payments/gateways';
-import { branchPaymentConfigs, pagerTickets, waitlistEntries, type DiningTable, type PublicCafe, type Restaurant, type TableReservation } from '@shared/schema';
+import { branchDailyCounters, branchPaymentConfigs, tenants, type DiningTable, type GuestOrder, type PublicCafe, type Restaurant, type TableReservation } from '@shared/schema';
+
+export async function isVenuePubliclyActive(restaurant?: Restaurant | null): Promise<boolean> {
+  if (!restaurant || restaurant.hidden || restaurant.status !== 'active') return false;
+  if (!restaurant.tenantId) return true;
+  const [tenant] = await db
+    .select({ status: tenants.status, subscriptionStatus: tenants.subscriptionStatus })
+    .from(tenants)
+    .where(eq(tenants.id, restaurant.tenantId));
+  if (!tenant) return true;
+  return tenant.status !== 'suspended' && tenant.subscriptionStatus !== 'cancelled';
+}
+
+export function toPublicOrderSummary(order: GuestOrder) {
+  return {
+    id: order.id,
+    restaurantId: order.restaurantId,
+    orderNumber: order.orderNumber,
+    channel: order.channel,
+    orderingMode: order.orderingMode,
+    paymentStatus: order.paymentStatus,
+    paymentProvider: order.paymentProvider,
+    customerName: order.customerName,
+    tableCode: order.tableCode,
+    vehicleColor: order.vehicleColor,
+    vehicleType: order.vehicleType,
+    notes: order.notes,
+    currency: order.currency,
+    subtotal: order.subtotal,
+    promoCode: order.promoCode,
+    discountAmount: order.discountAmount,
+    taxAmount: order.taxAmount,
+    serviceChargeAmount: order.serviceChargeAmount,
+    total: order.total,
+    refundedAmount: order.refundedAmount,
+    refundReason: order.refundReason,
+    refundedAt: order.refundedAt,
+    lineItems: order.lineItems,
+    createdAt: order.createdAt,
+    paidAt: order.paidAt,
+  };
+}
 
 
 export const REBUZZ_COOLDOWN_MS = 20_000;
@@ -251,17 +292,124 @@ export function toPublicCafe(restaurant: Restaurant): PublicCafe {
   };
 }
 
-export function branchLocalDate(timezone = 'Asia/Qatar'): string {
+export function branchLocalDate(timezone = 'Asia/Qatar', now = new Date()): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: timezone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date());
+    }).format(now);
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return now.toISOString().slice(0, 10);
   }
+}
+
+export function branchLocalHour(date: Date | string, timezone = 'Asia/Qatar'): number {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(d);
+    const h = Number(parts.find(p => p.type === 'hour')?.value ?? '0');
+    return Number.isFinite(h) ? h % 24 : 0;
+  } catch {
+    return d.getUTCHours();
+  }
+}
+
+export function branchLocalMinutesNow(timezone = 'Asia/Qatar', now = new Date()): number {
+  try {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })
+        .formatToParts(now)
+        .map(p => [p.type, p.value]),
+    );
+    return (Number(parts.hour) % 24) * 60 + Number(parts.minute);
+  } catch {
+    return now.getUTCHours() * 60 + now.getUTCMinutes();
+  }
+}
+
+export function isCategoryAvailableNow(
+  cat: { isVisible?: boolean | null; availableFrom?: string | null; availableUntil?: string | null },
+  timezone = 'Asia/Qatar',
+  now = new Date(),
+): boolean {
+  if (cat.isVisible === false) return false;
+  if (!cat.availableFrom && !cat.availableUntil) return true;
+  const currentMins = branchLocalMinutesNow(timezone, now);
+  const fromMins = cat.availableFrom ? parseHhMmToMins(cat.availableFrom, 0) : 0;
+  const untilMins = cat.availableUntil ? parseHhMmToMins(cat.availableUntil, 24 * 60) : 24 * 60;
+  if (fromMins <= untilMins) {
+    return currentMins >= fromMins && currentMins <= untilMins;
+  }
+  return currentMins >= fromMins || currentMins <= untilMins;
+}
+
+export function branchMidnightEpochMs(dateStr: string, timezone = 'Asia/Qatar'): number {
+  const utcMidnight = Date.parse(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(utcMidnight)) return Date.now();
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    const toOffsetMs = (epochMs: number) => {
+      const parts = Object.fromEntries(fmt.formatToParts(new Date(epochMs)).map(p => [p.type, p.value]));
+      const asUtc = Date.UTC(
+        Number(parts.year),
+        Number(parts.month) - 1,
+        Number(parts.day),
+        Number(parts.hour) % 24,
+        Number(parts.minute),
+        Number(parts.second),
+      );
+      return asUtc - epochMs;
+    };
+    const approx = utcMidnight - toOffsetMs(utcMidnight);
+    return utcMidnight - toOffsetMs(approx);
+  } catch {
+    return Date.parse(`${dateStr}T00:00:00+03:00`);
+  }
+}
+
+export function branchLocalDayBounds(dateStr: string, timezone = 'Asia/Qatar'): { startUtc: Date; endUtc: Date } {
+  const startMs = branchMidnightEpochMs(dateStr, timezone);
+  const nextUtcDate = new Date(Date.parse(`${dateStr}T00:00:00Z`) + 24 * 3_600_000).toISOString().slice(0, 10);
+  const endMs = branchMidnightEpochMs(nextUtcDate, timezone);
+  return { startUtc: new Date(startMs), endUtc: new Date(endMs) };
+}
+
+export async function nextDailyOrderNumber(
+  tx: typeof db,
+  restaurantId: string,
+  counterDate: string,
+): Promise<{ seq: number; orderNumber: string }> {
+  const [row] = await tx
+    .insert(branchDailyCounters)
+    .values({ restaurantId, counterDate, lastOrderSeq: 1, lastPagerSeq: 0, lastWaitlistSeq: 0 })
+    .onConflictDoUpdate({
+      target: [branchDailyCounters.restaurantId, branchDailyCounters.counterDate],
+      set: { lastOrderSeq: sql`${branchDailyCounters.lastOrderSeq} + 1` },
+    })
+    .returning({ seq: branchDailyCounters.lastOrderSeq });
+  const seq = Number(row.seq);
+  const orderNumber = `ORD-${counterDate.slice(5).replace('-', '')}-${String(seq).padStart(3, '0')}`;
+  return { seq, orderNumber };
 }
 
 export async function nextDailyPagerCode(
@@ -270,22 +418,36 @@ export async function nextDailyPagerCode(
   ticketDate: string,
   prefix = 'A',
 ) {
-  const existing = await tx
-    .select({ maxSeq: sql<number>`coalesce(max(${pagerTickets.dailySeq}), 0)` })
-    .from(pagerTickets)
-    .where(and(eq(pagerTickets.restaurantId, restaurantId), eq(pagerTickets.ticketDate, ticketDate)));
-  const seq = Number(existing[0]?.maxSeq || 0) + 1;
+  const [row] = await tx
+    .insert(branchDailyCounters)
+    .values({ restaurantId, counterDate: ticketDate, lastOrderSeq: 0, lastPagerSeq: 1, lastWaitlistSeq: 0 })
+    .onConflictDoUpdate({
+      target: [branchDailyCounters.restaurantId, branchDailyCounters.counterDate],
+      set: { lastPagerSeq: sql`${branchDailyCounters.lastPagerSeq} + 1` },
+    })
+    .returning({ seq: branchDailyCounters.lastPagerSeq });
+  const seq = Number(row.seq);
   const cleanPrefix = (prefix || 'A').trim().toUpperCase();
   const code = `${cleanPrefix}-${String(seq).padStart(3, '0')}`;
   return { seq, code };
 }
 
-export async function nextWaitlistCode(tx: typeof db, restaurantId: string, prefix = 'W') {
-  const countRows = await tx
-    .select({ n: sql<number>`count(*)` })
-    .from(waitlistEntries)
-    .where(eq(waitlistEntries.restaurantId, restaurantId));
-  const seq = (Number(countRows[0]?.n || 0) % 999) + 1;
+export async function nextWaitlistCode(
+  tx: typeof db,
+  restaurantId: string,
+  prefix = 'W',
+  timezone = 'Asia/Qatar',
+) {
+  const counterDate = branchLocalDate(timezone);
+  const [row] = await tx
+    .insert(branchDailyCounters)
+    .values({ restaurantId, counterDate, lastOrderSeq: 0, lastPagerSeq: 0, lastWaitlistSeq: 1 })
+    .onConflictDoUpdate({
+      target: [branchDailyCounters.restaurantId, branchDailyCounters.counterDate],
+      set: { lastWaitlistSeq: sql`${branchDailyCounters.lastWaitlistSeq} + 1` },
+    })
+    .returning({ seq: branchDailyCounters.lastWaitlistSeq });
+  const seq = ((Number(row.seq) - 1) % 999) + 1;
   const cleanPrefix = (prefix || 'W').trim().toUpperCase();
   return `${cleanPrefix}-${String(seq).padStart(3, '0')}`;
 }

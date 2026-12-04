@@ -160,16 +160,64 @@ export function staffActionAllowed(
   staffRole: EffectiveStaffRole,
   capabilities: ResolvedStaffCapabilities,
   method: string,
-  path: string,
+  rawPath: string,
   body?: any,
 ): boolean {
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+
   if (staffRole === 'super_admin' || staffRole === 'tenant_owner') {
     return true;
   }
 
   if (staffRole === 'branch_manager') {
-    if (path === '/api/hospitality/branches') return false;
-    if (path === '/api/hospitality/payment-config' && !capabilities.canManagePaymentVault) {
+    if (
+      path === '/api/hospitality/branches' ||
+      path === '/api/hospitality/portfolio/branches' ||
+      path === '/api/hospitality/saas-billing' ||
+      (method === 'DELETE' && path === '/api/cafe-menu')
+    ) {
+      return false;
+    }
+    if (
+      (path === '/api/hospitality/payment-config' || path === '/api/hospitality/pos/test-webhook') &&
+      !capabilities.canManagePaymentVault
+    ) {
+      return false;
+    }
+    if (
+      method === 'POST' &&
+      (path === '/api/hospitality/orders' ||
+        path === '/api/hospitality/table-tab/settle' ||
+        /^\/api\/hospitality\/orders\/[^/]+\/(?:payment-status|refund)$/.test(path)) &&
+      !capabilities.canSettlePos
+    ) {
+      return false;
+    }
+    if (
+      method === 'POST' &&
+      (path === '/api/hospitality/waitlist' ||
+        /^\/api\/hospitality\/waitlist\/[^/]+\/action$/.test(path) ||
+        path === '/api/hospitality/reservations' ||
+        /^\/api\/hospitality\/reservations\/[^/]+\/status$/.test(path) ||
+        /^\/api\/hospitality\/table-service\/[^/]+\/resolve$/.test(path)) &&
+      !capabilities.canManageTables
+    ) {
+      return false;
+    }
+    if (
+      method === 'POST' &&
+      (path === '/api/hospitality/pagers/issue' ||
+        /^\/api\/hospitality\/smart-tags\/[^/]+\/assign-ticket$/.test(path)) &&
+      !capabilities.canIssuePagers
+    ) {
+      return false;
+    }
+    if (
+      method === 'POST' &&
+      (/^\/api\/hospitality\/items\/[^/]+\/snooze$/.test(path) ||
+        /^\/api\/hospitality\/items\/[^/]+\/modifiers\/[^/]+\/snooze$/.test(path)) &&
+      !capabilities.canSnoozeMenu
+    ) {
       return false;
     }
     return true;
@@ -181,7 +229,9 @@ export function staffActionAllowed(
   if (
     isRead &&
     (/^\/api\/(?:restaurant|manager-menu|categories|menu-items)$/.test(path) ||
-      /^\/api\/hospitality\/(?:stream|pagers|bays|orders|promos|smart-tags|push\/status)$/.test(path))
+      /^\/api\/hospitality\/(?:stream|pagers|bays|orders|table-service|push\/status)$/.test(path) ||
+      ((capabilities.canSettlePos || capabilities.canIssuePagers) &&
+        /^\/api\/hospitality\/(?:promos|smart-tags)$/.test(path)))
   ) {
     return true;
   }
@@ -190,7 +240,7 @@ export function staffActionAllowed(
     return true;
   }
 
-  // Reception: Floor read + Walk-in waitlist & reservations management
+  // Reception: Floor read + Walk-in waitlist, table service bell & reservations management
   if (capabilities.canManageTables) {
     if (isRead && path === '/api/hospitality/floor') return true;
     if (
@@ -198,7 +248,8 @@ export function staffActionAllowed(
       (path === '/api/hospitality/waitlist' ||
         /^\/api\/hospitality\/waitlist\/[^/]+\/action$/.test(path) ||
         path === '/api/hospitality/reservations' ||
-        /^\/api\/hospitality\/reservations\/[^/]+\/status$/.test(path))
+        /^\/api\/hospitality\/reservations\/[^/]+\/status$/.test(path) ||
+        /^\/api\/hospitality\/table-service\/[^/]+\/resolve$/.test(path))
     ) {
       return true;
     }
@@ -215,12 +266,14 @@ export function staffActionAllowed(
     }
   }
 
-  // Counter POS Order Creation & Pay-at-Venue Settlement / Refunds
+  // Counter POS Order Creation, Table Tab & Pay-at-Venue Settlement (Refunds restricted to Branch Manager+)
   if (capabilities.canSettlePos) {
     if (
       method === 'POST' &&
       (path === '/api/hospitality/orders' ||
-        /^\/api\/hospitality\/orders\/[^/]+\/(?:payment-status|refund)$/.test(path))
+        path === '/api/hospitality/table-tab/settle' ||
+        /^\/api\/hospitality\/table-service\/[^/]+\/resolve$/.test(path) ||
+        /^\/api\/hospitality\/orders\/[^/]+\/payment-status$/.test(path))
     ) {
       return true;
     }

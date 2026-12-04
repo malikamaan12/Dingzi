@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { storage } from '../storage';
@@ -16,15 +16,20 @@ import {
   signGatewayPayload,
 } from '../payments/gateways';
 import { customizationTotal } from '@shared/menuCustomization';
+import { isSafeHttpUrl } from '@shared/safeUrl';
 import {
   branchPaymentConfigs,
   guestOrders,
   pagerTickets,
+  promoCodes,
+  smartTags,
   type OrderLineItem,
+  type PagerTicket,
+  type SmartTag,
 } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
 import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
-import { branchLocalDate, nextDailyPagerCode } from './helpers';
+import { branchLocalDate, nextDailyOrderNumber, nextDailyPagerCode } from './helpers';
 
 export function mountOrdersTeamAndTenantRoutes(app: Express) {
   app.get('/api/hospitality/orders', isAuthenticated, async (req: any, res, next) => {
@@ -145,8 +150,9 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
             appliedPromo ? appliedPromo.discountCents : 0,
           );
 
+          const { seq: orderSeq } = await nextDailyOrderNumber(tx as any, cafe.id, ticketDate);
           const { seq, code } = await nextDailyPagerCode(tx as any, cafe.id, ticketDate, cfg.pagerTicketPrefix);
-          const orderNumber = `${cfg.posOrderPrefix}-${ticketDate.slice(5).replace('-', '')}-${String(seq).padStart(3, '0')}`;
+          const orderNumber = `${cfg.posOrderPrefix}-${ticketDate.slice(5).replace('-', '')}-${String(orderSeq).padStart(3, '0')}`;
           const [order] = await tx
             .insert(guestOrders)
             .values({
@@ -165,6 +171,8 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
               subtotal: feeTotals.subtotal,
               promoCode: appliedPromo?.code || null,
               discountAmount: feeTotals.discountAmount,
+              taxAmount: feeTotals.taxAmount,
+              serviceChargeAmount: feeTotals.serviceChargeAmount,
               total: feeTotals.total,
               lineItems: computedLines,
               paidAt: body.paymentStatus === 'paid' ? new Date() : null,
@@ -212,28 +220,87 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
       const orderId = z.string().uuid().parse(req.params.id);
       const { paymentStatus } = z
-        .object({ paymentStatus: z.enum(['paid', 'pay_at_venue', 'refunded', 'failed']) })
+        .object({ paymentStatus: z.enum(['paid', 'pay_at_venue', 'failed']) })
         .strict()
         .parse(req.body);
 
-      const [updated] = await db
-        .update(guestOrders)
-        .set({
-          paymentStatus,
-          ...(paymentStatus === 'paid' ? { paidAt: new Date() } : {}),
-        })
-        .where(and(eq(guestOrders.id, orderId), eq(guestOrders.restaurantId, cafe.id)))
-        .returning();
-      if (!updated) return res.status(404).json({ message: 'Order not found in this branch' });
+      const cfg = resolveVenueConfig(cafe.venueConfig);
+      const outcome = await db.transaction(async tx => {
+        const [existing] = await tx
+          .select()
+          .from(guestOrders)
+          .where(and(eq(guestOrders.id, orderId), eq(guestOrders.restaurantId, cafe.id)))
+          .for('update');
+        if (!existing) throw Object.assign(new Error('Order not found in this branch'), { status: 404 });
+        if (existing.paymentStatus === 'refunded') {
+          throw Object.assign(new Error('Refunded orders cannot have their payment status changed.'), { status: 409 });
+        }
+
+        const [updated] = await tx
+          .update(guestOrders)
+          .set({
+            paymentStatus,
+            ...(paymentStatus === 'paid' ? { paidAt: existing.paidAt || new Date() } : {}),
+          })
+          .where(eq(guestOrders.id, existing.id))
+          .returning();
+
+        let createdPager: PagerTicket | null = null;
+        if (paymentStatus === 'paid' && existing.paymentStatus === 'pending_online') {
+          const [existingPager] = await tx
+            .select()
+            .from(pagerTickets)
+            .where(eq(pagerTickets.orderId, existing.id));
+          if (!existingPager) {
+            const ticketDate = branchLocalDate(cafe.timezone);
+            const { seq, code } = await nextDailyPagerCode(tx as any, cafe.id, ticketDate, cfg.pagerTicketPrefix);
+            const [ticket] = await tx
+              .insert(pagerTickets)
+              .values({
+                restaurantId: cafe.id,
+                orderId: existing.id,
+                bayId: existing.bayId,
+                ticketCode: code,
+                ticketDate,
+                dailySeq: seq,
+                source: existing.channel === 'curbside' || existing.channel === 'drive_thru' ? 'curbside' : 'online_order',
+                status: 'waiting',
+                customerName: existing.customerName,
+                notes: existing.notes,
+                estimatedPrepMins: cfg.defaultPrepMins,
+                vehicleColor: existing.vehicleColor,
+                vehicleType: existing.vehicleType,
+                licensePlate: existing.licensePlate,
+                etaStatus: existing.bayId ? 'arrived' : null,
+                arrivedAt: existing.bayId ? new Date() : null,
+              })
+              .returning();
+            createdPager = ticket;
+          }
+        } else if (paymentStatus === 'failed' && existing.paymentStatus !== 'failed' && existing.promoCode) {
+          await tx
+            .update(promoCodes)
+            .set({ usedCount: sql`GREATEST(0, ${promoCodes.usedCount} - 1)` })
+            .where(
+              and(
+                eq(promoCodes.restaurantId, cafe.id),
+                sql`upper(btrim(${promoCodes.code})) = ${existing.promoCode.toUpperCase()}`,
+              ),
+            );
+        }
+
+        return { order: updated, pager: createdPager };
+      });
 
       publishRealtimeEvent([`branch:${cafe.id}`], {
         type: 'order.paid',
         branchId: cafe.id,
-        data: { order: updated },
+        data: outcome,
       });
 
-      res.json({ order: updated });
-    } catch (e) {
+      res.json(outcome);
+    } catch (e: any) {
+      if (e?.status) return res.status(e.status).json({ message: e.message });
       next(e);
     }
   });
@@ -251,7 +318,7 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         .strict()
         .parse(req.body);
 
-      const updated = await db.transaction(async tx => {
+      const outcome = await db.transaction(async tx => {
         const [existing] = await tx
           .select()
           .from(guestOrders)
@@ -260,7 +327,10 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         if (!existing) {
           throw Object.assign(new Error('Order not found in this branch'), { status: 404 });
         }
-        if (existing.paymentStatus !== 'paid' && existing.paymentStatus !== 'refunded') {
+        if (existing.paymentStatus === 'refunded') {
+          throw Object.assign(new Error('This order has already been refunded in full.'), { status: 409 });
+        }
+        if (existing.paymentStatus !== 'paid' || !existing.paidAt) {
           throw Object.assign(new Error('Only paid orders can be refunded.'), { status: 400 });
         }
 
@@ -302,16 +372,70 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
           })
           .where(eq(guestOrders.id, existing.id))
           .returning();
-        return row;
+
+        let cancelledTickets: PagerTicket[] = [];
+        let releasedCoasters: SmartTag[] = [];
+        if (isFullRefund) {
+          if (existing.promoCode) {
+            await tx
+              .update(promoCodes)
+              .set({ usedCount: sql`GREATEST(0, ${promoCodes.usedCount} - 1)` })
+              .where(
+                and(
+                  eq(promoCodes.restaurantId, cafe.id),
+                  sql`upper(btrim(${promoCodes.code})) = ${existing.promoCode.toUpperCase()}`,
+                ),
+              );
+          }
+          cancelledTickets = await tx
+            .update(pagerTickets)
+            .set({ status: 'cancelled', collectedAt: new Date() })
+            .where(
+              and(
+                eq(pagerTickets.orderId, existing.id),
+                eq(pagerTickets.restaurantId, cafe.id),
+                inArray(pagerTickets.status, ['waiting', 'preparing', 'ready']),
+              ),
+            )
+            .returning();
+          if (cancelledTickets.length) {
+            releasedCoasters = await tx
+              .update(smartTags)
+              .set({ activeTicketId: null })
+              .where(
+                and(
+                  eq(smartTags.restaurantId, cafe.id),
+                  inArray(smartTags.activeTicketId, cancelledTickets.map(t => t.id)),
+                ),
+              )
+              .returning();
+          }
+        }
+
+        return { order: row, cancelledTickets, releasedCoasters };
       });
 
       publishRealtimeEvent([`branch:${cafe.id}`], {
-        type: 'order.paid',
+        type: 'order.refunded',
         branchId: cafe.id,
-        data: { order: updated },
+        data: { order: outcome.order },
       });
+      for (const ticket of outcome.cancelledTickets) {
+        publishRealtimeEvent([`branch:${cafe.id}`, `pager:${ticket.trackingToken}`], {
+          type: 'pager.updated',
+          branchId: cafe.id,
+          data: { ticket },
+        });
+      }
+      for (const coaster of outcome.releasedCoasters) {
+        publishRealtimeEvent([`branch:${cafe.id}`, `coaster:${coaster.token}`], {
+          type: 'coaster.updated',
+          branchId: cafe.id,
+          data: { tag: coaster, ticket: null },
+        });
+      }
 
-      res.json({ order: updated });
+      res.json({ order: outcome.order });
     } catch (e: any) {
       if (e?.status) return res.status(e.status).json({ message: e.message });
       next(e);
@@ -352,17 +476,31 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const optionalSecretSchema = z
+        .string()
+        .trim()
+        .max(240)
+        .refine(v => v === '' || v.length >= 16, 'Webhook and gateway secrets must be at least 16 characters.')
+        .optional()
+        .nullable();
+      const optionalHttpsUrl = z
+        .string()
+        .trim()
+        .max(400)
+        .refine(v => v === '' || isSafeHttpUrl(v, { requireHttps: true }), 'Checkout URL must use https://')
+        .optional()
+        .nullable();
       const body = z
         .object({
           gatewayEnvironment: z.enum(['sandbox', 'live']).optional(),
           skipcashKeyId: z.string().trim().max(160).optional().nullable(),
-          skipcashSecret: z.string().trim().max(240).optional().nullable(),
-          skipcashCheckoutUrl: z.string().trim().url().max(400).or(z.literal('')).optional().nullable(),
+          skipcashSecret: optionalSecretSchema,
+          skipcashCheckoutUrl: optionalHttpsUrl,
           sadadMerchantId: z.string().trim().max(160).optional().nullable(),
-          sadadSecret: z.string().trim().max(240).optional().nullable(),
-          sadadCheckoutUrl: z.string().trim().url().max(400).or(z.literal('')).optional().nullable(),
+          sadadSecret: optionalSecretSchema,
+          sadadCheckoutUrl: optionalHttpsUrl,
           posProvider: z.enum(['generic', 'foodics', 'square', 'odoo']).optional(),
-          posWebhookSecret: z.string().trim().max(240).optional().nullable(),
+          posWebhookSecret: optionalSecretSchema,
           generatePosSecret: z.boolean().optional(),
         })
         .strict()
@@ -442,8 +580,8 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
     }
   });
 
-  // Helper endpoint for deterministic webhook signature generation in verified tests
-  if (process.env.NODE_ENV !== 'production') {
+  // Helper endpoint for deterministic webhook signature generation only when explicitly opted in during tests
+  if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_TEST_WEBHOOK_SIGNER === 'true') {
     app.post('/api/public/dev-webhook-sign', (req, res) => {
       const { provider, payload } = z
         .object({ provider: z.enum(['skipcash', 'sadad']), payload: z.string() })

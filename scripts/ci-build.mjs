@@ -15,6 +15,7 @@ assert.ok(npm,'Run this gate through npm run ci:build.');
 for(const name of ['check','test','build']) run(npm,['run',name]);
 run('scripts/verify-artifact-hardening.mjs');
 run('node_modules/wrangler/bin/wrangler.js',['deploy','--config','wrangler.jsonc','--dry-run','--outdir','dist/worker']);
+run('node_modules/wrangler/bin/wrangler.js',['deploy','--config','wrangler.staff.jsonc','--dry-run','--outdir','dist/worker-staff']);
 run('node_modules/tsx/dist/cli.mjs',['scripts/verify-workers.ts']);
 run('scripts/verify-production-runtime.mjs');
 console.log('PASS: deployment gate completed. Tests used disposable data and mocked external services; no runtime secrets or migrations were changed.');

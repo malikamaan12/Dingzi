@@ -25,6 +25,38 @@ const STORAGE_KEY_SETTINGS = 'dingzi-kitchen-printer-settings-v1';
 const STORAGE_KEY_PRINTED = 'dingzi-auto-printed-tickets-v1';
 
 let activeSerialPort: any = null;
+const serialStatusListeners = new Set<(connected: boolean) => void>();
+let disconnectListenerAttached = false;
+
+function notifySerialStatus() {
+  const ready = isWebSerialConnected();
+  serialStatusListeners.forEach(fn => {
+    try {
+      fn(ready);
+    } catch {}
+  });
+}
+
+function attachSerialDisconnectListener() {
+  if (disconnectListenerAttached || !isWebSerialSupported()) return;
+  disconnectListenerAttached = true;
+  const nav = navigator as any;
+  nav.serial?.addEventListener?.('disconnect', (event: any) => {
+    if (!activeSerialPort || event?.target === activeSerialPort) {
+      activeSerialPort = null;
+      notifySerialStatus();
+    }
+  });
+}
+
+export function subscribeSerialConnection(listener: (connected: boolean) => void): () => void {
+  attachSerialDisconnectListener();
+  serialStatusListeners.add(listener);
+  listener(isWebSerialConnected());
+  return () => {
+    serialStatusListeners.delete(listener);
+  };
+}
 
 export function isWebSerialSupported(): boolean {
   return typeof navigator !== 'undefined' && 'serial' in navigator;
@@ -93,16 +125,38 @@ export function markTicketAutoPrinted(ticketId: string): void {
   }
 }
 
+export async function reconnectKnownWebSerialPrinter(baudRate = 9600): Promise<boolean> {
+  if (!isWebSerialSupported()) return false;
+  attachSerialDisconnectListener();
+  if (isWebSerialConnected()) return true;
+  try {
+    const nav = navigator as any;
+    const ports: any[] = await nav.serial.getPorts();
+    const port = ports?.[0];
+    if (!port) return false;
+    if (!port.writable) {
+      await port.open({ baudRate: baudRate || 9600 });
+    }
+    activeSerialPort = port;
+    notifySerialStatus();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function connectWebSerialPrinter(baudRate = 9600): Promise<boolean> {
   if (!isWebSerialSupported()) {
     throw new Error('WebSerial is supported in Chrome or Edge on desktop/Android USB OTG.');
   }
+  attachSerialDisconnectListener();
   const nav = navigator as any;
   const port = await nav.serial.requestPort();
   if (!port.writable) {
     await port.open({ baudRate: baudRate || 9600 });
   }
   activeSerialPort = port;
+  notifySerialStatus();
   return true;
 }
 
@@ -114,7 +168,26 @@ export async function disconnectWebSerialPrinter(): Promise<void> {
     // ignore close error
   } finally {
     activeSerialPort = null;
+    notifySerialStatus();
   }
+}
+
+function hasNonAsciiText(chit: KitchenChitPayload): boolean {
+  const parts: string[] = [
+    chit.venueName,
+    chit.ticketCode,
+    chit.customerName || '',
+    chit.tableCode || '',
+    chit.vehicleSummary || '',
+    chit.notes || '',
+    ...chit.lines.flatMap(l => [
+      l.name,
+      l.variantLabel || '',
+      l.notes || '',
+      ...(l.modifiers || []).map(m => m.label),
+    ]),
+  ];
+  return /[^\x00-\x7F]/.test(parts.join(' '));
 }
 
 function asciiClean(text: string): string {
@@ -126,7 +199,130 @@ function asciiClean(text: string): string {
     .replace(/[^\x20-\x7E\n]/g, '?');
 }
 
+/**
+ * Renders bilingual English + Arabic kitchen chits to a crisp 576px (80mm @ 203 DPI) monochrome canvas
+ * and encodes standard ESC/POS GS v 0 raster bitmap bytes so Arabic text prints cleanly without codepage gibberish.
+ */
+function buildEscPosRasterBitmapBytes(chit: KitchenChitPayload): Uint8Array | null {
+  if (typeof document === 'undefined') return null;
+  const width = 576; // 80mm thermal paper @ 203 DPI (divisible by 8)
+  const ts = chit.queuedAt ? new Date(chit.queuedAt) : new Date();
+  const linesToDraw: { text: string; font: string; align: CanvasTextAlign; gap: number; divider?: boolean }[] = [
+    { text: chit.venueName, font: '700 24px "IBM Plex Sans Arabic", Inter, sans-serif', align: 'center', gap: 34 },
+    { text: `#${chit.ticketCode}`, font: '900 54px "JetBrains Mono", monospace', align: 'center', gap: 62 },
+    {
+      text: `${chit.channel.replace(/_/g, ' ').toUpperCase()} · ${ts.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+      font: '700 20px Inter, sans-serif',
+      align: 'center',
+      gap: 30,
+    },
+  ];
+  if (chit.tableCode) linesToDraw.push({ text: `TABLE ${chit.tableCode}`, font: '800 24px Inter, sans-serif', align: 'center', gap: 32 });
+  if (chit.vehicleSummary) linesToDraw.push({ text: `CAR: ${chit.vehicleSummary}`, font: '700 20px "IBM Plex Sans Arabic", Inter, sans-serif', align: 'center', gap: 28 });
+  if (chit.customerName) linesToDraw.push({ text: `Guest: ${chit.customerName}`, font: '700 22px "IBM Plex Sans Arabic", Inter, sans-serif', align: 'center', gap: 30 });
+  if (chit.orderNumber) linesToDraw.push({ text: `REF: ${chit.orderNumber}`, font: '600 18px monospace', align: 'center', gap: 26 });
+  linesToDraw.push({ text: '', font: '20px sans-serif', align: 'left', gap: 18, divider: true });
+
+  if (chit.lines.length === 0) {
+    linesToDraw.push({ text: '1x COUNTER PAGER TICKET', font: '800 24px Inter, sans-serif', align: 'left', gap: 34 });
+  } else {
+    for (const item of chit.lines) {
+      const title = `${item.quantity}x ${item.name}${item.variantLabel ? ` (${item.variantLabel})` : ''}`;
+      linesToDraw.push({ text: title, font: '800 26px "IBM Plex Sans Arabic", Inter, sans-serif', align: 'left', gap: 36 });
+      if (item.modifiers?.length) {
+        linesToDraw.push({
+          text: `  + ${item.modifiers.map(m => m.label).join(', ')}`,
+          font: '600 20px "IBM Plex Sans Arabic", Inter, sans-serif',
+          align: 'left',
+          gap: 28,
+        });
+      }
+      if (item.notes) {
+        linesToDraw.push({
+          text: `  NOTE: ${item.notes}`,
+          font: '700 20px "IBM Plex Sans Arabic", Inter, sans-serif',
+          align: 'left',
+          gap: 28,
+        });
+      }
+    }
+  }
+  if (chit.notes) {
+    linesToDraw.push({ text: '', font: '20px sans-serif', align: 'left', gap: 16, divider: true });
+    linesToDraw.push({ text: `NOTE: ${chit.notes}`, font: '800 22px "IBM Plex Sans Arabic", Inter, sans-serif', align: 'left', gap: 32 });
+  }
+  linesToDraw.push({ text: '', font: '20px sans-serif', align: 'left', gap: 16, divider: true });
+  linesToDraw.push({ text: 'dingzi silent kitchen bridge', font: '600 16px Inter, sans-serif', align: 'center', gap: 36 });
+
+  const totalHeight = Math.min(2200, Math.max(120, linesToDraw.reduce((s, l) => s + l.gap, 36)));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = totalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, totalHeight);
+  ctx.fillStyle = '#000000';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2;
+
+  let y = 24;
+  for (const row of linesToDraw) {
+    if (row.divider) {
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(12, y);
+      ctx.lineTo(width - 12, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      y += row.gap;
+      continue;
+    }
+    ctx.font = row.font;
+    ctx.textAlign = row.align;
+    ctx.textBaseline = 'top';
+    const x = row.align === 'center' ? width / 2 : 14;
+    ctx.fillText(row.text, x, y, width - 28);
+    y += row.gap;
+  }
+
+  const imgData = ctx.getImageData(0, 0, width, totalHeight).data;
+  const bytesPerRow = width / 8;
+  const header = [
+    0x1b, 0x40, // ESC @
+    0x1d, 0x76, 0x30, 0x00, // GS v 0 m=0
+    bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
+    totalHeight & 0xff, (totalHeight >> 8) & 0xff,
+  ];
+  const footer = [0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00]; // feed + partial cut
+  const out = new Uint8Array(header.length + bytesPerRow * totalHeight + footer.length);
+  out.set(header, 0);
+  let offset = header.length;
+  for (let py = 0; py < totalHeight; py++) {
+    for (let bx = 0; bx < bytesPerRow; bx++) {
+      let byte = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const px = bx * 8 + bit;
+        const idx = (py * width + px) * 4;
+        const lum = 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
+        if (lum < 160) {
+          byte |= 0x80 >> bit;
+        }
+      }
+      out[offset++] = byte;
+    }
+  }
+  out.set(footer, offset);
+  return out;
+}
+
 export function buildEscPosKitchenChitBytes(chit: KitchenChitPayload): Uint8Array {
+  if (hasNonAsciiText(chit)) {
+    const raster = buildEscPosRasterBitmapBytes(chit);
+    if (raster) return raster;
+  }
+
   const encoder = new TextEncoder();
   const chunks: number[] = [];
   const pushBytes = (...bytes: number[]) => chunks.push(...bytes);
@@ -135,17 +331,12 @@ export function buildEscPosKitchenChitBytes(chit: KitchenChitPayload): Uint8Arra
     for (let i = 0; i < bytes.length; i++) chunks.push(bytes[i]);
   };
 
-  // ESC @ Initialize printer
   pushBytes(0x1b, 0x40);
-  // Center align
   pushBytes(0x1b, 0x61, 0x01);
-  // Bold on
   pushBytes(0x1b, 0x45, 0x01);
   pushLine(chit.venueName.toUpperCase());
-  // Double height + double width for Ticket Code
   pushBytes(0x1d, 0x21, 0x11);
   pushLine(`#${chit.ticketCode}`);
-  // Normal size
   pushBytes(0x1d, 0x21, 0x00);
   pushBytes(0x1b, 0x45, 0x00);
 
@@ -156,7 +347,6 @@ export function buildEscPosKitchenChitBytes(chit: KitchenChitPayload): Uint8Arra
   if (chit.customerName) pushLine(`GUEST: ${chit.customerName}`);
   if (chit.orderNumber) pushLine(`REF: ${chit.orderNumber}`);
 
-  // Left align
   pushBytes(0x1b, 0x61, 0x00);
   pushLine('------------------------------------------');
 
@@ -189,7 +379,6 @@ export function buildEscPosKitchenChitBytes(chit: KitchenChitPayload): Uint8Arra
   pushLine('');
   pushLine('');
   pushLine('');
-  // GS V 66 0 — Feed and partial cut
   pushBytes(0x1d, 0x56, 0x42, 0x00);
 
   return new Uint8Array(chunks);
@@ -258,13 +447,13 @@ function printHtmlKitchenSlip(chit: KitchenChitPayload): void {
 <html><head><meta charset="utf-8"><title>Kitchen Chit #${esc(chit.ticketCode)}</title>
 <style>
   @page { size: 80mm auto; margin: 3mm; }
-  body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 72mm; margin: 0 auto; color: #000; background: #fff; font-size: 12px; line-height: 1.35; }
+  body { font-family: 'IBM Plex Sans Arabic', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 72mm; margin: 0 auto; color: #17132E; background: #fff; font-size: 12px; line-height: 1.4; }
   .center { text-align: center; }
   .ticket { font-size: 28px; font-weight: 900; letter-spacing: 0.02em; margin: 4px 0; }
   .meta { font-size: 11px; font-weight: 700; text-transform: uppercase; }
-  hr { border: 0; border-top: 1.5px dashed #000; margin: 8px 0; }
+  hr { border: 0; border-top: 1.5px dashed #17132E; margin: 8px 0; }
   .item { font-size: 14px; font-weight: 800; margin-top: 6px; }
-  .sub { font-size: 11px; padding-left: 12px; }
+  .sub { font-size: 11px; padding-inline-start: 12px; }
 </style></head>
 <body>
   <div class="center">
@@ -307,17 +496,32 @@ function printHtmlKitchenSlip(chit: KitchenChitPayload): void {
   iframe.style.width = '0';
   iframe.style.height = '0';
   iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
   document.body.appendChild(iframe);
-  const doc = iframe.contentWindow?.document;
-  if (doc) {
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    iframe.remove();
+  };
+  const cw = iframe.contentWindow;
+  const doc = cw?.document;
+  if (doc && cw) {
     doc.open();
     doc.write(html);
     doc.close();
+    cw.addEventListener('afterprint', cleanup, { once: true });
+    window.setTimeout(cleanup, 60_000);
     window.setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      window.setTimeout(() => iframe.remove(), 4000);
+      try {
+        cw.focus();
+        cw.print();
+      } catch {
+        cleanup();
+      }
     }, 150);
+  } else {
+    cleanup();
   }
 }
 

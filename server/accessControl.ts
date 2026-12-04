@@ -32,7 +32,7 @@ declare module 'express-session' {
   }
 }
 
-export type TenantSummary = Pick<Tenant, 'id' | 'name' | 'slug' | 'status' | 'maxBranches'>;
+export type TenantSummary = Pick<Tenant, 'id' | 'name' | 'slug' | 'status' | 'maxBranches' | 'subscriptionStatus'>;
 
 export type CafeRequest = Request & {
   user: User;
@@ -42,6 +42,7 @@ export type CafeRequest = Request & {
   effectiveCapabilities?: ResolvedStaffCapabilities;
   accessibleBranches?: AccessibleBranchSummary[];
   tenantContext?: TenantSummary | null;
+  hasNoWorkspaceAccess?: boolean;
 };
 
 interface ResolvedAccess {
@@ -50,6 +51,7 @@ interface ResolvedAccess {
   capabilities: ResolvedStaffCapabilities;
   accessibleBranches: AccessibleBranchSummary[];
   tenantContext: TenantSummary | null;
+  hasNoWorkspaceAccess: boolean;
 }
 
 const ROLE_PRIORITY: Record<StaffRole, number> = {
@@ -67,6 +69,7 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
       capabilities: req.effectiveCapabilities,
       accessibleBranches: req.accessibleBranches || [],
       tenantContext: req.tenantContext || null,
+      hasNoWorkspaceAccess: Boolean(req.hasNoWorkspaceAccess),
     };
   }
 
@@ -82,6 +85,7 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
           slug: tenants.slug,
           status: tenants.status,
           maxBranches: tenants.maxBranches,
+          subscriptionStatus: tenants.subscriptionStatus,
         })
         .from(tenants)
         .where(eq(tenants.id, cafe.tenantId));
@@ -94,12 +98,14 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
     req.effectiveCapabilities = capabilities;
     req.accessibleBranches = cafe ? [{ id: cafe.id, name: cafe.name, slug: cafe.slug, tenantId: cafe.tenantId }] : [];
     req.tenantContext = tenantContext;
+    req.hasNoWorkspaceAccess = false;
     return {
       cafe,
       staffRole: 'super_admin',
       capabilities,
       accessibleBranches: req.accessibleBranches,
       tenantContext,
+      hasNoWorkspaceAccess: false,
     };
   }
 
@@ -117,7 +123,11 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
     if (a.tenantId && !a.restaurantId) tenantIds.add(a.tenantId);
   }
   for (const oc of ownedCafes) {
-    if (oc.tenantId && (ownedTenants.length > 0 || assignments.some(a => a.staffRole === 'tenant_owner'))) {
+    if (
+      oc.tenantId &&
+      (ownedTenants.some(t => t.id === oc.tenantId) ||
+        assignments.some(a => a.staffRole === 'tenant_owner' && !a.restaurantId && a.tenantId === oc.tenantId))
+    ) {
       tenantIds.add(oc.tenantId);
     }
   }
@@ -150,7 +160,8 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
     ownedCafes[0] ||
     Array.from(branchMap.values())[0];
 
-  let staffRole: StaffRole = 'branch_manager';
+  const hasNoWorkspaceAccess = ownedCafes.length === 0 && ownedTenants.length === 0 && assignments.length === 0;
+  let staffRole: StaffRole = 'prep_barista';
   let matchedAssignment: StaffAssignment | undefined;
 
   if (activeCafe) {
@@ -185,7 +196,9 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
   }
 
   let tenantContext: TenantSummary | null = null;
-  const activeTenantId = activeCafe?.tenantId || actor.tenantId || Array.from(tenantIds)[0] || null;
+  const activeTenantId = hasNoWorkspaceAccess
+    ? null
+    : activeCafe?.tenantId || Array.from(tenantIds)[0] || actor.tenantId || null;
   if (activeTenantId) {
     const [t] = await db
       .select({
@@ -194,6 +207,7 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
         slug: tenants.slug,
         status: tenants.status,
         maxBranches: tenants.maxBranches,
+        subscriptionStatus: tenants.subscriptionStatus,
       })
       .from(tenants)
       .where(eq(tenants.id, activeTenantId));
@@ -214,6 +228,7 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
   req.effectiveCapabilities = capabilities;
   req.accessibleBranches = accessibleBranches;
   req.tenantContext = tenantContext;
+  req.hasNoWorkspaceAccess = hasNoWorkspaceAccess;
 
   return {
     cafe: activeCafe,
@@ -221,6 +236,7 @@ async function resolveUserAccess(req: any): Promise<ResolvedAccess> {
     capabilities,
     accessibleBranches,
     tenantContext,
+    hasNoWorkspaceAccess,
   };
 }
 
@@ -277,7 +293,7 @@ export async function authUser(req: any): Promise<AuthUser> {
 }
 
 const publicGet =
-  /^\/api\/(?:cafes$|(?:menu|restaurant|categories|menu-items)\/public\/[^/]+$|price-variants\/public\/(?:[^/]+|restaurant\/[^/]+)$|public\/)/;
+  /^\/api\/(?:cafes\/?$|(?:menu|restaurant|categories|menu-items)\/public\/[^/]+\/?$|price-variants\/public\/(?:[^/]+|restaurant\/[^/]+)\/?$|public\/)/;
 const publicPost = /^\/api\/(?:public\/|webhooks\/(?:payments|pos)\/)/;
 const cafePath =
   /^\/api\/(?:restaurant|categories|menu-items|price-variants|manager-menu|category-order|cafe-backup|cafe-menu|objects\/upload|hospitality)(?:\/|$)/;
@@ -286,9 +302,11 @@ const sharedPath = /^\/api\/(?:auth\/user|account\/password|menu-library)(?:\/|$
 export function mountAccessControl(app: Express) {
   // Every private API passes through one live role + capability check. Public menu & guest hospitality endpoints are explicit.
   app.use(async (req: any, res, next) => {
-    if (!req.path.startsWith('/api/')) return next();
-    if (['GET', 'HEAD'].includes(req.method) && publicGet.test(req.path)) return next();
-    if (req.method === 'POST' && publicPost.test(req.path)) return next();
+    const rawPath = req.path || '/';
+    const normalizedPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+    if (!normalizedPath.startsWith('/api/')) return next();
+    if (['GET', 'HEAD'].includes(req.method) && publicGet.test(normalizedPath)) return next();
+    if (req.method === 'POST' && publicPost.test(normalizedPath)) return next();
     isAuthenticated(req, res, async (error?: any) => {
       if (error) return next(error);
       try {
@@ -296,7 +314,7 @@ export function mountAccessControl(app: Express) {
         if (!['admin', 'super_admin'].includes(actor.role)) {
           return res.status(403).json({ message: 'This account has no management role' });
         }
-        const requestPath = req.path;
+        const requestPath = normalizedPath;
         if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
           res.once('finish', () => {
             const candidate =
@@ -329,9 +347,31 @@ export function mountAccessControl(app: Express) {
           if (actor.role !== 'super_admin') return res.status(403).json({ message: 'Super admin access required' });
           return next();
         }
-        const { cafe, staffRole, capabilities, tenantContext } = await resolveUserAccess(req);
+        const { cafe, staffRole, capabilities, tenantContext, hasNoWorkspaceAccess } = await resolveUserAccess(req);
+        if (actor.role !== 'super_admin' && hasNoWorkspaceAccess) {
+          if (requestPath === '/api/auth/user') return next();
+          return res.status(403).json({ message: 'Your branch assignment has been revoked or is not configured.' });
+        }
         if (actor.role !== 'super_admin' && tenantContext?.status === 'suspended') {
           return res.status(403).json({ message: 'This tenant organization is currently suspended.' });
+        }
+        if (
+          actor.role !== 'super_admin' &&
+          tenantContext?.subscriptionStatus === 'cancelled' &&
+          requestPath !== '/api/auth/user' &&
+          requestPath !== '/api/hospitality/saas-billing'
+        ) {
+          return res.status(403).json({ message: 'This organization subscription is cancelled. Contact dingzi support.' });
+        }
+        if (
+          actor.role !== 'super_admin' &&
+          cafe?.status === 'suspended' &&
+          requestPath !== '/api/auth/user' &&
+          requestPath !== '/api/hospitality/switch-branch' &&
+          requestPath !== '/api/hospitality/branches' &&
+          requestPath !== '/api/hospitality/saas-billing'
+        ) {
+          return res.status(403).json({ message: 'This venue branch is currently paused or suspended.' });
         }
         if (sharedPath.test(requestPath)) {
           if (requestPath.startsWith('/api/menu-library')) {

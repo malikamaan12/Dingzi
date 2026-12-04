@@ -561,7 +561,7 @@ export default function AdminFrontDeskPage() {
               {(user?.role === 'super_admin' ||
                 user?.staffRole === 'tenant_owner' ||
                 user?.staffRole === 'branch_manager') && (
-                <Link href="/admin/pagers" className="text-xs font-semibold text-[#4B1FE0] hover:underline">
+                <Link href="/admin/pagers" className="text-xs font-semibold text-[#4B1FE0] dark:text-[#C8FF42] hover:underline">
                   Open Full Kitchen Queue →
                 </Link>
               )}
@@ -625,7 +625,7 @@ export default function AdminFrontDeskPage() {
                 Collect cash or card at the counter, then tap <strong>Mark Paid</strong>.
               </p>
             </div>
-            <Link href="/admin/orders" className="text-xs font-semibold text-[#4B1FE0] hover:underline">
+            <Link href="/admin/orders" className="text-xs font-semibold text-[#4B1FE0] dark:text-[#C8FF42] hover:underline">
               View All Orders &amp; Receipts →
             </Link>
           </div>
@@ -713,7 +713,7 @@ export default function AdminFrontDeskPage() {
                 </Button>
               )}
             </div>
-            <Link href="/admin/tables" className="text-xs font-semibold text-[#4B1FE0] hover:underline">
+            <Link href="/admin/tables" className="text-xs font-semibold text-[#4B1FE0] dark:text-[#C8FF42] hover:underline">
               View All Tables →
             </Link>
           </div>

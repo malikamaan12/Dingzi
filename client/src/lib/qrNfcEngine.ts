@@ -295,7 +295,11 @@ export function exportNdefBatchCsv(
     qrUrl: string;
   }[],
 ) {
-  const escapeCsv = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
+  const escapeCsv = (val: string) => {
+    const str = String(val || '');
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const header = ['Tag Code', 'Label', 'Target Type', 'NFC NDEF URI', 'QR Print URL'].map(escapeCsv).join(',');
   const lines = rows.map(r =>
     [r.tagCode, r.label, r.targetType, r.nfcUrl, r.qrUrl].map(escapeCsv).join(','),

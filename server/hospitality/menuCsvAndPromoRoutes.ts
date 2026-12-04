@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { storage } from '../storage';
@@ -7,6 +7,7 @@ import { isAuthenticated } from '../localAuth';
 import { getManagedCafe } from '../accessControl';
 import { rateLimit } from '../httpSecurity';
 import { publishRealtimeEvent } from '../realtimeHub';
+import { isVenuePubliclyActive } from './helpers';
 import { csvMenuRowSchema } from '@shared/menuCsv';
 import {
   computeOrderTotalsWithVenueFees,
@@ -100,7 +101,8 @@ export async function resolveAndRedeemPromoInTx(
 }
 
 export function mountMenuCsvAndPromoRoutes(app: Express) {
-  const clientIp = (req: any) => String(req.get?.('CF-Connecting-IP') || req.ip || 'local');
+  const clientIp = (req: any) =>
+    String((process.env.CAFE_RUNTIME === 'workers' ? req.get?.('CF-Connecting-IP') : undefined) || req.ip || 'local');
   const promoValidateLimiter = rateLimit(40, 10 * 60_000, clientIp);
 
   // ===== 1. PUBLIC GUEST PROMO CODE VALIDATION =====
@@ -116,7 +118,7 @@ export function mountMenuCsvAndPromoRoutes(app: Express) {
         .parse(req.body);
 
       const restaurant = await storage.getRestaurantById(body.restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
 
@@ -228,6 +230,9 @@ export function mountMenuCsvAndPromoRoutes(app: Express) {
       if (body.discountType === 'percentage' && body.discountValue > 100) {
         return res.status(400).json({ message: 'Percentage discount cannot exceed 100%.' });
       }
+      if (body.maxDiscountAmount !== null && body.maxDiscountAmount !== undefined && body.maxDiscountAmount <= 0) {
+        return res.status(400).json({ message: 'Maximum discount cap must be greater than zero (or leave blank for no cap).' });
+      }
 
       const [existing] = await db
         .select({ id: promoCodes.id })
@@ -289,6 +294,9 @@ export function mountMenuCsvAndPromoRoutes(app: Express) {
       if (body.minOrderSubtotal !== undefined) patch.minOrderSubtotal = body.minOrderSubtotal.toFixed(2);
       if (body.maxUses !== undefined) patch.maxUses = body.maxUses;
       if (body.expiresAt !== undefined) patch.expiresAt = body.expiresAt ? new Date(body.expiresAt) : null;
+      if (Object.keys(patch).length === 0) {
+        return res.status(400).json({ message: 'Provide at least one field to update.' });
+      }
 
       const [updated] = await db
         .update(promoCodes)
@@ -348,9 +356,20 @@ export function mountMenuCsvAndPromoRoutes(app: Express) {
           catByLowerTitle.set(c.title.trim().toLowerCase(), c);
         }
 
-        const existingItems = existingCats.length
-          ? await storage.getMenuItemsByRestaurantId(cafe.id)
+        const existingCatIds = existingCats.map(c => c.id);
+        const existingItems = existingCatIds.length
+          ? await tx.select().from(menuItems).where(inArray(menuItems.categoryId, existingCatIds))
           : [];
+        const existingItemIds = existingItems.map(i => i.id);
+        const existingVariants = existingItemIds.length
+          ? await tx.select().from(menuItemPriceVariants).where(inArray(menuItemPriceVariants.menuItemId, existingItemIds))
+          : [];
+        const variantsByItemId = new Map<string, (typeof menuItemPriceVariants.$inferSelect)[]>();
+        for (const v of existingVariants) {
+          const list = variantsByItemId.get(v.menuItemId) || [];
+          list.push(v);
+          variantsByItemId.set(v.menuItemId, list);
+        }
         const itemByCatAndName = new Map<string, typeof menuItems.$inferSelect>();
         let nextItemOrder = existingItems.reduce((max, i) => Math.max(max, i.order), -1) + 1;
         for (const item of existingItems) {
@@ -420,19 +439,54 @@ export function mountMenuCsvAndPromoRoutes(app: Express) {
               .where(eq(menuItems.id, existingItem.id))
               .returning();
 
-            await tx.delete(menuItemPriceVariants).where(eq(menuItemPriceVariants.menuItemId, existingItem.id));
-            if (hasVariants) {
-              await tx.insert(menuItemPriceVariants).values(
-                row.variants.map((v, vIdx) => ({
-                  menuItemId: existingItem.id,
-                  label: v.label,
-                  labelAr: v.labelAr || null,
-                  price: v.price,
-                  discount: '0',
-                  unit: row.unit || 'serving',
-                  order: vIdx,
-                })),
-              );
+            const prevVariants = variantsByItemId.get(existingItem.id) || [];
+            if (!hasVariants) {
+              if (prevVariants.length) {
+                await tx.delete(menuItemPriceVariants).where(eq(menuItemPriceVariants.menuItemId, existingItem.id));
+                variantsByItemId.set(existingItem.id, []);
+              }
+            } else {
+              const prevByLabel = new Map(prevVariants.map(v => [v.label.trim().toLowerCase(), v]));
+              const keptIds = new Set<string>();
+              const nextVariantRows: (typeof menuItemPriceVariants.$inferSelect)[] = [];
+              for (let vIdx = 0; vIdx < row.variants.length; vIdx++) {
+                const v = row.variants[vIdx];
+                const match = prevByLabel.get(v.label.trim().toLowerCase());
+                if (match) {
+                  keptIds.add(match.id);
+                  const [updatedVar] = await tx
+                    .update(menuItemPriceVariants)
+                    .set({
+                      label: v.label,
+                      labelAr: v.labelAr || match.labelAr,
+                      price: v.price,
+                      unit: row.unit || match.unit,
+                      order: vIdx,
+                    })
+                    .where(eq(menuItemPriceVariants.id, match.id))
+                    .returning();
+                  if (updatedVar) nextVariantRows.push(updatedVar);
+                } else {
+                  const [insertedVar] = await tx
+                    .insert(menuItemPriceVariants)
+                    .values({
+                      menuItemId: existingItem.id,
+                      label: v.label,
+                      labelAr: v.labelAr || null,
+                      price: v.price,
+                      discount: '0',
+                      unit: row.unit || 'serving',
+                      order: vIdx,
+                    })
+                    .returning();
+                  if (insertedVar) nextVariantRows.push(insertedVar);
+                }
+              }
+              const toRemove = prevVariants.filter(v => !keptIds.has(v.id)).map(v => v.id);
+              if (toRemove.length) {
+                await tx.delete(menuItemPriceVariants).where(inArray(menuItemPriceVariants.id, toRemove));
+              }
+              variantsByItemId.set(existingItem.id, nextVariantRows);
             }
             if (savedItem) itemByCatAndName.set(itemKey, savedItem);
             itemsUpdated++;

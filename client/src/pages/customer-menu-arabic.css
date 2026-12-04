@@ -2,7 +2,7 @@
 .guest-language-switch{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 11px;border:1px solid hsl(var(--primary)/.12);border-radius:15px;background:#ffffffb5;color:hsl(var(--primary));font-size:12px;font-weight:600;white-space:nowrap}
 .guest-language-switch:focus-visible{outline:2px solid hsl(var(--primary));outline-offset:3px}
 /* Use logical sides for mirrored controls. Keep food photos and wheel geometry intact. */
-.guest-menu[dir=rtl],.guest-detail[dir=rtl],.guest-filter-panel[dir=rtl],.menu-wheel-dialog[dir=rtl]{font-family:Tahoma,Arial,sans-serif;letter-spacing:normal}
+.guest-menu[dir=rtl],.guest-detail[dir=rtl],.guest-filter-panel[dir=rtl],.menu-wheel-dialog[dir=rtl]{font-family:'IBM Plex Sans Arabic','Inter',system-ui,sans-serif;letter-spacing:normal;line-height:1.72}
 .guest-menu[dir=rtl] .guest-brand,.guest-menu[dir=rtl] .guest-card-name,.guest-menu[dir=rtl] .guest-category-heading h2{letter-spacing:normal;line-height:1.5}
 .guest-menu[dir=rtl] .guest-brand small,.guest-menu[dir=rtl] .guest-simple-tools>div>span,.guest-detail[dir=rtl] .guest-kicker,.guest-detail[dir=rtl] .guest-option-picker legend,.menu-wheel-dialog[dir=rtl] .menu-wheel-eyebrow,.menu-wheel-dialog[dir=rtl] small{letter-spacing:normal}
 .guest-menu[dir=rtl] .guest-card-bottom>.guest-card-arrow{margin-left:0;margin-right:auto}

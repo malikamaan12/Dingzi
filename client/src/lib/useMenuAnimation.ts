@@ -52,43 +52,8 @@ export function useMenuAnimation(scope: RefObject<HTMLDivElement>, detail: HTMLD
     };
   }, [enabled, cafeId, scope]);
 
-  useEffect(() => {
-    if (!enabled || !scope.current) return;
-    let cancelled = false;
-    let observer: IntersectionObserver | null = null;
-    let ctx: { add: (fn: () => void) => void; revert: () => void } | null = null;
-    void loadGsap().then(({ gsap }) => {
-      if (cancelled || !scope.current) return;
-      const cards = Array.from(scope.current.querySelectorAll<HTMLElement>('.guest-item'));
-      if (!cards.length) return;
-      ctx = gsap.context(() => {}, scope);
-      observer = new IntersectionObserver(
-        entries => {
-          entries.forEach((entry, index) => {
-            if (!entry.isIntersecting) return;
-            observer?.unobserve(entry.target);
-            ctx?.add(() => {
-              gsap.from(entry.target.querySelectorAll('.guest-item-body, .guest-image-open'), {
-                y: 12,
-                duration: 0.45,
-                delay: Math.min(index * 0.04, 0.16),
-                stagger: 0.05,
-                ease: 'power2.out',
-                clearProps: 'transform',
-              });
-            });
-          });
-        },
-        { threshold: 0.08 },
-      );
-      cards.forEach(card => observer?.observe(card));
-    });
-    return () => {
-      cancelled = true;
-      observer?.disconnect();
-      ctx?.revert();
-    };
-  }, [enabled, menuKey, cafeId, scope]);
+  // Intentionally avoid per-row IntersectionObserver animations on dish lists for instant 3G/4G scan readability.
+  void menuKey;
 
   useEffect(() => {
     if (!enabled || !detailKey || !detail) return;

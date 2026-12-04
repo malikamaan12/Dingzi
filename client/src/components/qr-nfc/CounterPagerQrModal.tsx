@@ -54,10 +54,10 @@ export function CounterPagerQrModal({ venueName, ticket, onClose }: CounterPager
               {ticket.ticketCode}
             </Badge>
           </div>
-          <DialogTitle className="text-2xl font-display font-extrabold text-[#17132E]">
+          <DialogTitle className="text-2xl font-display font-extrabold text-foreground">
             {claimed ? `Guest Phone Connected (${ticket.ticketCode})` : `Ask Guest to Scan ${ticket.ticketCode}`}
           </DialogTitle>
-          <DialogDescription className="text-xs sm:text-sm text-[#57507A]">
+          <DialogDescription className="text-xs sm:text-sm text-muted-foreground">
             {claimed
               ? 'This private pager is now locked to the customer’s phone. Only their phone will ring when you mark the order Ready.'
               : `Show this QR to ${ticket.customerName || 'the customer'}. Once scanned, only their phone will chime & vibrate when ${ticket.ticketCode} is ready.`}

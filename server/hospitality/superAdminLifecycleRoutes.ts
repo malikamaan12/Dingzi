@@ -53,19 +53,45 @@ export function mountSuperAdminLifecycleRoutes(app: Express) {
       const cafe = await storage.getRestaurantById(id);
       if (!cafe) return res.status(404).json({ message: 'Venue not found' });
 
-      const [cats, items, orders, tickets, reservations, zones, tables, bays, tags, tenantRows] =
-        await Promise.all([
-          storage.getCategoriesByRestaurantId(id),
-          storage.getMenuItemsByRestaurantId(id),
-          db.select().from(guestOrders).where(eq(guestOrders.restaurantId, id)),
-          db.select().from(pagerTickets).where(eq(pagerTickets.restaurantId, id)),
-          db.select().from(tableReservations).where(eq(tableReservations.restaurantId, id)),
-          db.select().from(diningZones).where(eq(diningZones.restaurantId, id)),
-          db.select().from(diningTables).where(eq(diningTables.restaurantId, id)),
-          db.select().from(serviceBays).where(eq(serviceBays.restaurantId, id)),
-          db.select().from(smartTags).where(eq(smartTags.restaurantId, id)),
-          cafe.tenantId ? db.select().from(tenants).where(eq(tenants.id, cafe.tenantId)) : Promise.resolve([]),
-        ]);
+      const [
+        cats,
+        items,
+        [orderAgg],
+        [ticketAgg],
+        [resAgg],
+        [zoneAgg],
+        [tableAgg],
+        [bayAgg],
+        [tagAgg],
+        tenantRows,
+      ] = await Promise.all([
+        storage.getCategoriesByRestaurantId(id),
+        storage.getMenuItemsByRestaurantId(id),
+        db
+          .select({
+            ordersCount: sql<number>`count(*)::int`,
+            settledRevenue: sql<string>`coalesce(sum(greatest(0, ${guestOrders.total} - ${guestOrders.refundedAmount})) filter (where ${guestOrders.paymentStatus} = 'paid'), 0)`,
+          })
+          .from(guestOrders)
+          .where(and(eq(guestOrders.restaurantId, id), eq(guestOrders.isTest, false))),
+        db
+          .select({
+            activeTicketsCount: sql<number>`count(*) filter (where ${pagerTickets.status} in ('waiting','preparing','ready'))::int`,
+          })
+          .from(pagerTickets)
+          .where(eq(pagerTickets.restaurantId, id)),
+        db.select({ n: sql<number>`count(*)::int` }).from(tableReservations).where(eq(tableReservations.restaurantId, id)),
+        db.select({ n: sql<number>`count(*)::int` }).from(diningZones).where(eq(diningZones.restaurantId, id)),
+        db.select({ n: sql<number>`count(*)::int` }).from(diningTables).where(eq(diningTables.restaurantId, id)),
+        db.select({ n: sql<number>`count(*)::int` }).from(serviceBays).where(eq(serviceBays.restaurantId, id)),
+        db.select({ n: sql<number>`count(*)::int` }).from(smartTags).where(eq(smartTags.restaurantId, id)),
+        cafe.tenantId ? db.select().from(tenants).where(eq(tenants.id, cafe.tenantId)) : Promise.resolve([]),
+      ]);
+
+      const zonesCount = Number(zoneAgg?.n || 0);
+      const tablesCount = Number(tableAgg?.n || 0);
+      const baysCount = Number(bayAgg?.n || 0);
+      const smartTagsCount = Number(tagAgg?.n || 0);
 
       const tenant = tenantRows[0] || null;
       const otherTenantBranches = cafe.tenantId
@@ -111,12 +137,12 @@ export function mountSuperAdminLifecycleRoutes(app: Express) {
         {
           id: 'floor',
           label: 'Dining zones & tables (or counter mode) ready',
-          done: !cafe.reservationsEnabled || (zones.length > 0 && tables.length > 0),
+          done: !cafe.reservationsEnabled || (zonesCount > 0 && tablesCount > 0),
         },
         {
           id: 'qr_nfc',
           label: 'QR / NFC smart tags or counter coasters created',
-          done: tags.length > 0,
+          done: smartTagsCount > 0,
         },
         {
           id: 'team_pins',
@@ -125,10 +151,7 @@ export function mountSuperAdminLifecycleRoutes(app: Express) {
         },
       ];
       const completedCount = checklist.filter(c => c.done).length;
-      const settledRevenue = orders
-        .filter(o => o.paymentStatus === 'paid' || o.paymentStatus === 'pay_at_venue')
-        .reduce((s, o) => s + Number(o.total), 0)
-        .toFixed(2);
+      const settledRevenue = Number(orderAgg?.settledRevenue || 0).toFixed(2);
 
       res.json({
         onboarding: {
@@ -142,14 +165,14 @@ export function mountSuperAdminLifecycleRoutes(app: Express) {
           otherTenantBranchesCount: otherTenantBranches.length,
           categoriesCount: cats.length,
           menuItemsCount: items.length,
-          ordersCount: orders.length,
+          ordersCount: Number(orderAgg?.ordersCount || 0),
           settledRevenue,
           currency: cafe.currency,
-          activeTicketsCount: tickets.filter(t => ['waiting', 'preparing', 'ready'].includes(t.status)).length,
-          reservationsCount: reservations.length,
-          tablesCount: tables.length,
-          baysCount: bays.length,
-          smartTagsCount: tags.length,
+          activeTicketsCount: Number(ticketAgg?.activeTicketsCount || 0),
+          reservationsCount: Number(resAgg?.n || 0),
+          tablesCount,
+          baysCount,
+          smartTagsCount,
           staffMembersCount: uniqueStaffIds.size,
         },
       });
@@ -503,31 +526,13 @@ export function mountSuperAdminLifecycleRoutes(app: Express) {
           .where(eq(restaurants.id, cafe.id))
           .returning();
 
-        const restoreUserIds = new Set<string>([cafe.userId]);
-        const assigns = await tx
-          .select({ userId: staffAssignments.userId })
-          .from(staffAssignments)
-          .where(
-            and(
-              eq(staffAssignments.isActive, true),
-              or(
-                eq(staffAssignments.restaurantId, cafe.id),
-                ...(cafe.tenantId
-                  ? [and(isNull(staffAssignments.restaurantId), eq(staffAssignments.tenantId, cafe.tenantId))]
-                  : []),
-              ),
-            ),
-          );
-        for (const a of assigns) restoreUserIds.add(a.userId);
-        for (const userId of Array.from(restoreUserIds)) {
+        // Only unfreeze staff if caller explicitly opts in, avoiding unfreezing individually disciplined staff
+        const unfreezeStaff = req.body?.unfreezeStaff === true;
+        if (unfreezeStaff) {
           await tx
             .update(users)
             .set({ accountStatus: 'active', updatedAt: new Date() })
-            .where(and(eq(users.id, userId), eq(users.accountStatus, 'frozen')));
-        }
-
-        if (cafe.tenantId) {
-          await tx.update(tenants).set({ status: 'active' }).where(eq(tenants.id, cafe.tenantId));
+            .where(and(eq(users.id, cafe.userId), eq(users.accountStatus, 'frozen')));
         }
 
         await tx.insert(accessAudit).values({

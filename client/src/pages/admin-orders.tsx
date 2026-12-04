@@ -27,7 +27,7 @@ import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import { useToast } from '@/hooks/use-toast';
 import { BrandedReceiptSheet } from '@/components/hospitality/BrandedReceiptSheet';
 import { PromoCodesStudioDialog } from '@/components/hospitality/PromoCodesStudioDialog';
-import { printHtmlSlip } from '@/lib/printBrandedReceipt';
+import { escapeHtml, printHtmlSlip } from '@/lib/printBrandedReceipt';
 import { CounterPagerQrModal, type IssuedPagerHandoff } from '@/components/qr-nfc/CounterPagerQrModal';
 import { useAuth } from '@/hooks/useAuth';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
@@ -214,7 +214,11 @@ export default function AdminOrdersPage() {
       'Total',
       'Currency',
     ];
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = (v: unknown) => {
+      const str = String(v ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const rows = orders.map(o =>
       [
         o.orderNumber,
@@ -238,8 +242,10 @@ export default function AdminOrdersPage() {
     const a = document.createElement('a');
     a.href = url;
     a.download = `${(cafe?.slug || 'venue')}-orders-export.csv`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2500);
   }
 
   const posSelectedCount = Object.values(posLines).reduce((a, b) => a + b, 0);
@@ -716,7 +722,7 @@ export default function AdminOrdersPage() {
                   variant="outline"
                   onClick={() =>
                     printHtmlSlip(
-                      `<!doctype html><html><body style="font-family:monospace;padding:16px;max-width:300px"><h2>Z-REPORT · ${zReportQuery.data.venueName}</h2><p>Date: ${zReportQuery.data.date}</p><hr/><p>Paid (${zReportQuery.data.paidCount}): <strong>${zReportQuery.data.grossPaidTotal} ${zReportQuery.data.currency}</strong></p><p>Subtotal: ${zReportQuery.data.netSubtotal}</p><p>Tax: ${zReportQuery.data.taxCollected} · Service: ${zReportQuery.data.serviceCollected}</p><p>Open Unpaid (${zReportQuery.data.unpaidCount}): ${zReportQuery.data.unpaidOpenTotal}</p><p>Refunded (${zReportQuery.data.refundedCount}): ${zReportQuery.data.refundedTotal}</p><hr/><p>Avg Prep: ${zReportQuery.data.avgPrepMins}m</p></body></html>`,
+                      `<!doctype html><html><body style="font-family:monospace;padding:16px;max-width:300px"><h2>Z-REPORT · ${escapeHtml(zReportQuery.data.venueName)}</h2><p>Date: ${escapeHtml(zReportQuery.data.date)}</p><hr/><p>Paid (${Number(zReportQuery.data.paidCount) || 0}): <strong>${escapeHtml(zReportQuery.data.grossPaidTotal)} ${escapeHtml(zReportQuery.data.currency)}</strong></p><p>Subtotal: ${escapeHtml(zReportQuery.data.netSubtotal)}</p><p>Tax: ${escapeHtml(zReportQuery.data.taxCollected)} · Service: ${escapeHtml(zReportQuery.data.serviceCollected)}</p><p>Open Unpaid (${Number(zReportQuery.data.unpaidCount) || 0}): ${escapeHtml(zReportQuery.data.unpaidOpenTotal)}</p><p>Refunded (${Number(zReportQuery.data.refundedCount) || 0}): ${escapeHtml(zReportQuery.data.refundedTotal)}</p><hr/><p>Avg Prep: ${Number(zReportQuery.data.avgPrepMins) || 0}m</p></body></html>`,
                     )
                   }
                   className="min-h-11 rounded-xl cursor-pointer gap-1.5"
@@ -865,7 +871,7 @@ export default function AdminOrdersPage() {
                   <span>Promo Code (optional)</span>
                 </Label>
                 {posPromoEval.eligible && (
-                  <span className="font-mono font-bold text-[#4B1FE0]">
+                  <span className="font-mono font-bold text-[#4B1FE0] dark:text-[#C8FF42]">
                     −{posTotals.discountAmount} {cafe?.currency || 'QAR'}
                   </span>
                 )}

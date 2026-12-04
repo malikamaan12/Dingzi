@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
@@ -25,7 +25,40 @@ import {
   type Restaurant,
 } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
-import { branchLocalDate, loadBranchGatewaySecrets, nextDailyPagerCode, toPublicCafe } from './helpers';
+import { branchLocalDate, isVenuePubliclyActive, loadBranchGatewaySecrets, nextDailyOrderNumber, nextDailyPagerCode, toPublicCafe } from './helpers';
+
+const finiteNonNegativeMoneySchema = z
+  .union([z.number(), z.string()])
+  .transform(v => Number(v))
+  .refine(n => Number.isFinite(n) && n >= 0 && n <= 9_999_999.99, 'Enter a valid non-negative amount');
+
+function assertFiniteCents(raw: unknown, field: string, multiplyBy100 = true): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > 9_999_999.99) {
+    throw Object.assign(new Error(`Invalid numeric value for ${field}.`), { status: 400 });
+  }
+  return multiplyBy100 ? Math.round(num * 100) : Math.round(num);
+}
+
+function isBlockedPrivateDomain(domain: string): boolean {
+  const lower = domain.toLowerCase();
+  if (
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal') ||
+    lower.endsWith('.lan') ||
+    lower.endsWith('.home') ||
+    lower.endsWith('.arpa') ||
+    lower.endsWith('.workers.dev') ||
+    lower.endsWith('.supabase.co') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(lower) ||
+    lower.includes(':')
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export const SAAS_PLAN_DEFAULTS: Record<
   'starter' | 'growth' | 'scale',
@@ -130,8 +163,11 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
     let sumCents = 0;
     const lines: OrderLineItem[] = squareOrder.line_items.slice(0, 60).map((li: any) => {
       const qty = Math.max(1, Math.min(99, Math.round(Number(li.quantity || 1))));
-      const baseMinor = Number(li.base_price_money?.amount ?? 0);
-      const totalMinor = Number(li.total_money?.amount ?? baseMinor * qty);
+      if (!Number.isFinite(qty) || qty < 1) {
+        throw Object.assign(new Error('Invalid Square line item quantity.'), { status: 400 });
+      }
+      const baseMinor = assertFiniteCents(li.base_price_money?.amount ?? 0, 'base_price_money', false);
+      const totalMinor = assertFiniteCents(li.total_money?.amount ?? baseMinor * qty, 'total_money', false);
       const unitCents = qty > 0 ? Math.round(totalMinor / qty) : baseMinor;
       sumCents += totalMinor;
       return {
@@ -146,7 +182,10 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
         notes: li.note ? String(li.note).trim().slice(0, 240) : undefined,
       };
     });
-    const orderTotalMinor = Number(squareOrder.total_money?.amount ?? sumCents);
+    if (lines.length === 0) {
+      throw Object.assign(new Error('POS webhook must include at least one line item.'), { status: 400 });
+    }
+    const orderTotalMinor = assertFiniteCents(squareOrder.total_money?.amount ?? sumCents, 'total_money', false);
     return {
       invoiceNumber: ref.slice(0, 40),
       customerName: String(squareOrder.ticket_name || rawBody.customerName || 'Walk-in Guest').trim().slice(0, 120),
@@ -169,9 +208,9 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
     let sumCents = 0;
     const lines: OrderLineItem[] = foodicsRoot.products.slice(0, 60).map((p: any) => {
       const qty = Math.max(1, Math.min(99, Math.round(Number(p.quantity || 1))));
-      const unitCents = Math.round(Number(p.unit_price ?? p.price ?? 0) * 100);
+      const unitCents = assertFiniteCents(p.unit_price ?? p.price ?? 0, 'unit_price');
       const lineCents =
-        p.total_price !== undefined ? Math.round(Number(p.total_price) * 100) : unitCents * qty;
+        p.total_price !== undefined ? assertFiniteCents(p.total_price, 'total_price') : unitCents * qty;
       sumCents += lineCents;
       return {
         menuItemId: randomUUID(),
@@ -185,8 +224,11 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
         notes: p.notes ? String(p.notes).trim().slice(0, 240) : undefined,
       };
     });
+    if (lines.length === 0) {
+      throw Object.assign(new Error('POS webhook must include at least one product.'), { status: 400 });
+    }
     const totalCents =
-      foodicsRoot.total_price !== undefined ? Math.round(Number(foodicsRoot.total_price) * 100) : sumCents;
+      foodicsRoot.total_price !== undefined ? assertFiniteCents(foodicsRoot.total_price, 'total_price') : sumCents;
     return {
       invoiceNumber: ref.slice(0, 40),
       customerName: String(foodicsRoot.customer?.name || foodicsRoot.customer_name || 'Counter Guest')
@@ -210,9 +252,9 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
     let sumCents = 0;
     const lines: OrderLineItem[] = rawBody.lines.slice(0, 60).map((l: any) => {
       const qty = Math.max(1, Math.min(99, Math.round(Number(l.qty || l.quantity || 1))));
-      const unitCents = Math.round(Number(l.price_unit ?? l.unitPrice ?? 0) * 100);
+      const unitCents = assertFiniteCents(l.price_unit ?? l.unitPrice ?? 0, 'price_unit');
       const lineCents =
-        l.price_subtotal_incl !== undefined ? Math.round(Number(l.price_subtotal_incl) * 100) : unitCents * qty;
+        l.price_subtotal_incl !== undefined ? assertFiniteCents(l.price_subtotal_incl, 'price_subtotal_incl') : unitCents * qty;
       sumCents += lineCents;
       return {
         menuItemId: randomUUID(),
@@ -226,8 +268,11 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
         notes: l.customer_note ? String(l.customer_note).trim().slice(0, 240) : undefined,
       };
     });
+    if (lines.length === 0) {
+      throw Object.assign(new Error('Odoo POS webhook must include at least one order line.'), { status: 400 });
+    }
     const totalCents =
-      rawBody.amount_total !== undefined ? Math.round(Number(rawBody.amount_total) * 100) : sumCents;
+      rawBody.amount_total !== undefined ? assertFiniteCents(rawBody.amount_total, 'amount_total') : sumCents;
     return {
       invoiceNumber: ref.slice(0, 40),
       customerName: String(rawBody.partner_name || rawBody.customerName || 'Walk-in Guest').trim().slice(0, 120),
@@ -254,25 +299,25 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
       coasterTagCode: z.string().trim().max(40).optional().nullable(),
       notes: z.string().trim().max(500).optional().nullable(),
       estimatedPrepMins: z.number().int().min(1).max(180).optional().nullable(),
-      total: z.union([z.number(), z.string()]).optional(),
+      total: finiteNonNegativeMoneySchema.optional(),
       items: z
         .array(
           z.object({
             name: z.string().trim().min(1).max(120),
             quantity: z.number().int().min(1).max(99).default(1),
-            unitPrice: z.union([z.number(), z.string()]).default(0),
+            unitPrice: finiteNonNegativeMoneySchema.default(0),
             variantLabel: z.string().trim().max(60).optional().nullable(),
             notes: z.string().trim().max(240).optional(),
           }),
         )
-        .max(60)
-        .default([]),
+        .min(1, 'Include at least one item in the POS order')
+        .max(60),
     })
     .parse(rawBody);
 
   let sumCents = 0;
   const lines: OrderLineItem[] = parsed.items.map(item => {
-    const unitCents = Math.max(0, Math.round(Number(item.unitPrice || 0) * 100));
+    const unitCents = Math.round(item.unitPrice * 100);
     const lineCents = unitCents * item.quantity;
     sumCents += lineCents;
     return {
@@ -289,9 +334,7 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
   });
 
   const explicitTotalCents =
-    parsed.total !== undefined && String(parsed.total).trim() !== ''
-      ? Math.max(0, Math.round(Number(parsed.total) * 100))
-      : sumCents;
+    parsed.total !== undefined ? Math.round(parsed.total * 100) : sumCents;
 
   return {
     invoiceNumber: parsed.invoiceNumber,
@@ -308,24 +351,32 @@ export function normalizeInboundPosPayload(rawBody: any, defaultPrepMins: number
   };
 }
 
-async function syncPosOrderToBranch(restaurant: Restaurant, normalized: NormalizedPosPayload) {
+async function syncPosOrderToBranch(
+  restaurant: Restaurant,
+  normalized: NormalizedPosPayload,
+  opts?: { isTest?: boolean },
+) {
   const cfg = resolveVenueConfig(restaurant.venueConfig);
   const ticketDate = branchLocalDate(restaurant.timezone);
   const cleanInvoice = normalized.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase();
-  const idempotencyKey = `pos:${restaurant.id}:${cleanInvoice || normalized.invoiceNumber.toUpperCase()}`;
+  const invoiceDigest = createHash('sha256')
+    .update(`${ticketDate}:${normalized.invoiceNumber.trim()}`)
+    .digest('hex')
+    .slice(0, 48);
+  const idempotencyKey = `pos:${restaurant.id}:${invoiceDigest}`;
 
   const synced = await db.transaction(async tx => {
     const [existingOrder] = await tx
       .select()
       .from(guestOrders)
-      .where(eq(guestOrders.paymentIdempotencyKey, idempotencyKey))
+      .where(and(eq(guestOrders.restaurantId, restaurant.id), eq(guestOrders.paymentIdempotencyKey, idempotencyKey)))
       .limit(1);
 
     if (existingOrder) {
       const [existingPager] = await tx
         .select()
         .from(pagerTickets)
-        .where(eq(pagerTickets.orderId, existingOrder.id))
+        .where(and(eq(pagerTickets.orderId, existingOrder.id), eq(pagerTickets.restaurantId, restaurant.id)))
         .limit(1);
       return {
         order: existingOrder,
@@ -335,12 +386,21 @@ async function syncPosOrderToBranch(restaurant: Restaurant, normalized: Normaliz
       };
     }
 
+    const { seq: orderSeq } = await nextDailyOrderNumber(tx as any, restaurant.id, ticketDate);
     const { seq, code } = await nextDailyPagerCode(tx as any, restaurant.id, ticketDate, cfg.pagerTicketPrefix);
     const shortInvoice = cleanInvoice.slice(0, 14);
     const ticketCode = shortInvoice.length >= 2 ? shortInvoice : code;
-    const orderNumber = shortInvoice.length >= 2 ? `POS-${shortInvoice}` : `${cfg.posOrderPrefix}-${code}`;
+    const candidateOrderNumber = shortInvoice.length >= 2 ? `POS-${shortInvoice}` : `${cfg.posOrderPrefix}-${code}`;
+    const [orderNumCollision] = await tx
+      .select({ id: guestOrders.id })
+      .from(guestOrders)
+      .where(and(eq(guestOrders.restaurantId, restaurant.id), eq(guestOrders.orderNumber, candidateOrderNumber)))
+      .limit(1);
+    const orderNumber = orderNumCollision
+      ? `${candidateOrderNumber.slice(0, 22)}-${ticketDate.slice(5).replace('-', '')}${orderSeq}`
+      : candidateOrderNumber;
 
-    const [order] = await tx
+    const insertedOrders = await tx
       .insert(guestOrders)
       .values({
         restaurantId: restaurant.id,
@@ -358,10 +418,31 @@ async function syncPosOrderToBranch(restaurant: Restaurant, normalized: Normaliz
         currency: restaurant.currency,
         subtotal: normalized.subtotal,
         total: normalized.total,
+        isTest: Boolean(opts?.isTest),
         lineItems: normalized.lineItems,
         paidAt: new Date(),
       })
+      .onConflictDoNothing()
       .returning();
+
+    const order = insertedOrders[0];
+    if (!order) {
+      // Concurrent webhook replay hit the unique constraint; return the winning row cleanly.
+      const [winner] = await tx
+        .select()
+        .from(guestOrders)
+        .where(and(eq(guestOrders.restaurantId, restaurant.id), eq(guestOrders.paymentIdempotencyKey, idempotencyKey)))
+        .limit(1);
+      const [winnerPager] = winner
+        ? await tx.select().from(pagerTickets).where(eq(pagerTickets.orderId, winner.id)).limit(1)
+        : [];
+      return {
+        order: winner!,
+        pager: winnerPager || null,
+        boundCoasterToken: null as string | null,
+        idempotentReplay: true,
+      };
+    }
 
     const [pager] = await tx
       .insert(pagerTickets)
@@ -393,17 +474,30 @@ async function syncPosOrderToBranch(restaurant: Restaurant, normalized: Normaliz
             sql`upper(${smartTags.tagCode}) = ${targetCode}`,
           ),
         )
+        .for('update')
         .limit(1);
       if (coaster) {
-        await tx
-          .update(smartTags)
-          .set({ activeTicketId: pager.id, lastScannedAt: new Date() })
-          .where(eq(smartTags.id, coaster.id));
-        await tx
-          .update(pagerTickets)
-          .set({ lastCoasterId: coaster.id })
-          .where(eq(pagerTickets.id, pager.id));
-        boundCoasterToken = coaster.token;
+        let coasterBusy = false;
+        if (coaster.activeTicketId) {
+          const [boundTicket] = await tx
+            .select({ status: pagerTickets.status })
+            .from(pagerTickets)
+            .where(eq(pagerTickets.id, coaster.activeTicketId));
+          if (boundTicket && ['waiting', 'preparing', 'ready'].includes(boundTicket.status)) {
+            coasterBusy = true;
+          }
+        }
+        if (!coasterBusy) {
+          await tx
+            .update(smartTags)
+            .set({ activeTicketId: pager.id, lastScannedAt: new Date() })
+            .where(eq(smartTags.id, coaster.id));
+          await tx
+            .update(pagerTickets)
+            .set({ lastCoasterId: coaster.id })
+            .where(eq(pagerTickets.id, pager.id));
+          boundCoasterToken = coaster.token;
+        }
       }
     }
 
@@ -450,17 +544,28 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
         if (!restaurant || restaurant.status !== 'active') {
           return res.status(404).json({ message: 'Target branch not found or inactive.' });
         }
+        if (restaurant.tenantId) {
+          const [tenant] = await db
+            .select({ status: tenants.status, subscriptionStatus: tenants.subscriptionStatus })
+            .from(tenants)
+            .where(eq(tenants.id, restaurant.tenantId));
+          if (tenant && (tenant.status === 'suspended' || tenant.subscriptionStatus === 'cancelled')) {
+            return res.status(403).json({ message: 'Target venue subscription is inactive.' });
+          }
+        }
 
         const secrets = await loadBranchGatewaySecrets(restaurant.id);
         const rawPayload = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body || {});
+        const notificationUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
         const verified = verifyPosWebhookAuth(
           rawPayload,
           {
             signature:
               req.get('x-dingzi-signature') ||
               req.get('x-hub-signature-256') ||
-              req.get('x-foodics-signature') ||
-              req.get('x-square-hmacsha256-signature'),
+              req.get('x-foodics-signature'),
+            squareSignature: req.get('x-square-hmacsha256-signature'),
+            notificationUrl,
             authorization: req.get('authorization'),
             posSecretHeader: req.get('x-pos-secret'),
           },
@@ -521,7 +626,7 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
       };
 
       const normalized = normalizeInboundPosPayload(testBody, cfg.defaultPrepMins);
-      const synced = await syncPosOrderToBranch(cafe, normalized);
+      const synced = await syncPosOrderToBranch(cafe, normalized, { isTest: true });
       res.status(201).json({
         order: synced.order,
         pager: synced.pager,
@@ -553,7 +658,7 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
         )
         .limit(1);
 
-      if (!restaurant) {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'No active venue mapped to this custom domain.' });
       }
 
@@ -567,7 +672,11 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
     }
   });
 
-  app.get('/api/hospitality/domain-check', isAuthenticated, async (req: any, res, next) => {
+  app.get(
+    '/api/hospitality/domain-check',
+    isAuthenticated,
+    rateLimit(20, 60 * 1000, (req: any) => String(req.user?.id || req.ip || 'domain')),
+    async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
@@ -585,6 +694,9 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
           liveHttpsReachable: false,
           cnameTarget: 'dingzi-menu.amaanmalik12.workers.dev',
         });
+      }
+      if (isBlockedPrivateDomain(domain)) {
+        return res.status(400).json({ message: 'Enter a public custom domain (private or platform hosts are not allowed).' });
       }
 
       const [conflict] = await db
@@ -609,6 +721,7 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
             signal: ctrl.signal,
           });
           liveHttpsReachable = probe.status >= 200 && probe.status < 500;
+          await probe.body?.cancel().catch(() => {});
         } catch {
           liveHttpsReachable = false;
         } finally {
@@ -626,7 +739,8 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
     } catch (e) {
       next(e);
     }
-  });
+    },
+  );
 
   // ===== 3. SAAS SUBSCRIPTION BILLING & TAX INVOICES (SUPER-ADMIN + TENANT OWNER) =====
   app.get('/api/super-admin/saas-billing', isSuperAdmin, async (_req, res, next) => {
@@ -700,7 +814,7 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
         .object({
           planTier: z.enum(['starter', 'growth', 'scale']).optional(),
           billingCycle: z.enum(['monthly', 'annual']).optional(),
-          monthlyRateQar: z.union([z.number(), z.string()]).optional(),
+          monthlyRateQar: finiteNonNegativeMoneySchema.optional(),
           maxBranches: z.number().int().min(1).max(200).optional(),
           subscriptionStatus: z.enum(['trial', 'active', 'past_due', 'cancelled']).optional(),
           trialEndsAt: z.string().datetime().optional().nullable(),
@@ -763,7 +877,7 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
       const tenantId = z.string().uuid().parse(req.params.id);
       const body = z
         .object({
-          amount: z.union([z.number(), z.string()]).optional(),
+          amount: finiteNonNegativeMoneySchema.optional(),
           status: z.enum(['open', 'paid']).default('open'),
           paymentMethod: z.string().trim().max(40).optional().nullable(),
           notes: z.string().trim().max(400).optional().nullable(),
@@ -790,12 +904,12 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
           ? (Number(tenant.monthlyRateQar || 599) * 10).toFixed(2)
           : Number(tenant.monthlyRateQar || 599).toFixed(2);
       const finalAmount =
-        body.amount !== undefined && String(body.amount).trim() !== ''
-          ? Math.max(0, Number(body.amount)).toFixed(2)
+        body.amount !== undefined
+          ? body.amount.toFixed(2)
           : defaultAmount;
 
       const ym = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-      const invoiceNumber = `INV-${ym}-${randomBytes(2).toString('hex').toUpperCase()}`;
+      const invoiceNumber = `INV-${ym}-${randomBytes(4).toString('hex').toUpperCase()}`;
 
       const [invoice] = await db
         .insert(saasInvoices)
@@ -842,6 +956,12 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
 
       const [existing] = await db.select().from(saasInvoices).where(eq(saasInvoices.id, invoiceId));
       if (!existing) return res.status(404).json({ message: 'Invoice not found' });
+      if (existing.status === 'paid' && body.status !== 'paid') {
+        return res.status(409).json({ message: 'Paid invoices cannot be voided or reopened directly. Issue a credit adjustment instead.' });
+      }
+      if (existing.status === 'void' && body.status !== 'void') {
+        return res.status(409).json({ message: 'Voided invoices cannot be reactivated. Issue a new invoice instead.' });
+      }
 
       const now = new Date();
       const [updated] = await db

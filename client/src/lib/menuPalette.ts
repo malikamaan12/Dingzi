@@ -23,11 +23,3 @@ export function menuTone(title: string) {
   if (/coffee|tea|karak/.test(name)) return 'caramel';
   return 'violet';
 }
-export function categoryEmoji(title: string) {
-  const name = title.toLowerCase();
-  return /pizza/.test(name) ? '🍕' : /hot dog/.test(name) ? '🌭' : /combo|burger/.test(name) ? '🍔'
-    : /popcorn/.test(name) ? '🍿' : /corn/.test(name) ? '🌽' : /potato|fries|nugget/.test(name) ? '🍟'
-    : /soft serve|ice cream/.test(name) ? '🍦' : /matcha|tea|karak/.test(name) ? '🍵'
-    : /juice|fruit/.test(name) ? '🍊' : /mocktail/.test(name) ? '🍹' : /slush/.test(name) ? '🧊'
-    : /cold|iced/.test(name) ? '🧋' : /coffee/.test(name) ? '☕' : /bowl|salad/.test(name) ? '🥗' : '🍽️';
-}

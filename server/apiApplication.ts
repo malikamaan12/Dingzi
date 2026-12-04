@@ -28,7 +28,12 @@ export function mountErrorHandler(app: express.Express) {
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
     const databaseCode = err.code || err.cause?.code;
-    const constraintStatus = databaseCode === '23505' || databaseCode === '23503' ? 409 : databaseCode === '23514' ? 400 : undefined;
+    const constraintStatus =
+      databaseCode === '23505' || databaseCode === '23503' || databaseCode === '23P01'
+        ? 409
+        : databaseCode === '23514'
+          ? 400
+          : undefined;
     const rawStatus = constraintStatus || (err.name === 'ZodError' ? 400 : (err.status || err.statusCode || 500));
     const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
     const message = constraintStatus ? 'This record conflicts with the latest saved data. Refresh and try again.' : status >= 500 ? 'Unable to complete this request' : err.name === 'ZodError' ? err.issues.map((i: any) => i.message).join(', ') : status === 413 ? 'This request is too large' : err.type === 'entity.parse.failed' ? 'Invalid JSON request' : err.message || 'Request failed';

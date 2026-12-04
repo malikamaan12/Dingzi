@@ -169,6 +169,8 @@ const messages: Readonly<Record<string, string>> = {
   "Park easy. Scan your bay and we'll bring it out.": 'صُفّ بسهولة، امسح رمز الموقف وبنجيب طلبك لسيارتك.',
   'Skip the crowd. Your table will ding you.': 'تجنّب الزحمة، طاولتك بتنبهك أول ما تفضى.',
   'Powered by dingzi': 'مشغّل بواسطة دِنغزي',
+  'Check In Car': 'تأكيد وصول السيارة',
+  'Try Again': 'إعادة المحاولة',
 };
 type Values = Record<string, string | number>;
 export function menuMessage(language: MenuLanguage, key: string, values: Values = {}): string {

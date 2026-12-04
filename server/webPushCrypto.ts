@@ -1,5 +1,6 @@
 // Pure Web Crypto API implementation of RFC 8292 (VAPID ES256) and RFC 8291 (aes128gcm Web Push Encryption).
 // Runs identically in Node.js 22+ and Cloudflare Workers with zero native C++ addons.
+import { workerRequests } from './workerContext';
 
 const subtle = globalThis.crypto.subtle;
 
@@ -8,6 +9,16 @@ export interface VapidKeyBundle {
   privateJwk: JsonWebKey;
   publicJwk: JsonWebKey;
 }
+
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  'fcm.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'web.push.apple.com',
+  '.push.apple.com',
+  '.notify.windows.com',
+  '.push.services.mozilla.com',
+  'android.googleapis.com',
+];
 
 export function isAllowedPushEndpoint(endpointUrl: string): boolean {
   let parsed: URL;
@@ -27,19 +38,22 @@ export function isAllowedPushEndpoint(endpointUrl: string): boolean {
     return true;
   }
 
-  if (parsed.protocol !== 'https:') return false;
+  // Allow deterministic mock endpoint ONLY in isolated local/worker test harness
+  const supabaseUrl = workerRequests.getStore()?.env?.SUPABASE_URL || process.env.SUPABASE_URL;
   if (
-    host === 'localhost' ||
-    host === '0.0.0.0' ||
-    host.startsWith('[') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.localhost') ||
-    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+    host === 'push-mock.dingzi.test' &&
+    parsed.protocol === 'https:' &&
+    (supabaseUrl === 'https://local-test.supabase.co' || process.env.NODE_ENV !== 'production')
   ) {
-    return false;
+    return true;
   }
-  return host.includes('.');
+
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.port && parsed.port !== '443') return false;
+
+  return ALLOWED_PUSH_HOST_SUFFIXES.some(suffix =>
+    suffix.startsWith('.') ? host.endsWith(suffix) : host === suffix,
+  );
 }
 
 export function bytesToBase64Url(bytes: Uint8Array): string {

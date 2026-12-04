@@ -16,27 +16,6 @@ BEGIN
   END IF;
 END $$;
 
-DO $$
-DECLARE cafe_table text;
-BEGIN
-  FOREACH cafe_table IN ARRAY ARRAY[
-    'users','tenants','restaurants','staff_assignments','branch_payment_configs',
-    'categories','menu_items','menu_item_price_variants',
-    'global_menu_items','payments','access_audit','sessions','media_objects','rate_limit_buckets',
-    'service_bays','guest_orders','pager_tickets','dining_zones','dining_tables',
-    'table_reservations','waitlist_entries','aggregator_links','aggregator_clicks',
-    'platform_settings','push_subscriptions','smart_tags','table_service_requests','onboarding_applications','promo_codes','saas_invoices'
-  ] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', cafe_table);
-    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, authenticated', cafe_table);
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dingzi_app') THEN
-      EXECUTE format('GRANT ALL ON TABLE public.%I TO dingzi_app', cafe_table);
-      EXECUTE format('DROP POLICY IF EXISTS dingzi_server_access ON public.%I', cafe_table);
-      EXECUTE format('CREATE POLICY dingzi_server_access ON public.%I FOR ALL TO dingzi_app USING (true) WITH CHECK (true)', cafe_table);
-    END IF;
-  END LOOP;
-END $$;
-
 -- Application-scoped defense-in-depth RLS helper function with immutable search_path.
 CREATE OR REPLACE FUNCTION public.dingzi_branch_allowed(target_restaurant_id varchar)
 RETURNS boolean
@@ -48,6 +27,43 @@ AS $$
     coalesce(pg_catalog.current_setting('app.current_role', true), '') IN ('', 'super_admin', 'public')
     OR pg_catalog.current_setting('app.current_branch_id', true) = target_restaurant_id;
 $$;
+
+DO $$
+DECLARE cafe_table text;
+DECLARE has_restaurant_col boolean;
+BEGIN
+  FOREACH cafe_table IN ARRAY ARRAY[
+    'users','tenants','restaurants','staff_assignments','branch_payment_configs',
+    'categories','menu_items','menu_item_price_variants',
+    'global_menu_items','payments','access_audit','sessions','media_objects','rate_limit_buckets',
+    'service_bays','guest_orders','pager_tickets','dining_zones','dining_tables',
+    'table_reservations','waitlist_entries','aggregator_links','aggregator_clicks',
+    'platform_settings','push_subscriptions','smart_tags','table_service_requests',
+    'onboarding_applications','promo_codes','saas_invoices','branch_daily_counters'
+  ] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', cafe_table);
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, authenticated', cafe_table);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dingzi_app') THEN
+      EXECUTE format('GRANT ALL ON TABLE public.%I TO dingzi_app', cafe_table);
+      EXECUTE format('DROP POLICY IF EXISTS dingzi_server_access ON public.%I', cafe_table);
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = cafe_table AND column_name = 'restaurant_id'
+      ) INTO has_restaurant_col;
+      IF has_restaurant_col AND cafe_table NOT IN ('staff_assignments') THEN
+        EXECUTE format(
+          'CREATE POLICY dingzi_server_access ON public.%I FOR ALL TO dingzi_app USING (public.dingzi_branch_allowed(restaurant_id)) WITH CHECK (public.dingzi_branch_allowed(restaurant_id))',
+          cafe_table
+        );
+      ELSE
+        EXECUTE format(
+          'CREATE POLICY dingzi_server_access ON public.%I FOR ALL TO dingzi_app USING (true) WITH CHECK (true)',
+          cafe_table
+        );
+      END IF;
+    END IF;
+  END LOOP;
+END $$;
 
 -- Enforce database-level tstzrange exclusion constraint against overlapping table reservations.
 DO $$

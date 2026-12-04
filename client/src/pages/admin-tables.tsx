@@ -363,7 +363,7 @@ export default function AdminTablesPage() {
                 <div
                   key={t.id}
                   className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${
-                    isSeated ? 'border-[#6236FF] bg-[#EFEAFF]/40' : 'bg-background'
+                    isSeated ? 'border-[#6236FF] bg-[#EFEAFF]/40 dark:bg-[#312959]/80' : 'bg-background'
                   }`}
                 >
                   <div>

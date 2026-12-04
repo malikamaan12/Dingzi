@@ -611,6 +611,7 @@ export default function AdminRestaurant() {
           </section>
 
           <VenueConfigStudio
+            key={cafe?.id || 'venue-new'}
             value={draft.venueConfig}
             currency={draft.currency}
             onChange={venueConfig => update({ venueConfig })}

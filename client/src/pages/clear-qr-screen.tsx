@@ -180,7 +180,7 @@ function ClearQrScreenInner() {
     const waitlistTag = tags.find(t => t.targetType === 'waitlist_join');
     if (activeTab === 'waitlist') {
       return {
-        url: waitlistTag ? smartTagUrl(waitlistTag.token, 'qr', origin) : `${publicBase}/menu/${restaurant.id}?tab=waitlist`,
+        url: waitlistTag ? smartTagUrl(waitlistTag.token, 'qr', origin) : `${publicBase}/menu/${restaurant.id}?action=waitlist`,
         titleEn: 'Join Walk-In Table Waitlist',
         titleAr: 'انضم لقائمة انتظار الطاولات',
         code: waitlistTag?.tagCode || 'WAITLIST',
@@ -188,7 +188,7 @@ function ClearQrScreenInner() {
     }
     if (activeTab === 'book') {
       return {
-        url: `${publicBase}/menu/${restaurant.id}?tab=book`,
+        url: `${publicBase}/menu/${restaurant.id}?action=reserve`,
         titleEn: 'Reserve a Dining Table',
         titleAr: 'احجز طاولتك مسبقاً',
         code: 'BOOK-TABLE',

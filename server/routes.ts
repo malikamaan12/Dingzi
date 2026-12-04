@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated, isSuperAdmin } from "./localAuth";
 import {
@@ -16,7 +16,7 @@ import { mountHospitalityRoutes } from './hospitalityRoutes';
 import { toPublicCafe } from './hospitality/helpers';
 import { loadPlatformConfig } from './hospitality/platformSettingsRoutes';
 import { mountPushRoutes } from './pushRoutes';
-import { insertCategorySchema, registrationSchema, staffAssignments, tenants, users, restaurants } from "@shared/schema";
+import { insertCategorySchema, registrationSchema, sessions, staffAssignments, tenants, users, restaurants } from "@shared/schema";
 import { db } from './db';
 import { rateLimit } from './httpSecurity';
 import { fromZodError } from "zod-validation-error";
@@ -281,6 +281,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         status: "suspended",
         suspensionReason: validatedData.reason,
       });
+      // Revoke active sessions tied to this suspended branch
+      const branchAssigns = await db
+        .select({ userId: staffAssignments.userId })
+        .from(staffAssignments)
+        .where(eq(staffAssignments.restaurantId, restaurant.id));
+      const revokeUserIds = new Set<string>([restaurant.userId, ...branchAssigns.map(a => a.userId)]);
+      await db.delete(sessions).where(sql`${sessions.sess}->>'cafeId' = ${restaurant.id}`);
+      for (const uid of Array.from(revokeUserIds)) {
+        await db.delete(sessions).where(sql`${sessions.sess}->>'userId' = ${uid}`);
+      }
       res.json(restaurant);
     } catch (error) {
       console.error("Error suspending restaurant:", safeError(error));

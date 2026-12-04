@@ -3,7 +3,8 @@ import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { isAuthenticated } from '../localAuth';
-import { authUser, getAccessibleBranches, getEffectiveStaffRole, getManagedCafe } from '../accessControl';
+import { rateLimit } from '../httpSecurity';
+import { authUser, getAccessibleBranches, getEffectiveCapabilities, getEffectiveStaffRole, getManagedCafe } from '../accessControl';
 import bcrypt from '../passwords';
 import { computeStationPinLookup, formatStationPinSecret } from '../pinSecurity';
 import {
@@ -232,7 +233,9 @@ export function mountTeamAndRbacRoutes(app: Express) {
   });
 
   // ===== PROVISION TENANT / BRANCH STAFF OR RECEPTION ACCOUNT =====
-  app.post('/api/hospitality/team', isAuthenticated, async (req: any, res, next) => {
+  const teamCredentialLimit = rateLimit(40, 15 * 60 * 1000, req => 'team-cred:' + ((req as any).user?.id || req.ip || 'anon'));
+
+  app.post('/api/hospitality/team', isAuthenticated, teamCredentialLimit, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
@@ -255,6 +258,7 @@ export function mountTeamAndRbacRoutes(app: Express) {
         .parse(req.body);
 
       const isTenantAdminOrHigher = callerRole === 'super_admin' || callerRole === 'tenant_owner';
+      const callerCaps = await getEffectiveCapabilities(req);
       if (!isTenantAdminOrHigher) {
         if (body.staffRole === 'tenant_owner' || body.staffRole === 'branch_manager') {
           return res.status(403).json({
@@ -265,6 +269,15 @@ export function mountTeamAndRbacRoutes(app: Express) {
           return res.status(403).json({
             message: 'Only a Tenant Admin can grant access across all tenant branches.',
           });
+        }
+        if (body.capabilities) {
+          for (const [k, v] of Object.entries(body.capabilities)) {
+            if (v === true && !(callerCaps as any)[k]) {
+              return res.status(403).json({
+                message: 'You cannot grant capabilities you do not hold.',
+              });
+            }
+          }
         }
       }
 
@@ -333,9 +346,74 @@ export function mountTeamAndRbacRoutes(app: Express) {
               { status: 409 },
             );
           }
+
+          // Guard against branch_manager escalating into tenant_owner or sibling branch_manager via PIN injection!
+          const existingTenantBranches = Array.from(validTenantBranchSet);
+          const existingUserAssignments = await tx
+            .select()
+            .from(staffAssignments)
+            .where(
+              and(
+                eq(staffAssignments.userId, user.id),
+                eq(staffAssignments.isActive, true),
+                or(
+                  ...(existingTenantBranches.length > 0 ? [inArray(staffAssignments.restaurantId, existingTenantBranches)] : []),
+                  and(isNull(staffAssignments.restaurantId), eq(staffAssignments.tenantId, tenant.id)),
+                ),
+              ),
+            )
+            .for('update');
+          const ownsAnyTenantBranch = await tx
+            .select({ id: restaurants.id })
+            .from(restaurants)
+            .where(and(eq(restaurants.userId, user.id), eq(restaurants.tenantId, tenant.id)))
+            .limit(1);
+
+          const existingTopRole = existingUserAssignments.reduce<StaffRole>(
+            (best, cur) =>
+              ROLE_RANK[cur.staffRole as StaffRole] > ROLE_RANK[best] ? (cur.staffRole as StaffRole) : best,
+            user.id === tenant.ownerUserId
+              ? 'tenant_owner'
+              : ownsAnyTenantBranch.length > 0
+                ? 'branch_manager'
+                : 'prep_barista',
+          );
+
+          if (!isTenantAdminOrHigher) {
+            if (
+              user.id === tenant.ownerUserId ||
+              ownsAnyTenantBranch.length > 0 ||
+              existingTopRole === 'tenant_owner' ||
+              existingTopRole === 'branch_manager'
+            ) {
+              throw Object.assign(
+                new Error('Only a Tenant Admin can modify Manager or Owner accounts.'),
+                { status: 403 },
+              );
+            }
+            const hasOutsideScope = existingUserAssignments.some(
+              a => !a.restaurantId || !callerAllowedSet.has(a.restaurantId),
+            );
+            if (hasOutsideScope) {
+              throw Object.assign(
+                new Error('This staff member works on branches outside your management scope.'),
+                { status: 403 },
+              );
+            }
+          }
+
+          // Enforce single active PIN per user per tenant by clearing previous PIN hashes when rotating/setting a new PIN
+          if (body.stationPin && existingUserAssignments.length > 0) {
+            await tx
+              .update(staffAssignments)
+              .set({ pinHash: null, pinLookupHash: null, pinTenantId: null, updatedAt: new Date() })
+              .where(inArray(staffAssignments.id, existingUserAssignments.map(a => a.id)));
+          }
+
           if (!user.tenantId) {
             await tx.update(users).set({ tenantId: tenant.id }).where(eq(users.id, user.id));
           }
+          await tx.delete(sessions).where(sql`${sessions.sess}->>'userId' = ${user.id}`);
         }
 
         let pinLookupHash: string | null = null;
@@ -443,7 +521,7 @@ export function mountTeamAndRbacRoutes(app: Express) {
   });
 
   // ===== SELF-SERVICE STAFF LIFECYCLE (ROLE, CAPABILITIES, FREEZE, PASSWORD, PIN) =====
-  app.patch('/api/hospitality/team/:userId', isAuthenticated, async (req: any, res, next) => {
+  app.patch('/api/hospitality/team/:userId', isAuthenticated, teamCredentialLimit, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
@@ -516,20 +594,49 @@ export function mountTeamAndRbacRoutes(app: Express) {
           'prep_barista',
         );
 
+        const callerCaps = await getEffectiveCapabilities(req);
+        const ownsTenantBranch = await tx
+          .select({ id: restaurants.id })
+          .from(restaurants)
+          .where(and(eq(restaurants.userId, targetUser.id), eq(restaurants.tenantId, tenant.id)))
+          .limit(1);
+        const isPrimaryOwner = targetUser.id === tenant.ownerUserId;
+
         if (!isTenantAdminOrHigher) {
-          if (currentTopRole === 'tenant_owner' || currentTopRole === 'branch_manager') {
+          if (
+            isPrimaryOwner ||
+            ownsTenantBranch.length > 0 ||
+            currentAssignments.length === 0 ||
+            currentTopRole === 'tenant_owner' ||
+            currentTopRole === 'branch_manager'
+          ) {
             throw Object.assign(new Error('Only a Tenant Admin can modify Manager or Owner accounts.'), {
               status: 403,
             });
+          }
+          if (
+            currentAssignments.some(a => !a.restaurantId || !callerAllowedSet.has(a.restaurantId))
+          ) {
+            throw Object.assign(
+              new Error('Only a Tenant Admin can modify staff assigned to other branches or tenant-wide.'),
+              { status: 403 },
+            );
           }
           if (body.staffRole === 'tenant_owner' || body.staffRole === 'branch_manager' || body.applyTenantWide) {
             throw Object.assign(new Error('Branch Managers can only assign Reception or Prep roles.'), {
               status: 403,
             });
           }
+          if (body.capabilities) {
+            for (const [k, v] of Object.entries(body.capabilities)) {
+              if (v === true && !(callerCaps as any)[k]) {
+                throw Object.assign(new Error('You cannot grant capabilities you do not hold.'), {
+                  status: 403,
+                });
+              }
+            }
+          }
         }
-
-        const isPrimaryOwner = targetUser.id === tenant.ownerUserId;
         if (isPrimaryOwner && body.accountStatus === 'frozen') {
           throw Object.assign(new Error('The primary Tenant Admin account cannot be frozen from Team Settings.'), {
             status: 400,
@@ -706,8 +813,42 @@ export function mountTeamAndRbacRoutes(app: Express) {
       await db.transaction(async tx => {
         await tx
           .update(staffAssignments)
-          .set({ isActive: false, pinLookupHash: null, updatedAt: new Date() })
+          .set({ isActive: false, pinLookupHash: null, pinTenantId: null, updatedAt: new Date() })
           .where(eq(staffAssignments.id, assignmentId));
+
+        // Preserve user's Station PIN onto any surviving active assignment in this tenant
+        const remaining = await tx
+          .select()
+          .from(staffAssignments)
+          .where(and(eq(staffAssignments.userId, target.userId), eq(staffAssignments.isActive, true)));
+
+        if (target.pinLookupHash && target.pinHash && remaining.length > 0 && !remaining.some(r => r.pinLookupHash)) {
+          await tx
+            .update(staffAssignments)
+            .set({
+              pinHash: target.pinHash,
+              pinLookupHash: target.pinLookupHash,
+              pinTenantId: target.pinTenantId || tenant.id,
+              updatedAt: new Date(),
+            })
+            .where(eq(staffAssignments.id, remaining[0].id));
+        }
+
+        // If the revoked user has 0 remaining assignments and owns 0 cafés/tenants, freeze & detach from tenant
+        const [ownedBranches, ownedT] = await Promise.all([
+          tx.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.userId, target.userId)).limit(1),
+          tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.ownerUserId, target.userId)).limit(1),
+        ]);
+        if (remaining.length === 0 && ownedBranches.length === 0 && ownedT.length === 0) {
+          await tx
+            .update(users)
+            .set({ accountStatus: 'frozen', tenantId: null, updatedAt: new Date() })
+            .where(and(eq(users.id, target.userId), ne(users.role, 'super_admin')));
+        } else {
+          // Bump updatedAt to immediately invalidate any previously signed upload URLs
+          await tx.update(users).set({ updatedAt: new Date() }).where(eq(users.id, target.userId));
+        }
+
         await tx.delete(sessions).where(sql`${sessions.sess}->>'userId' = ${target.userId}`);
       });
 

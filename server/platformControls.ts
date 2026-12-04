@@ -29,8 +29,9 @@ async function mediaForCafe(url: string, cafeOwner: string, actorId: string) {
 export function mountPlatformControls(app: Express) {
   const credentialLimit = rateLimit(30, 60 * 60 * 1000, req => (req as any).user.id);
   app.use((req, res, next) => {
-    const provisioning = req.method === 'POST' && /^\/api\/super-admin\/(users|restaurants)$/.test(req.path);
-    const passwordChange = req.method === 'PUT' && (/^\/api\/super-admin\/restaurants\/[^/]+\/password$/.test(req.path) || /^\/api\/super-admin\/users\/[^/]+$/.test(req.path) && req.body?.password !== undefined);
+    const cleanPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+    const provisioning = req.method === 'POST' && /^\/api\/super-admin\/(users|restaurants)$/.test(cleanPath);
+    const passwordChange = req.method === 'PUT' && (/^\/api\/super-admin\/restaurants\/[^/]+\/password$/.test(cleanPath) || /^\/api\/super-admin\/users\/[^/]+$/.test(cleanPath) && req.body?.password !== undefined);
     return provisioning || passwordChange ? credentialLimit(req, res, next) : next();
   });
   app.post('/api/super-admin/users', isSuperAdmin, async (req: any, res, next) => {

@@ -182,6 +182,7 @@ export function SuperAdminVenueMenuTab({ restaurantId, currency, categories, men
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={`Edit category ${category.title}`}
                       onClick={() => {
                         setCategoryFormData({ title: category.title, order: category.order });
                         setCategoryDialog({ open: true, category });
@@ -193,6 +194,7 @@ export function SuperAdminVenueMenuTab({ restaurantId, currency, categories, men
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={`Delete category ${category.title}`}
                       onClick={() => setDeleteCategoryId(category.id)}
                       data-testid={`button-delete-category-${category.id}`}
                     >
@@ -263,6 +265,7 @@ export function SuperAdminVenueMenuTab({ restaurantId, currency, categories, men
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={`Edit menu item ${item.name}`}
                       onClick={() => {
                         setMenuItemFormData({
                           name: item.name,
@@ -281,6 +284,7 @@ export function SuperAdminVenueMenuTab({ restaurantId, currency, categories, men
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={`Delete menu item ${item.name}`}
                       onClick={() => setDeleteMenuItemId(item.id)}
                       data-testid={`button-delete-item-${item.id}`}
                     >

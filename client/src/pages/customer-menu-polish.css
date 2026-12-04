@@ -7,6 +7,14 @@
   padding: 0 20px max(32px, env(safe-area-inset-bottom));
 }
 
+.guest-menu.guest-simple[dir="rtl"],
+.guest-menu.guest-live.guest-simple[dir="rtl"],
+.guest-glass-detail.guest-detail[dir="rtl"],
+.guest-filter-panel.guest-filter-panel[dir="rtl"] {
+  font-family: 'IBM Plex Sans Arabic', 'Inter', system-ui, sans-serif;
+  line-height: 1.72;
+}
+
 .guest-simple .guest-atmosphere {
   display: none !important;
 }
@@ -613,6 +621,6 @@
 
   .guest-quick-add-slot {
     inset-block-end: 10px;
-    inset-inline-end: -4px;
+    inset-inline-end: 4px;
   }
 }

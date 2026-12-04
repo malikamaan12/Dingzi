@@ -40,7 +40,7 @@
   "durable_objects": {
     "bindings": [{ "name": "BRANCH_HUB", "class_name": "BranchRealtimeDO", "script_name": "dingzi-staff" }]
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.1 } }
   // Bind a NEW Cloudflare account_id and Hyperdrive ID using scripts/configure-cloud.mjs.
   // Never connect this project to the legacy Cafe Menu account or database.
 }

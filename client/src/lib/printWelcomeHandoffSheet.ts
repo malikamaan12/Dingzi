@@ -166,7 +166,7 @@ export async function buildWelcomeHandoffHtml(data: WelcomeHandoffSheetInput): P
 </head>
 <body>
   <div class="toolbar no-print">
-    <button class="btn" onclick="window.print()">Print / Save as PDF</button>
+    <button class="btn" id="dingzi-print-btn" type="button">Print / Save as PDF</button>
   </div>
 
   <header class="hero">
@@ -250,6 +250,11 @@ export async function printWelcomeHandoffSheet(data: WelcomeHandoffSheetInput): 
   win.document.open();
   win.document.write(html);
   win.document.close();
+  win.document.getElementById('dingzi-print-btn')?.addEventListener('click', () => {
+    try {
+      win.print();
+    } catch {}
+  });
   win.focus();
   window.setTimeout(() => {
     try {

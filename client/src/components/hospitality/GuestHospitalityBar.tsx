@@ -30,6 +30,7 @@ import {
   partySizeOptionsForVenue,
   resolveVenueConfig,
 } from '@shared/venueConfig';
+import { safeExternalHttpUrl } from '@shared/safeUrl';
 import type { PublicCafe, PublicHospitalityConfig } from '@shared/schema';
 
 export interface GuestCartItem {
@@ -70,7 +71,7 @@ export default function GuestHospitalityBar({
   const partyOptions = partySizeOptionsForVenue(venueCfg.maxPartySize);
   const currencyDisplay = formatCurrencyForLocale(restaurant.currency, language, venueCfg.currencySymbolAr);
   const cafeDisplayName = localizedEntityText(language, restaurant.name, restaurant.nameAr, label);
-  const savedProfile = readGuestProfile();
+  const [savedProfile] = useState(() => readGuestProfile());
 
   const [pagerOpen, setPagerOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -83,7 +84,18 @@ export default function GuestHospitalityBar({
   const [lookupCode, setLookupCode] = useState('');
   const [lookupError, setLookupError] = useState('');
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const [todayIso] = useState(() => {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: restaurant.timezone || 'Asia/Qatar',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  });
   const [resDate, setResDate] = useState(todayIso);
   const [resParty, setResParty] = useState(2);
   const [resZone, setResZone] = useState('');
@@ -263,7 +275,12 @@ export default function GuestHospitalityBar({
         return;
       }
       if (data.checkout?.checkoutMode === 'hosted_redirect') {
-        window.location.href = data.checkout.checkoutUrl;
+        const safeUrl = safeExternalHttpUrl(data.checkout.checkoutUrl, { requireHttps: true });
+        if (safeUrl) {
+          window.location.href = safeUrl;
+          return;
+        }
+        setResError('Invalid payment checkout redirect URL configured for this branch.');
         return;
       }
 
@@ -450,7 +467,12 @@ export default function GuestHospitalityBar({
         return;
       }
       if (data.checkout?.checkoutMode === 'hosted_redirect') {
-        window.location.href = data.checkout.checkoutUrl;
+        const safeUrl = safeExternalHttpUrl(data.checkout.checkoutUrl, { requireHttps: true });
+        if (safeUrl) {
+          window.location.href = safeUrl;
+          return;
+        }
+        setOrderError('Invalid payment checkout redirect URL configured for this branch.');
         return;
       }
       setCart([]);
@@ -520,6 +542,8 @@ export default function GuestHospitalityBar({
       : '';
 
   async function handleAggregatorClick(agg: any) {
+    const safeUrl = safeExternalHttpUrl(agg.url);
+    if (!safeUrl) return;
     try {
       void fetch('/api/public/aggregator-click', {
         method: 'POST',
@@ -532,7 +556,7 @@ export default function GuestHospitalityBar({
         }),
       });
     } catch {}
-    window.open(agg.url, '_blank', 'noopener,noreferrer');
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
   }
 
   return (
@@ -559,9 +583,10 @@ export default function GuestHospitalityBar({
             <button
               type="button"
               onClick={() => setCurbsideOpen(true)}
-              className="px-2.5 py-1 rounded-lg bg-[#C8FF42] text-[#17132E] font-extrabold cursor-pointer"
+              className="min-h-11 px-3 py-1.5 rounded-lg bg-[#C8FF42] text-[#17132E] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              Check In Car →
+              <span>{t('Check In Car')}</span>
+              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" aria-hidden="true" />
             </button>
           )}
         </div>

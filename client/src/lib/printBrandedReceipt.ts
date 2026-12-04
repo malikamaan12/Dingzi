@@ -79,7 +79,7 @@ export function resolveBrandReceiptPalette(
   return base;
 }
 
-function escapeHtml(raw: string | null | undefined): string {
+export function escapeHtml(raw: string | null | undefined): string {
   return String(raw || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -323,12 +323,13 @@ export function printHtmlSlip(html: string) {
   iframe.setAttribute('aria-hidden', 'true');
   document.body.appendChild(iframe);
 
+  let cleaned = false;
   const cleanup = () => {
-    window.setTimeout(() => {
-      try {
-        document.body.removeChild(iframe);
-      } catch {}
-    }, 1500);
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      document.body.removeChild(iframe);
+    } catch {}
   };
 
   const doc = iframe.contentWindow?.document;
@@ -340,11 +341,15 @@ export function printHtmlSlip(html: string) {
   doc.write(html);
   doc.close();
 
+  const cw = iframe.contentWindow;
+  cw.addEventListener('afterprint', cleanup, { once: true });
+  window.setTimeout(cleanup, 60_000);
+
   window.setTimeout(() => {
     try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } finally {
+      cw.focus();
+      cw.print();
+    } catch {
       cleanup();
     }
   }, 350);
@@ -366,6 +371,8 @@ export function downloadBrandedReceiptHtml(params: {
   const a = document.createElement('a');
   a.href = url;
   a.download = `${slug}-receipt-${params.order.orderNumber}.html`;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
 }

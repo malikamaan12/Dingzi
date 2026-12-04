@@ -318,7 +318,7 @@ export default function Login() {
             <Link
               href="/apply"
               data-testid="link-partner-apply"
-              className="text-[#4B1FE0] font-semibold hover:underline cursor-pointer"
+              className="text-[#4B1FE0] dark:text-[#C8FF42] font-semibold hover:underline cursor-pointer"
             >
               Request turnkey onboarding
             </Link>

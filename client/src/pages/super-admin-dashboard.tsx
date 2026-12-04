@@ -268,7 +268,7 @@ function PauseVenueDialog({
             <Link
               href={`/super-admin/restaurant/${restaurant.id}?tab=lifecycle`}
               onClick={() => onOpenChange(false)}
-              className="text-[#4B1FE0] font-semibold underline"
+              className="text-[#4B1FE0] dark:text-[#C8FF42] font-semibold underline"
             >
               Lifecycle &amp; Offboarding
             </Link>
@@ -1043,6 +1043,10 @@ export default function SuperAdminDashboard() {
       {qrRestaurant && (
         <Dialog open={!!qrRestaurant} onOpenChange={open => !open && setQrRestaurant(null)}>
           <DialogContent className="max-w-lg rounded-3xl">
+            <DialogHeader className="sr-only">
+              <DialogTitle>Permanent Menu QR for {qrRestaurant.name}</DialogTitle>
+              <DialogDescription>Download or print the permanent digital menu QR code.</DialogDescription>
+            </DialogHeader>
             <PermanentMenuQR key={qrRestaurant.id} restaurant={qrRestaurant} />
           </DialogContent>
         </Dialog>

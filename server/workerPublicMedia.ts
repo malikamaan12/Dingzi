@@ -10,8 +10,14 @@ export function publicMediaId(request: Request) {
 function photoCache() { return (caches as unknown as { default: Cache }).default; }
 function cacheKey(request: Request) { return new Request(new URL(request.url).origin + new URL(request.url).pathname); }
 export async function cachedPublicMedia(request: Request) {
-  if (request.headers.has('Range')) return undefined;
-  const cached = await photoCache().match(cacheKey(request));
+  // Pass original request (including Range) to Cache API so Cloudflare natively slices 206 responses from cached 200 objects
+  const matchReq = request.headers.has('Range')
+    ? new Request(new URL(request.url).origin + new URL(request.url).pathname, {
+        method: request.method,
+        headers: { Range: request.headers.get('Range')! },
+      })
+    : cacheKey(request);
+  const cached = await photoCache().match(matchReq);
   if (!cached) return undefined;
   return new Response(request.method === 'HEAD' ? null : cached.body, cached);
 }

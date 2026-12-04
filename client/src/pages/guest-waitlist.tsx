@@ -55,10 +55,11 @@ function GuestWaitlistContent() {
     enabled: Boolean(token),
     queryKey: ['/api/public/waitlist-ticket', token],
     queryFn: async () => {
-      const claimQuery = !claimedOnce ? '?claim=1' : '';
-      if (!claimedOnce) setClaimedOnce(true);
+      const shouldClaim = !claimedOnce;
+      const claimQuery = shouldClaim ? '?claim=1' : '';
       const res = await fetch(`/api/public/waitlist-ticket/${token}${claimQuery}`);
       if (!res.ok) throw new Error('Waitlist entry not found');
+      if (shouldClaim) setClaimedOnce(true);
       return res.json();
     },
     refetchInterval: 4000,

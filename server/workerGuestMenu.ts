@@ -2,20 +2,23 @@ import type { Client } from 'pg';
 
 const guestSnapshot = `
 WITH cafe AS (
-  SELECT id, name, name_ar AS "nameAr", slug, custom_domain AS "customDomain", theme, brand_accent_hex AS "brandAccentHex", currency, timezone,
-    logo_url AS "logoUrl", cover_media_url AS "coverMediaUrl", cover_media_type AS "coverMediaType",
-    cuisine_type AS "cuisineType", cuisine_type_ar AS "cuisineTypeAr",
-    address, address_ar AS "addressAr", phone,
-    opening_hours AS "openingHours", opening_hours_ar AS "openingHoursAr",
-    open_time AS "openTime", close_time AS "closeTime",
-    venue_config AS "venueConfig",
-    ordering_mode AS "orderingMode", payment_gateway AS "paymentGateway",
-    google_maps_review_url AS "googleMapsReviewUrl", reservations_enabled AS "reservationsEnabled",
-    waitlist_enabled AS "waitlistEnabled", drive_thru_enabled AS "driveThruEnabled",
-    pager_mini_game_enabled AS "pagerMiniGameEnabled", slot_interval_mins AS "slotIntervalMins",
-    default_turn_duration_mins AS "defaultTurnDurationMins",
-    reservation_deposit_amount::text AS "reservationDepositAmount"
-  FROM restaurants WHERE id = $1 AND status = 'active' AND hidden = false
+  SELECT r.id, r.name, r.name_ar AS "nameAr", r.slug, r.custom_domain AS "customDomain", r.theme, r.brand_accent_hex AS "brandAccentHex", r.currency, r.timezone,
+    r.logo_url AS "logoUrl", r.cover_media_url AS "coverMediaUrl", r.cover_media_type AS "coverMediaType",
+    r.cuisine_type AS "cuisineType", r.cuisine_type_ar AS "cuisineTypeAr",
+    r.address, r.address_ar AS "addressAr", r.phone,
+    r.opening_hours AS "openingHours", r.opening_hours_ar AS "openingHoursAr",
+    r.open_time AS "openTime", r.close_time AS "closeTime",
+    r.venue_config AS "venueConfig",
+    r.ordering_mode AS "orderingMode", r.payment_gateway AS "paymentGateway",
+    r.google_maps_review_url AS "googleMapsReviewUrl", r.reservations_enabled AS "reservationsEnabled",
+    r.waitlist_enabled AS "waitlistEnabled", r.drive_thru_enabled AS "driveThruEnabled",
+    r.pager_mini_game_enabled AS "pagerMiniGameEnabled", r.slot_interval_mins AS "slotIntervalMins",
+    r.default_turn_duration_mins AS "defaultTurnDurationMins",
+    r.reservation_deposit_amount::text AS "reservationDepositAmount"
+  FROM restaurants r
+  LEFT JOIN tenants t ON t.id = r.tenant_id
+  WHERE r.id = $1 AND r.status = 'active' AND r.hidden = false
+    AND (t.id IS NULL OR (t.status = 'active' AND t.subscription_status <> 'cancelled'))
 ), cats AS (
   SELECT c.id, c.restaurant_id AS "restaurantId", c.title, c.title_ar AS "titleAr",
     c.menu_group AS "menuGroup", c.is_visible AS "isVisible",

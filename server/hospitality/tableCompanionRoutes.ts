@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { storage } from '../storage';
@@ -18,7 +18,7 @@ import {
   type OrderLineItem,
 } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
-import { branchLocalDate, toPublicCafe } from './helpers';
+import { branchLocalDate, branchLocalDayBounds, isVenuePubliclyActive, toPublicCafe, toPublicOrderSummary } from './helpers';
 
 const REQUEST_LABELS: Record<(typeof tableServiceRequestTypes)[number], string> = {
   call_server: 'Server Requested',
@@ -32,12 +32,12 @@ export function mountTableCompanionRoutes(app: Express) {
     try {
       const restaurantId = z.string().uuid().parse(req.params.restaurantId);
       const rawTable = String(req.query.table || '').trim();
-      if (!rawTable || rawTable.length > 40) {
+      if (!rawTable || rawTable.length > 40 || !/^(?:T-?\d+|[A-Z0-9_-]{1,16})$/i.test(rawTable)) {
         return res.status(400).json({ message: 'Missing or invalid table code' });
       }
 
       const restaurant = await storage.getRestaurantById(restaurantId);
-      if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+      if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
         return res.status(404).json({ message: 'Venue unavailable' });
       }
 
@@ -84,18 +84,20 @@ export function mountTableCompanionRoutes(app: Express) {
         Array.isArray(o.lineItems) ? o.lineItems : [],
       );
       const subtotalCents = openOrders.reduce((sum, o) => sum + Math.round(Number(o.subtotal) * 100), 0);
-      const feeSummary = computeOrderTotalsWithVenueFees(subtotalCents, cfg);
+      const discountCents = openOrders.reduce((sum, o) => sum + Math.round(Number(o.discountAmount || 0) * 100), 0);
+      const feeSummary = computeOrderTotalsWithVenueFees(subtotalCents, cfg, discountCents);
 
       res.json({
         tableCode: normalizedTable,
         restaurant: toPublicCafe(restaurant),
-        orders: openOrders,
+        orders: openOrders.map(toPublicOrderSummary),
         tickets: linkedTickets,
         openRequests,
         tabSummary: {
           roundsCount: openOrders.length,
           itemsCount: combinedLines.reduce((sum, l) => sum + (l.quantity || 0), 0),
           subtotal: feeSummary.subtotal,
+          discountAmount: feeSummary.discountAmount,
           taxAmount: feeSummary.taxAmount,
           serviceChargeAmount: feeSummary.serviceChargeAmount,
           total: openOrders.reduce((sum, o) => sum + Number(o.total), 0).toFixed(2),
@@ -125,7 +127,7 @@ export function mountTableCompanionRoutes(app: Express) {
           .parse(req.body);
 
         const restaurant = await storage.getRestaurantById(restaurantId);
-        if (!restaurant || restaurant.hidden || restaurant.status !== 'active') {
+        if (!restaurant || !(await isVenuePubliclyActive(restaurant))) {
           return res.status(404).json({ message: 'Venue unavailable' });
         }
 
@@ -138,9 +140,11 @@ export function mountTableCompanionRoutes(app: Express) {
           .where(and(eq(diningTables.restaurantId, restaurantId), eq(diningTables.isActive, true)));
         if (branchTables.length > 0) {
           const matched = branchTables.find(t => t.tableCode.toUpperCase() === normalizedTable);
-          if (!matched && !/^T-?\d+|[A-Z0-9_-]{1,16}$/i.test(normalizedTable)) {
+          if (!matched && !/^(?:T-?\d+|[A-Z0-9_-]{1,16})$/i.test(normalizedTable)) {
             return res.status(400).json({ message: 'Invalid table code for this branch' });
           }
+        } else if (!/^(?:T-?\d+|[A-Z0-9_-]{1,16})$/i.test(normalizedTable)) {
+          return res.status(400).json({ message: 'Invalid table code format' });
         }
 
         const [existingOpen] = await db
@@ -245,41 +249,72 @@ export function mountTableCompanionRoutes(app: Express) {
     }
   });
 
-  // Staff: 1-Click Settle Running Dine-In Table Tab (all open rounds on a table)
+  // Staff: 1-Click Settle Running Dine-In Table Tab (all open rounds on a table with optimistic total check)
   app.post('/api/hospitality/table-tab/settle', isAuthenticated, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
-      const { tableCode } = z
-        .object({ tableCode: z.string().trim().min(1).max(40) })
+      const body = z
+        .object({
+          tableCode: z.string().trim().min(1).max(40),
+          orderIds: z.array(z.string().uuid()).min(1).max(50).optional(),
+          expectedTotal: z.union([z.number(), z.string()]).optional(),
+        })
         .strict()
         .parse(req.body);
-      const normalized = tableCode.toUpperCase();
+      const normalized = body.tableCode.toUpperCase();
       const now = new Date();
+      const since = new Date(Date.now() - 18 * 60 * 60 * 1000);
 
-      const settledOrders = await db
-        .update(guestOrders)
-        .set({ paymentStatus: 'paid', paidAt: now })
-        .where(
-          and(
-            eq(guestOrders.restaurantId, cafe.id),
-            eq(guestOrders.channel, 'dine_in'),
-            eq(guestOrders.paymentStatus, 'pay_at_venue'),
-            sql`upper(${guestOrders.tableCode}) = ${normalized}`,
-          ),
-        )
-        .returning();
+      const settledOrders = await db.transaction(async tx => {
+        const openRows = await tx
+          .select()
+          .from(guestOrders)
+          .where(
+            and(
+              eq(guestOrders.restaurantId, cafe.id),
+              eq(guestOrders.channel, 'dine_in'),
+              eq(guestOrders.paymentStatus, 'pay_at_venue'),
+              gte(guestOrders.createdAt, since),
+              sql`upper(${guestOrders.tableCode}) = ${normalized}`,
+              ...(body.orderIds ? [inArray(guestOrders.id, body.orderIds)] : []),
+            ),
+          )
+          .for('update');
 
-      await db
-        .update(tableServiceRequests)
-        .set({ status: 'resolved', resolvedAt: now })
-        .where(
-          and(
-            eq(tableServiceRequests.restaurantId, cafe.id),
-            eq(tableServiceRequests.status, 'open'),
-            sql`upper(${tableServiceRequests.tableCode}) = ${normalized}`,
-          ),
-        );
+        if (body.expectedTotal !== undefined && String(body.expectedTotal).trim() !== '') {
+          const expectedCents = Math.round(Number(body.expectedTotal) * 100);
+          const actualCents = openRows.reduce((s, o) => s + Math.round(Number(o.total) * 100), 0);
+          if (!Number.isFinite(expectedCents) || Math.abs(actualCents - expectedCents) > 1) {
+            throw Object.assign(
+              new Error(`Table ${normalized} tab changed to ${(actualCents / 100).toFixed(2)} ${cafe.currency}. Refresh before settling.`),
+              { status: 409 },
+            );
+          }
+        }
+
+        if (!openRows.length) return [];
+
+        const idsToSettle = openRows.map(o => o.id);
+        const updated = await tx
+          .update(guestOrders)
+          .set({ paymentStatus: 'paid', paidAt: now })
+          .where(and(eq(guestOrders.restaurantId, cafe.id), inArray(guestOrders.id, idsToSettle)))
+          .returning();
+
+        await tx
+          .update(tableServiceRequests)
+          .set({ status: 'resolved', resolvedAt: now })
+          .where(
+            and(
+              eq(tableServiceRequests.restaurantId, cafe.id),
+              eq(tableServiceRequests.status, 'open'),
+              sql`upper(${tableServiceRequests.tableCode}) = ${normalized}`,
+            ),
+          );
+
+        return updated;
+      });
 
       publishRealtimeEvent([`branch:${cafe.id}`], {
         type: 'table.tab_settled',
@@ -288,12 +323,13 @@ export function mountTableCompanionRoutes(app: Express) {
       });
 
       res.json({ tableCode: normalized, settledOrders });
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.status) return res.status(e.status).json({ message: e.message });
       next(e);
     }
   });
 
-  // Staff: End-of-Day Z-Report & Accounting Settlement Summary
+  // Staff: End-of-Day Z-Report & Accounting Settlement Summary (SQL-filtered by branch-local day, exact cent reconciliation)
   app.get('/api/hospitality/z-report', isAuthenticated, async (req: any, res, next) => {
     try {
       const cafe = await getManagedCafe(req);
@@ -303,42 +339,86 @@ export function mountTableCompanionRoutes(app: Express) {
           ? req.query.date
           : branchLocalDate(cafe.timezone);
 
-      const [allOrders, allTickets] = await Promise.all([
-        db.select().from(guestOrders).where(eq(guestOrders.restaurantId, cafe.id)),
-        db.select().from(pagerTickets).where(eq(pagerTickets.restaurantId, cafe.id)),
+      const { startUtc, endUtc } = branchLocalDayBounds(targetDate, cafe.timezone);
+
+      const [dayOrders, dayTickets] = await Promise.all([
+        db
+          .select()
+          .from(guestOrders)
+          .where(
+            and(
+              eq(guestOrders.restaurantId, cafe.id),
+              eq(guestOrders.isTest, false),
+              or(
+                and(gte(guestOrders.createdAt, startUtc), lt(guestOrders.createdAt, endUtc)),
+                and(gte(guestOrders.paidAt, startUtc), lt(guestOrders.paidAt, endUtc)),
+                and(gte(guestOrders.refundedAt, startUtc), lt(guestOrders.refundedAt, endUtc)),
+              ),
+            ),
+          ),
+        db
+          .select()
+          .from(pagerTickets)
+          .where(and(eq(pagerTickets.restaurantId, cafe.id), eq(pagerTickets.ticketDate, targetDate))),
       ]);
 
-      const formatDay = (d: Date) => {
-        try {
-          return new Intl.DateTimeFormat('en-CA', {
-            timeZone: cafe.timezone || 'Asia/Qatar',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-          }).format(d);
-        } catch {
-          return d.toISOString().slice(0, 10);
-        }
+      const inWindow = (dt?: Date | string | null) => {
+        if (!dt) return false;
+        const ms = new Date(dt).getTime();
+        return ms >= startUtc.getTime() && ms < endUtc.getTime();
       };
 
-      const dayOrders = allOrders.filter(o => formatDay(new Date(o.createdAt)) === targetDate);
-      const dayTickets = allTickets.filter(t => t.ticketDate === targetDate);
-
-      const paidOrders = dayOrders.filter(o => o.paymentStatus === 'paid');
-      const unpaidOrders = dayOrders.filter(o => o.paymentStatus === 'pay_at_venue');
+      const createdToday = dayOrders.filter(o => inWindow(o.createdAt));
+      const paidOrders = dayOrders.filter(
+        o => o.paymentStatus === 'paid' && (inWindow(o.paidAt) || (!o.paidAt && inWindow(o.createdAt))),
+      );
+      const unpaidOrders = createdToday.filter(o => o.paymentStatus === 'pay_at_venue');
       const refundedOrders = dayOrders.filter(
-        o => o.paymentStatus === 'refunded' || Number(o.refundedAmount || 0) > 0,
+        o =>
+          (o.paymentStatus === 'refunded' || Number(o.refundedAmount || 0) > 0) &&
+          (inWindow(o.refundedAt) || (!o.refundedAt && inWindow(o.createdAt))),
       );
 
       const cfg = resolveVenueConfig(cafe.venueConfig);
       let netSubtotalCents = 0;
+      let taxCollectedCents = 0;
+      let serviceCollectedCents = 0;
       let grossPaidCents = 0;
+      let discountTotalCents = 0;
+
       for (const o of paidOrders) {
-        const partialRefundCents = Math.round(Number(o.refundedAmount || 0) * 100);
-        netSubtotalCents += Math.max(0, Math.round(Number(o.subtotal) * 100) - partialRefundCents);
-        grossPaidCents += Math.max(0, Math.round(Number(o.total) * 100) - partialRefundCents);
+        const orderTotalCents = Math.round(Number(o.total || 0) * 100);
+        const partialRefundCents = Math.min(orderTotalCents, Math.round(Number(o.refundedAmount || 0) * 100));
+        const netOrderCents = Math.max(0, orderTotalCents - partialRefundCents);
+        const orderDiscountCents = Math.round(Number(o.discountAmount || 0) * 100);
+        discountTotalCents += orderDiscountCents;
+
+        const storedTaxCents = Math.round(Number(o.taxAmount || 0) * 100);
+        const storedServiceCents = Math.round(Number(o.serviceChargeAmount || 0) * 100);
+        let baseTaxCents = storedTaxCents;
+        let baseServiceCents = storedServiceCents;
+        if (baseTaxCents === 0 && baseServiceCents === 0 && (cfg.taxPercent > 0 || cfg.serviceChargePercent > 0)) {
+          const derived = computeOrderTotalsWithVenueFees(
+            Math.round(Number(o.subtotal || 0) * 100),
+            cfg,
+            orderDiscountCents,
+          );
+          if (Math.abs(Math.round(Number(derived.total) * 100) - orderTotalCents) <= 2) {
+            baseTaxCents = Math.round(Number(derived.taxAmount) * 100);
+            baseServiceCents = Math.round(Number(derived.serviceChargeAmount) * 100);
+          }
+        }
+
+        const ratio = orderTotalCents > 0 ? netOrderCents / orderTotalCents : 0;
+        const proratedTax = Math.round(baseTaxCents * ratio);
+        const proratedService = Math.round(baseServiceCents * ratio);
+        const proratedSub = Math.max(0, netOrderCents - proratedTax - proratedService);
+
+        netSubtotalCents += proratedSub;
+        taxCollectedCents += proratedTax;
+        serviceCollectedCents += proratedService;
+        grossPaidCents += netOrderCents;
       }
-      const feeSplit = computeOrderTotalsWithVenueFees(netSubtotalCents, cfg);
 
       const byChannel: Record<string, { count: number; total: string }> = {};
       for (const o of paidOrders) {
@@ -367,16 +447,17 @@ export function mountTableCompanionRoutes(app: Express) {
         venueName: cafe.name,
         currency: cafe.currency,
         regNumber: cfg.receiptRegNumber || null,
-        ordersCount: dayOrders.length,
+        ordersCount: createdToday.length,
         paidCount: paidOrders.length,
         unpaidCount: unpaidOrders.length,
         refundedCount: refundedOrders.length,
+        discountTotal: (discountTotalCents / 100).toFixed(2),
         netSubtotal: (netSubtotalCents / 100).toFixed(2),
         taxLabel: cfg.taxLabel,
         taxPercent: cfg.taxPercent,
-        taxCollected: feeSplit.taxAmount,
+        taxCollected: (taxCollectedCents / 100).toFixed(2),
         serviceChargePercent: cfg.serviceChargePercent,
-        serviceCollected: feeSplit.serviceChargeAmount,
+        serviceCollected: (serviceCollectedCents / 100).toFixed(2),
         grossPaidTotal: (grossPaidCents / 100).toFixed(2),
         unpaidOpenTotal: unpaidOrders.reduce((s, o) => s + Number(o.total), 0).toFixed(2),
         refundedTotal: refundedOrders

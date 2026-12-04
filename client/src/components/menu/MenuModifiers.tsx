@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { Layers3 } from 'lucide-react';
 import { useMenuLanguage } from '@/lib/menuLanguage';
 import { reconcileModifierSelections, type MenuModifierSelections } from '@shared/menuCustomization';
+import { formatCurrencyForLocale } from '@shared/venueConfig';
 import type { MenuItem } from '@shared/schema';
 import './menu-modifiers.css';
 
@@ -12,7 +13,7 @@ export default function MenuModifiers({ item, currency, selected, setSelected }:
   const groups = item.modifierGroups;
   const valid = reconcileModifierSelections(groups, selected);
   const text = (english: string, arabic?: string) => language === 'ar' && arabic?.trim() ? arabic : label(english);
-  const currencyLabel = language === 'ar' ? ({ QAR: 'ر.ق', SAR: 'ر.س', AED: 'د.إ' }[currency] || currency) : currency;
+  const currencyLabel = formatCurrencyForLocale(currency, language);
   const amount = (value: string, extra = false) => <span className="guest-modifier-price"><bdi dir="ltr">{extra ? '+ ' : ''}{Number(value).toFixed(2)}</bdi> <small>{currencyLabel}</small></span>;
   function choose(groupId: string, optionId: string, checked: boolean) {
     const group = groups.find(group => group.id === groupId);

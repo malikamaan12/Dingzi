@@ -127,7 +127,9 @@ export function DingziWordmark({
       className={`inline-flex items-center gap-2.5 select-none p-1 ${className}`.trim()}
     >
       <DingziMark size={size} />
+      <span className="sr-only">dingzi</span>
       <span
+        aria-hidden="true"
         style={{ letterSpacing: '-0.03em' }}
         className={`font-display font-extrabold text-2xl leading-none lowercase inline-flex items-baseline ${textClass}`}
       >

@@ -44,6 +44,7 @@ export function QrNfcScannerModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
+  const scanBusyRef = useRef(false);
   const nfcStopRef = useRef<(() => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -59,7 +60,9 @@ export function QrNfcScannerModal({
 
   const activeBranchId = restaurantId || selectedVenueId || venues?.[0]?.id || '';
   const activeBranchName =
-    restaurantName || venues?.find(v => v.id === activeBranchId)?.name || 'Dingzi Venue';
+    restaurantName || venues?.find(v => v.id === activeBranchId)?.name || 'dingzi Venue';
+  const activeBranchRef = useRef({ id: activeBranchId, name: activeBranchName });
+  activeBranchRef.current = { id: activeBranchId, name: activeBranchName };
 
   const stopHardware = useCallback(() => {
     if (scanTimerRef.current !== null) {
@@ -94,7 +97,9 @@ export function QrNfcScannerModal({
       }
 
       if (parsed.kind === 'code') {
-        if (!activeBranchId) {
+        const branchId = activeBranchRef.current.id;
+        const branchName = activeBranchRef.current.name;
+        if (!branchId) {
           setErrorMsg('Select a venue first to look up this code.');
           return;
         }
@@ -103,7 +108,7 @@ export function QrNfcScannerModal({
           const pagerRes = await fetch('/api/public/pager/lookup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ restaurantId: activeBranchId, ticketCode: parsed.code }),
+            body: JSON.stringify({ restaurantId: branchId, ticketCode: parsed.code }),
           });
           if (pagerRes.ok) {
             const data = await pagerRes.json();
@@ -114,8 +119,8 @@ export function QrNfcScannerModal({
                 kind: 'pager',
                 trackingToken: data.trackingToken,
                 code: data.ticketCode,
-                restaurantId: activeBranchId,
-                restaurantName: activeBranchName,
+                restaurantId: branchId,
+                restaurantName: branchName,
               });
               navigate(`/pager/${data.trackingToken}`);
               return;
@@ -127,7 +132,7 @@ export function QrNfcScannerModal({
           }
 
           const tagRes = await apiRequest('POST', '/api/public/tag/lookup', {
-            restaurantId: activeBranchId,
+            restaurantId: branchId,
             code: parsed.code,
           });
           const tagData = await tagRes.json();
@@ -146,9 +151,9 @@ export function QrNfcScannerModal({
         return;
       }
 
-      setErrorMsg('Unrecognized QR or NFC tag. Scan a Dingzi table, bay, menu, or pager coaster.');
+      setErrorMsg('Unrecognized QR or NFC tag. Scan a dingzi table, bay, menu, or pager coaster.');
     },
-    [activeBranchId, activeBranchName, navigate, onOpenChange, stopHardware],
+    [navigate, onOpenChange, stopHardware],
   );
 
   const startCamera = useCallback(async () => {
@@ -175,16 +180,23 @@ export function QrNfcScannerModal({
       }
 
       if (caps.hasBarcodeDetector) {
+        scanBusyRef.current = false;
         scanTimerRef.current = window.setInterval(async () => {
+          if (scanBusyRef.current) return;
           const v = videoRef.current;
           if (!v || v.readyState < 2) return;
-          const decoded = await decodeQrFromSource(v);
-          if (decoded) {
-            if (scanTimerRef.current !== null) {
-              window.clearInterval(scanTimerRef.current);
-              scanTimerRef.current = null;
+          scanBusyRef.current = true;
+          try {
+            const decoded = await decodeQrFromSource(v);
+            if (decoded) {
+              if (scanTimerRef.current !== null) {
+                window.clearInterval(scanTimerRef.current);
+                scanTimerRef.current = null;
+              }
+              void resolveCodeOrPayload(decoded);
             }
-            void resolveCodeOrPayload(decoded);
+          } finally {
+            scanBusyRef.current = false;
           }
         }, 240);
       } else {

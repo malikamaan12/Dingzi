@@ -1,5 +1,6 @@
 import type { Express } from 'express';
-import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { randomBytes, randomInt } from 'node:crypto';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { storage } from '../storage';
@@ -118,32 +119,39 @@ export const provisionTurnkeySchema = z
 
 export type ProvisionTurnkeyInput = z.infer<typeof provisionTurnkeySchema>;
 
+const TRIVIAL_PINS = new Set([
+  '000000', '111111', '222222', '333333', '444444', '555555', '666666', '777777', '888888', '999999',
+  '123456', '654321', '012345', '987654', '214365', '547698', '314365', '647698',
+]);
+
 function pickConflictFreePin(
   preferred: string | null | undefined,
-  fallbackBase: number,
+  _fallbackBase: number,
   tenantId: string | null,
   takenLookupHashes: Set<string>,
   takenPlainPins: Set<string>,
 ): string {
-  const candidates: string[] = [];
-  if (preferred && /^\d{6}$/.test(preferred)) candidates.push(preferred);
-  for (let offset = 0; offset < 900; offset++) {
-    const candidate = String(((fallbackBase + offset * 7) % 900000) + 100000);
-    candidates.push(candidate);
-  }
-  for (const pin of candidates) {
-    if (takenPlainPins.has(pin)) continue;
+  const tryAccept = (pin: string): boolean => {
+    if (takenPlainPins.has(pin)) return false;
     if (tenantId) {
       const lookup = computeStationPinLookup(tenantId, pin);
-      if (takenLookupHashes.has(lookup)) continue;
+      if (takenLookupHashes.has(lookup)) return false;
+      takenLookupHashes.add(lookup);
     }
     takenPlainPins.add(pin);
-    if (tenantId) {
-      takenLookupHashes.add(computeStationPinLookup(tenantId, pin));
-    }
-    return pin;
+    return true;
+  };
+
+  if (preferred && /^\d{6}$/.test(preferred) && tryAccept(preferred)) {
+    return preferred;
   }
-  return '987654';
+
+  for (let attempt = 0; attempt < 256; attempt++) {
+    const candidate = String(randomInt(100000, 1000000));
+    if (TRIVIAL_PINS.has(candidate)) continue;
+    if (tryAccept(candidate)) return candidate;
+  }
+  throw Object.assign(new Error('Could not generate a unique 6-digit Station PIN.'), { status: 503 });
 }
 
 export async function provisionTurnkeyVenue(
@@ -240,13 +248,11 @@ export async function provisionTurnkeyVenue(
 
   const deskEmail = resolvedDeskPin ? uniqueStaffEmail('desk') : null;
   const prepEmail = resolvedPrepPin ? uniqueStaffEmail('prep') : null;
-  const stationFallbackPw =
-    body.ownerPassword && body.ownerPassword.length >= 10
-      ? body.ownerPassword
-      : `DingziStation#${Date.now().toString(36)}9A`;
+  const deskStationPw = `DzSt#${randomBytes(20).toString('base64url')}`;
+  const prepStationPw = `DzSt#${randomBytes(20).toString('base64url')}`;
 
   // Perform all bcrypt work outside the DB transaction for Worker & Hyperdrive safety
-  const [hashedOwnerPw, hashedOwnerPin, hashedStationPw, hashedDeskPin, hashedPrepPin] =
+  const [hashedOwnerPw, hashedOwnerPin, hashedDeskPw, hashedPrepPw, hashedDeskPin, hashedPrepPin] =
     await Promise.all([
       body.tenantMode === 'new_tenant' && body.ownerPassword
         ? bcrypt.hash(body.ownerPassword, 12)
@@ -254,7 +260,8 @@ export async function provisionTurnkeyVenue(
       body.tenantMode === 'new_tenant' && body.ownerPin
         ? bcrypt.hash(formatStationPinSecret(body.ownerPin), 12)
         : Promise.resolve(null),
-      body.createStationPins ? bcrypt.hash(stationFallbackPw, 12) : Promise.resolve(null),
+      resolvedDeskPin ? bcrypt.hash(deskStationPw, 12) : Promise.resolve(null),
+      resolvedPrepPin ? bcrypt.hash(prepStationPw, 12) : Promise.resolve(null),
       resolvedDeskPin ? bcrypt.hash(formatStationPinSecret(resolvedDeskPin), 12) : Promise.resolve(null),
       resolvedPrepPin ? bcrypt.hash(formatStationPinSecret(resolvedPrepPin), 12) : Promise.resolve(null),
     ]);
@@ -503,12 +510,12 @@ export async function provisionTurnkeyVenue(
     let deskStaff: { email: string; pin: string } | null = null;
     let prepStaff: { email: string; pin: string } | null = null;
 
-    if (body.createStationPins && deskEmail && resolvedDeskPin && hashedStationPw && hashedDeskPin) {
+    if (body.createStationPins && deskEmail && resolvedDeskPin && hashedDeskPw && hashedDeskPin) {
       const [deskUser] = await tx
         .insert(users)
         .values({
           email: deskEmail,
-          password: hashedStationPw,
+          password: hashedDeskPw,
           firstName: 'Front',
           lastName: 'Desk',
           role: 'admin',
@@ -518,7 +525,7 @@ export async function provisionTurnkeyVenue(
       await tx.insert(staffAssignments).values({
         userId: deskUser.id,
         restaurantId: cafe.id,
-        tenantId: activeTenant.id,
+        tenantId: null,
         pinTenantId: activeTenant.id,
         staffRole: 'host_cashier',
         pinHash: hashedDeskPin,
@@ -528,12 +535,12 @@ export async function provisionTurnkeyVenue(
       deskStaff = { email: deskEmail, pin: resolvedDeskPin };
     }
 
-    if (body.createStationPins && prepEmail && resolvedPrepPin && hashedStationPw && hashedPrepPin) {
+    if (body.createStationPins && prepEmail && resolvedPrepPin && hashedPrepPw && hashedPrepPin) {
       const [prepUser] = await tx
         .insert(users)
         .values({
           email: prepEmail,
-          password: hashedStationPw,
+          password: hashedPrepPw,
           firstName: 'Kitchen',
           lastName: 'Station',
           role: 'admin',
@@ -543,7 +550,7 @@ export async function provisionTurnkeyVenue(
       await tx.insert(staffAssignments).values({
         userId: prepUser.id,
         restaurantId: cafe.id,
-        tenantId: activeTenant.id,
+        tenantId: null,
         pinTenantId: activeTenant.id,
         staffRole: 'prep_barista',
         pinHash: hashedPrepPin,
@@ -600,7 +607,7 @@ async function buildVenueHandoffSummary(cafeId: string) {
   const cafe = await storage.getRestaurantById(cafeId);
   if (!cafe) return null;
 
-  const [tenantRows, ownerRows, tables, bays, tags, cats, items, assigns, allUsers] = await Promise.all([
+  const [tenantRows, ownerRows, tables, bays, tags, cats, items, assigns] = await Promise.all([
     cafe.tenantId ? db.select().from(tenants).where(eq(tenants.id, cafe.tenantId)) : Promise.resolve([]),
     db.select().from(users).where(eq(users.id, cafe.userId)),
     db.select().from(diningTables).where(eq(diningTables.restaurantId, cafe.id)).orderBy(asc(diningTables.tableCode)),
@@ -622,10 +629,17 @@ async function buildVenueHandoffSummary(cafeId: string) {
           ),
         ),
       ),
-    storage.getAllUsers(),
   ]);
 
-  const userMap = new Map(allUsers.map(u => [u.id, u]));
+  const assignUserIds = Array.from(new Set(assigns.map(a => a.userId)));
+  const rosterUsers =
+    assignUserIds.length > 0
+      ? await db
+          .select({ id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName })
+          .from(users)
+          .where(inArray(users.id, assignUserIds))
+      : [];
+  const userMap = new Map(rosterUsers.map(u => [u.id, u]));
   const staffRoster = assigns.map(a => {
     const u = userMap.get(a.userId);
     return {
@@ -671,7 +685,10 @@ async function buildVenueHandoffSummary(cafeId: string) {
 }
 
 export function mountOnboardingRoutes(app: Express) {
-  const clientIp = (req: any) => String(req.get?.('CF-Connecting-IP') || req.ip || 'local');
+  const clientIp = (req: any) =>
+    process.env.CAFE_RUNTIME === 'workers'
+      ? String(req.get?.('CF-Connecting-IP') || req.ip || 'local')
+      : String(req.ip || 'local');
   const applyLimiter = rateLimit(8, 3600_000, clientIp);
   const slugCheckLimiter = rateLimit(60, 60_000, clientIp);
 
@@ -683,12 +700,16 @@ export function mountOnboardingRoutes(app: Express) {
       if (!cleaned || cleaned.length < 2) {
         return res.json({ slug: cleaned, available: false, reason: 'Use at least 2 letters or numbers.' });
       }
-      const allCafes = await storage.getAllRestaurants();
-      const taken = allCafes.some(c => (c.slug || '').toLowerCase() === cleaned);
+      const matchingRows = await db
+        .select({ slug: restaurants.slug })
+        .from(restaurants)
+        .where(or(sql`lower(${restaurants.slug}) = ${cleaned}`, sql`lower(${restaurants.slug}) LIKE ${`${cleaned}-%`}`))
+        .limit(200);
+      const set = new Set(matchingRows.map(r => (r.slug || '').toLowerCase()).filter(Boolean));
+      const taken = set.has(cleaned);
       let suggested = cleaned;
       if (taken) {
         let sfx = 2;
-        const set = new Set(allCafes.map(c => (c.slug || '').toLowerCase()).filter(Boolean));
         while (set.has(`${cleaned}-${sfx}`)) sfx++;
         suggested = `${cleaned}-${sfx}`;
       }

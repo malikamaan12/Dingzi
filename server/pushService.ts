@@ -95,6 +95,7 @@ export async function dispatchPushAlertToScopes(
           const authorization = await createVapidAuthHeader(sub.endpoint, vapid);
           const response = await fetch(sub.endpoint, {
             method: 'POST',
+            redirect: 'manual',
             headers: {
               Authorization: authorization,
               'Content-Type': 'application/octet-stream',
@@ -104,8 +105,9 @@ export async function dispatchPushAlertToScopes(
               Topic: payload.tag.slice(0, 32).replace(/[^a-zA-Z0-9-_]/g, '-'),
             },
             body: encrypted as unknown as BodyInit,
-            signal: AbortSignal.timeout(10_000),
+            signal: AbortSignal.timeout(8_000),
           });
+          await response.body?.cancel().catch(() => {});
           statuses.push(response.status);
           if (response.status >= 200 && response.status < 300) {
             delivered++;
@@ -113,7 +115,7 @@ export async function dispatchPushAlertToScopes(
               .update(pushSubscriptions)
               .set({ lastDeliveredAt: new Date() })
               .where(eq(pushSubscriptions.id, sub.id));
-          } else if (response.status === 404 || response.status === 410) {
+          } else if ([400, 401, 403, 404, 410].includes(response.status)) {
             pruned++;
             await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, sub.id));
           }

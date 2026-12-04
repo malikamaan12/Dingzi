@@ -1,5 +1,5 @@
 /* dingzi — Service Worker (PWA Shell + High-Urgency Lock-Screen Web Push + 1-Tap Acknowledge) */
-const CACHE_NAME = 'dingzi-pwa-shell-v3';
+const CACHE_NAME = 'dingzi-pwa-shell-v4';
 const PRECACHE_URLS = [
   '/manifest.webmanifest',
   '/brand/dingzi-favicon-192.png',
@@ -26,6 +26,13 @@ self.addEventListener('activate', event => {
     ]),
   );
 });
+
+function sanitizeRelativeUrl(raw) {
+  if (typeof raw !== 'string') return '/';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/';
+  return trimmed;
+}
 
 function resolveAckRequest(targetUrl) {
   if (typeof targetUrl !== 'string') return null;
@@ -65,6 +72,7 @@ self.addEventListener('push', event => {
     }
   }
 
+  const safeUrl = sanitizeRelativeUrl(payload.url);
   const options = {
     body: payload.body,
     // Raster PNG icons are required for iOS 16.4+ Web Push and Android OEM lock screens
@@ -76,7 +84,7 @@ self.addEventListener('push', event => {
     silent: false,
     vibrate: [300, 120, 300, 120, 500, 160, 600],
     data: {
-      url: payload.url || '/',
+      url: safeUrl,
       ticketCode: payload.ticketCode || '',
     },
     actions: [
@@ -90,7 +98,7 @@ self.addEventListener('push', event => {
       self.registration.showNotification(payload.title, options),
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windowClients => {
         for (const client of windowClients) {
-          client.postMessage({ type: 'PUSH_ALARM_RECEIVED', payload });
+          client.postMessage({ type: 'PUSH_ALARM_RECEIVED', payload: { ...payload, url: safeUrl } });
         }
       }),
     ]),
@@ -99,8 +107,8 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
-  const ackSpec = resolveAckRequest(targetUrl);
+  const targetUrl = sanitizeRelativeUrl(event.notification.data && event.notification.data.url);
+  const ackSpec = event.action === 'ack' ? resolveAckRequest(targetUrl) : null;
 
   const ackNetworkPromise = ackSpec
     ? fetch(ackSpec.url, {
@@ -114,11 +122,10 @@ self.addEventListener('notificationclick', event => {
     Promise.all([
       ackNetworkPromise,
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windowClients => {
-        for (const client of windowClients) {
-          client.postMessage({ type: 'PUSH_ALARM_ACKNOWLEDGED', action: event.action, url: targetUrl });
-        }
-        // If the guest tapped "On My Way · Silence" directly on the lock screen, silence without forcing browser open
         if (event.action === 'ack') {
+          for (const client of windowClients) {
+            client.postMessage({ type: 'PUSH_ALARM_ACKNOWLEDGED', action: event.action, url: targetUrl });
+          }
           return;
         }
         for (const client of windowClients) {
@@ -127,7 +134,10 @@ self.addEventListener('notificationclick', event => {
           }
         }
         if (windowClients.length > 0 && 'navigate' in windowClients[0] && 'focus' in windowClients[0]) {
-          return windowClients[0].navigate(targetUrl).then(c => (c ? c.focus() : undefined));
+          return windowClients[0]
+            .navigate(targetUrl)
+            .then(c => (c ? c.focus() : undefined))
+            .catch(() => (self.clients.openWindow ? self.clients.openWindow(targetUrl) : undefined));
         }
         if (self.clients.openWindow) {
           return self.clients.openWindow(targetUrl);
@@ -137,13 +147,20 @@ self.addEventListener('notificationclick', event => {
   );
 });
 
-// Safe asset & navigation fetch handler: never returns HTML for JS/CSS assets
+// Safe asset & navigation fetch handler: never returns or caches HTML for JS/CSS assets
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/objects/') || url.pathname === '/sw.js') return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/objects/') ||
+    url.pathname.startsWith('/public-objects/') ||
+    url.pathname === '/sw.js'
+  ) {
+    return;
+  }
 
   if (req.mode === 'navigate') {
     event.respondWith(
@@ -165,6 +182,9 @@ self.addEventListener('fetch', event => {
       fetch(req)
         .then(res => {
           const ct = res.headers.get('content-type') || '';
+          if (url.pathname.startsWith('/assets/') && ct.includes('text/html')) {
+            return new Response('Asset not found', { status: 404 });
+          }
           if (res.ok && !ct.includes('text/html')) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then(c => c.put(req, clone)).catch(() => {});
