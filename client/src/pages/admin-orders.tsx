@@ -320,20 +320,20 @@ export default function AdminOrdersPage() {
       </header>
 
       {/* Clean 3-Stat Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="status" aria-live="polite">
-        <div className="rounded-2xl border bg-card p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5" role="status" aria-live="polite">
+        <div className="manager-panel p-4">
           <span className="text-xs text-muted-foreground font-medium">Unpaid Bills</span>
-          <strong className="block text-2xl font-mono mt-1">{unpaidVenueCount}</strong>
+          <strong className="block text-2xl font-bold font-mono mt-1">{unpaidVenueCount}</strong>
         </div>
-        <div className="rounded-2xl border bg-card p-4">
+        <div className="manager-panel p-4">
           <span className="text-xs text-muted-foreground font-medium">Paid Total</span>
-          <strong className="block text-2xl font-mono mt-1 text-primary truncate">
+          <strong className="block text-2xl font-bold font-mono mt-1 text-foreground truncate">
             {paidTotal} {ordersQuery.data?.currency || cafe?.currency || 'QAR'}
           </strong>
         </div>
-        <div className="rounded-2xl border bg-card p-4">
+        <div className="manager-panel p-4">
           <span className="text-xs text-muted-foreground font-medium">Total Orders</span>
-          <strong className="block text-2xl font-mono mt-1">{orders.length}</strong>
+          <strong className="block text-2xl font-bold font-mono mt-1">{orders.length}</strong>
         </div>
       </div>
 
@@ -400,6 +400,16 @@ export default function AdminOrdersPage() {
             const ticket = ticketsByOrderId.get(order.id);
             const isPaid = order.paymentStatus === 'paid';
             const isPayAtVenue = order.paymentStatus === 'pay_at_venue';
+            const paymentLabel =
+              order.paymentStatus === 'paid'
+                ? 'Paid'
+                : order.paymentStatus === 'pay_at_venue'
+                  ? 'Pay at Venue'
+                  : order.paymentStatus === 'pending_online'
+                    ? 'Pending Online'
+                    : order.paymentStatus === 'refunded'
+                      ? 'Refunded'
+                      : order.paymentStatus.replace(/_/g, ' ');
             return (
               <div
                 key={order.id}
@@ -408,26 +418,26 @@ export default function AdminOrdersPage() {
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <strong className="font-mono text-base">{order.orderNumber}</strong>
+                    <strong className="font-mono text-base font-bold">{order.orderNumber}</strong>
                     {ticket && (
-                      <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] font-mono">
+                      <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] dark:border-[#6236FF]/35 font-mono font-semibold">
                         Pager {ticket.ticketCode} · {ticket.status}
                       </Badge>
                     )}
-                    <Badge variant="outline" className="uppercase text-[11px]">
-                      {order.channel.replace('_', ' ')}
+                    <Badge variant="outline" className="uppercase text-[11px] font-medium">
+                      {order.channel.replace(/_/g, ' ')}
                     </Badge>
                     <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                         isPaid
                           ? 'bg-[#C8FF42] text-[#17132E]'
                           : isPayAtVenue
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            ? 'bg-[#EFEAFF] text-[#4B1FE0] border border-[#6236FF]/25 dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] dark:border-[#6236FF]/35'
                             : 'bg-muted text-muted-foreground'
                       }`}
                     >
                       {isPaid ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                      {order.paymentStatus.replace('_', ' ')}
+                      <span>{paymentLabel}</span>
                     </span>
                   </div>
 

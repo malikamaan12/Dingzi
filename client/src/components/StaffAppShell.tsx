@@ -95,83 +95,102 @@ function AdminLayout({ children }: { children: React.ReactNode }) {
       <AppSidebar user={user} />
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         <header
-          style={{ paddingTop: 'max(0.625rem, env(safe-area-inset-top, 0px))' }}
-          className="manager-header flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 pb-2.5 sm:p-4 border-b bg-background"
+          style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}
+          className="manager-header flex items-center justify-between gap-2 px-3 sm:px-6 pb-2 sm:py-2.5 border-b"
         >
-          <SidebarTrigger data-testid="button-sidebar-toggle" />
-          <div className="manager-cafe-title min-w-0">
-            <strong>
-              {cafe?.name || user?.cafeContext?.name || (user?.role === 'super_admin' ? 'Platform manager' : 'Café manager')}
-            </strong>
-            <small>
-              {user?.email} · {user?.role === 'super_admin' ? 'Super admin' : (user?.staffRole || 'branch_manager').replace('_', ' ')}
-            </small>
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <SidebarTrigger
+              data-testid="button-sidebar-toggle"
+              className="h-10 w-10 rounded-xl border border-transparent hover:border-border hover:bg-muted shrink-0"
+            />
+            {(user?.accessibleBranches?.length || 0) > 1 ? (
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <select
+                  aria-label="Switch active branch workspace"
+                  data-testid="select-branch-switcher"
+                  value={cafe?.id || user?.cafeContext?.id || ''}
+                  onChange={async e => {
+                    const nextId = e.target.value;
+                    if (!nextId) return;
+                    try {
+                      const res = await apiRequest('POST', '/api/hospitality/switch-branch', { restaurantId: nextId });
+                      const updated = await res.json();
+                      queryClient.setQueryData(['/api/auth/user'], updated);
+                      void queryClient.invalidateQueries();
+                      toast({ title: `Switched to ${updated.cafeContext?.name || 'branch'}` });
+                    } catch (err) {
+                      toast({ title: 'Could not switch branch', description: (err as Error).message, variant: 'destructive' });
+                    }
+                  }}
+                  className="manager-select max-w-[200px] sm:max-w-[240px] !min-h-10 !h-10 font-semibold text-sm truncate"
+                >
+                  {(user?.accessibleBranches || []).map(b => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="hidden md:inline-block text-xs text-muted-foreground truncate">
+                  {user?.email}
+                </span>
+              </div>
+            ) : (
+              <div className="manager-cafe-title min-w-0">
+                <strong>
+                  {cafe?.name || user?.cafeContext?.name || (user?.role === 'super_admin' ? 'Platform manager' : 'Café manager')}
+                </strong>
+                <small>
+                  {user?.email} · {user?.role === 'super_admin' ? 'Super admin' : (user?.staffRole || 'branch_manager').replace(/_/g, ' ')}
+                </small>
+              </div>
+            )}
           </div>
-          {(user?.accessibleBranches?.length || 0) > 1 && (
-            <select
-              aria-label="Switch active branch workspace"
-              data-testid="select-branch-switcher"
-              value={cafe?.id || user?.cafeContext?.id || ''}
-              onChange={async e => {
-                const nextId = e.target.value;
-                if (!nextId) return;
-                try {
-                  const res = await apiRequest('POST', '/api/hospitality/switch-branch', { restaurantId: nextId });
-                  const updated = await res.json();
-                  queryClient.setQueryData(['/api/auth/user'], updated);
-                  void queryClient.invalidateQueries();
-                  toast({ title: `Switched to ${updated.cafeContext?.name || 'branch'}` });
-                } catch (err) {
-                  toast({ title: 'Could not switch branch', description: (err as Error).message, variant: 'destructive' });
-                }
-              }}
-              className="manager-select order-last sm:order-none w-full sm:w-auto sm:max-w-[210px] font-semibold"
-            >
-              {(user?.accessibleBranches || []).map(b => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <span className="staff-access-label hidden lg:inline-flex">
-            <span />
-            {user?.role === 'super_admin' ? 'Platform access' : user?.tenantContext ? user.tenantContext.name : 'Café workspace'}
-          </span>
-          <StaffThemeToggle />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Account menu"
-                className="min-w-11 min-h-11 rounded-full shrink-0"
-                data-testid="button-user-menu"
-              >
-                <Avatar className="h-8 w-8">
-                  <AvatarImage src={user?.profileImageUrl || undefined} alt={getUserName()} />
-                  <AvatarFallback data-testid="text-user-initials">{getUserInitials()}</AvatarFallback>
-                </Avatar>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel>
-                <div className="flex flex-col space-y-1">
-                  <p className="text-sm font-medium leading-none" data-testid="text-user-name">
-                    {getUserName()}
-                  </p>
-                  <p className="text-xs leading-none text-muted-foreground" data-testid="text-user-email">
-                    {user?.email || ''}
-                  </p>
-                </div>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleLogout} data-testid="button-logout" className="min-h-11 md:min-h-9 cursor-pointer">
-                <LogOut className="mr-2 h-4 w-4" />
-                <span>Log out</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="staff-access-label hidden xl:inline-flex">
+              <span />
+              {user?.role === 'super_admin' ? 'Platform access' : user?.tenantContext ? user.tenantContext.name : 'Café workspace'}
+            </span>
+            <StaffThemeToggle />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Account menu"
+                  className="h-10 w-10 rounded-full shrink-0 cursor-pointer"
+                  data-testid="button-user-menu"
+                >
+                  <Avatar className="h-9 w-9 border border-border">
+                    <AvatarImage src={user?.profileImageUrl || undefined} alt={getUserName()} />
+                    <AvatarFallback
+                      className="bg-accent text-accent-foreground text-xs font-bold"
+                      data-testid="text-user-initials"
+                    >
+                      {getUserInitials()}
+                    </AvatarFallback>
+                  </Avatar>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>
+                  <div className="flex flex-col space-y-1">
+                    <p className="text-sm font-semibold leading-none" data-testid="text-user-name">
+                      {getUserName()}
+                    </p>
+                    <p className="text-xs leading-none text-muted-foreground" data-testid="text-user-email">
+                      {user?.email || ''}
+                    </p>
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleLogout} data-testid="button-logout" className="min-h-11 md:min-h-9 cursor-pointer">
+                  <LogOut className="mr-2 h-4 w-4" />
+                  <span>Log out</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </header>
         {user?.role === 'super_admin' && user.cafeContext && (
           <div className="cafe-access-banner" role="region" aria-label="Super admin café access">

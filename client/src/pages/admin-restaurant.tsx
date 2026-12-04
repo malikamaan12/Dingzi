@@ -221,11 +221,10 @@ export default function AdminRestaurant() {
     >
       <UnsavedChanges dirty={dirty} />
 
-      <div className="manager-section-heading">
+      <div className="manager-section-heading pb-4 border-b border-border">
         <div>
-          <p className="manager-eyebrow">IDENTITY, BRANDING &amp; HOURS</p>
-          <h1 className="text-2xl sm:text-3xl font-bold">Profile, Brand &amp; Hours Studio</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">Profile, Brand &amp; Hours Studio</h1>
+          <p className="text-sm text-muted-foreground mt-1">
             Configure your venue identity, `/v/:slug` short link, operating hours, custom brand palette, and welcome cover media.
           </p>
         </div>

@@ -593,7 +593,7 @@ export default function GuestHospitalityBar({
       )}
 
       <div
-        className="flex flex-nowrap overflow-x-auto no-scrollbar py-2 gap-1.5 my-1 snap-x"
+        className="flex flex-nowrap overflow-x-auto no-scrollbar py-2.5 gap-2 my-1 snap-x"
         role="region"
         aria-label="Hospitality services"
       >
@@ -605,7 +605,7 @@ export default function GuestHospitalityBar({
               setCartOpen(true);
             }}
             data-testid="button-reorder-last-visit"
-            className="inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border border-[#6236FF]/30 bg-[#EFEAFF] text-[#4B1FE0] text-xs font-semibold hover:bg-[#E4DCFF] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#6236FF]/30 bg-[#EFEAFF] text-[#4B1FE0] text-xs font-semibold hover:bg-[#E4DCFF] transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
@@ -619,9 +619,9 @@ export default function GuestHospitalityBar({
             type="button"
             onClick={() => setReserveOpen(true)}
             data-testid="button-open-reservations"
-            className="inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-medium hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-semibold hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
           >
-            <CalendarDays className="w-3.5 h-3.5 text-[#57507A] shrink-0" />
+            <CalendarDays className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
             <span>{t('Book Table')}</span>
           </button>
         )}
@@ -631,9 +631,9 @@ export default function GuestHospitalityBar({
             type="button"
             onClick={() => setWaitlistOpen(true)}
             data-testid="button-open-waitlist"
-            className="inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-medium hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-semibold hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
           >
-            <Users className="w-3.5 h-3.5 text-[#57507A] shrink-0" />
+            <Users className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
             <span>{t('Walk-In Waitlist')}</span>
           </button>
         )}
@@ -643,9 +643,9 @@ export default function GuestHospitalityBar({
             type="button"
             onClick={() => setCurbsideOpen(true)}
             data-testid="button-open-curbside"
-            className="inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-medium hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-semibold hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
           >
-            <Car className="w-3.5 h-3.5 text-[#57507A] shrink-0" />
+            <Car className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
             <span>{t('Curbside')}</span>
           </button>
         )}
@@ -654,9 +654,9 @@ export default function GuestHospitalityBar({
           type="button"
           onClick={() => setPagerOpen(true)}
           data-testid="button-open-pager-lookup"
-          className="inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-medium hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-semibold hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
         >
-          <Bell className="w-3.5 h-3.5 text-[#57507A] shrink-0" />
+          <Bell className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
           <span>{t('Track Pager')}</span>
         </button>
 
@@ -665,9 +665,9 @@ export default function GuestHospitalityBar({
             type="button"
             onClick={() => setDeliveryOpen(true)}
             data-testid="button-open-delivery"
-            className="inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-medium hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-semibold hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer"
           >
-            <Truck className="w-3.5 h-3.5 text-[#57507A] shrink-0" />
+            <Truck className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
             <span>{t('Get Delivery')}</span>
           </button>
         )}

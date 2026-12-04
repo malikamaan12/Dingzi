@@ -105,11 +105,10 @@ export default function AdminCategories() {
 
   return (
     <div className="space-y-6">
-      <div className="manager-section-heading">
+      <div className="manager-section-heading pb-4 border-b border-border">
         <div>
-          <p className="manager-eyebrow">ORGANIZE YOUR COLLECTION</p>
-          <h1 className="text-2xl sm:text-3xl font-bold">Menu categories &amp; daypart schedules</h1>
-          <p className="text-muted-foreground">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">Menu Categories &amp; Daypart Schedules</h1>
+          <p className="text-sm text-muted-foreground mt-1">
             {cats.length} categories · {data?.items.length} items. Toggle visibility or set optional Breakfast/Dinner time windows.
           </p>
         </div>

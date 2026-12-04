@@ -81,10 +81,9 @@ export default function AdminAnalyticsPage() {
 
   return (
     <div className="space-y-6 max-w-[1400px]">
-      <div>
-        <p className="manager-eyebrow">DINGZI SLA &amp; CONTACTLESS TELEMETRY</p>
-        <h1 className="text-2xl sm:text-3xl font-bold">Branch Operations &amp; SLA Analytics</h1>
-        <p className="text-sm text-muted-foreground">
+      <div className="pb-4 border-b border-border">
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">Branch Operations &amp; SLA Analytics</h1>
+        <p className="text-sm text-muted-foreground mt-1">
           Real-time prep-time SLA compliance, hourly peak congestion, order channel mix, QR/NFC engagement, and delivery click attribution.
         </p>
       </div>

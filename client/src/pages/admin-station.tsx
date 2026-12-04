@@ -229,38 +229,45 @@ export default function AdminStationPage() {
   }, [menuItems, soldOutItems, stockSearch]);
 
   const showUndo = lastBumped && lastBumped.expiresAt > nowMs;
+  const formatPrepElapsed = (mins: number) => {
+    if (mins >= 1440) return '>24h';
+    if (mins >= 60) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+    return `${mins}m`;
+  };
 
   return (
     <div
       data-surface="prep-dark"
       data-testid="page-prep-station"
-      className="rounded-3xl bg-[#17132E] text-white border border-[#241E42] p-4 sm:p-6 space-y-5 max-w-[1600px]"
+      className="rounded-2xl bg-[#17132E] text-white border border-[#2C2452] p-4 sm:p-6 space-y-5 max-w-[1600px]"
     >
       {/* Station Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
-        <div className="flex items-center gap-3">
-          <DingziMark size={38} />
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#6236FF] text-white text-xs font-extrabold">
-                Barista Prep &amp; Runner Station
-              </span>
-              {cafe?.name && <span className="text-xs text-white/75 font-semibold">{cafe.name}</span>}
-            </div>
-            <h1 className="text-xl sm:text-2xl font-display font-extrabold tracking-tight mt-0.5">
+      <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 pb-4 border-b border-white/10">
+        <div className="flex items-center gap-3 min-w-0">
+          <DingziMark size={36} />
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight leading-tight">
               Active Prep Board ({prepTickets.length}) · On Pass ({readyTickets.length})
             </h1>
+            <p className="text-xs text-white/65 mt-0.5 truncate">
+              {cafe?.name ? `${cafe.name} · ` : ''}Barista prep &amp; runner station
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {showUndo && (
             <Button
               type="button"
+              size="sm"
               onClick={() =>
                 transitionMutation.mutate({ id: lastBumped.id, action: 'recall', code: lastBumped.code })
               }
-              className="min-h-11 rounded-xl bg-[#C8FF42] text-[#17132E] hover:bg-[#C8FF42]/90 font-extrabold cursor-pointer gap-1.5"
+              className="min-h-10 rounded-xl bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f230] font-bold cursor-pointer gap-1.5"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Undo Bump ({lastBumped.code})</span>
@@ -268,58 +275,67 @@ export default function AdminStationPage() {
           )}
           <Button
             type="button"
+            size="sm"
             variant="outline"
             onClick={() => updatePrinterSettings({ autoPrint: !printerSettings.autoPrint })}
             data-testid="button-toggle-auto-print"
-            className={`min-h-11 rounded-xl cursor-pointer gap-1.5 ${
+            className={`min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs ${
               printerSettings.autoPrint
-                ? 'border-[#C8FF42] bg-[#C8FF42]/15 text-[#C8FF42] hover:bg-[#C8FF42]/25'
-                : 'border-white/20 bg-[#241E42] text-white hover:bg-[#312959]'
+                ? 'border-[#C8FF42]/60 bg-[#C8FF42]/15 text-[#C8FF42] hover:bg-[#C8FF42]/25'
+                : 'border-white/15 bg-[#241E42] text-white hover:bg-[#312959]'
             }`}
           >
-            <Printer className="w-4 h-4" />
+            <Printer className="w-3.5 h-3.5" />
             <span>{printerSettings.autoPrint ? 'Auto-Print On' : 'Auto-Print Off'}</span>
           </Button>
           <Button
             type="button"
+            size="sm"
             variant="outline"
             onClick={() => setPrinterModalOpen(true)}
             data-testid="button-open-printer-bridge"
-            className="min-h-11 rounded-xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5"
+            className="min-h-10 rounded-xl border-white/15 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5 text-xs"
           >
-            <Settings2 className="w-4 h-4 text-[#C8FF42]" />
+            <Settings2 className="w-3.5 h-3.5 text-[#C8FF42]" />
             <span>Printer Bridge</span>
           </Button>
           <Button
             type="button"
+            size="sm"
             variant="outline"
             onClick={() => setSoundEnabled(s => !s)}
-            className="min-h-11 rounded-xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5"
+            className="min-h-10 rounded-xl border-white/15 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5 text-xs"
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-[#C8FF42]" /> : <VolumeX className="w-4 h-4" />}
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#C8FF42]" /> : <VolumeX className="w-3.5 h-3.5" />}
             <span>{soundEnabled ? 'Chime On' : 'Muted'}</span>
           </Button>
           <Button
             asChild
+            size="sm"
             variant="outline"
-            className="min-h-11 rounded-xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer"
+            className="min-h-10 rounded-xl border-white/15 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer text-xs"
           >
-            <Link href="/admin/pagers">Full Queue Controls</Link>
+            <Link href="/admin/pagers">Full Queue</Link>
           </Button>
         </div>
       </header>
 
       <LiveTableServiceBanner darkSurface />
 
-      {/* Arrived Curbside Runner Alert Banner */}
+      {/* Arrived Curbside Runner Alert Banner — Disciplined Midnight Indigo + Volt Lime */}
       {arrivedCars.length > 0 && (
         <section
           role="alert"
-          className="rounded-2xl bg-[#C8FF42] text-[#17132E] p-4 space-y-2.5 shadow-dz-volt"
+          className="rounded-2xl bg-[#1E183C] text-white border border-[#C8FF42]/45 p-4 space-y-3"
         >
-          <div className="flex items-center gap-2 font-display font-extrabold text-sm">
-            <Car className="w-5 h-5" />
-            <span>Curbside Runner Dispatch — {arrivedCars.length} Arrived</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#C8FF42] text-[#17132E] text-xs font-extrabold">
+                <Car className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{arrivedCars.length} Arrived</span>
+              </span>
+              <span>Curbside Runner Dispatch</span>
+            </div>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {arrivedCars.map(car => {
@@ -327,13 +343,13 @@ export default function AdminStationPage() {
               return (
                 <div
                   key={car.id}
-                  className="rounded-xl bg-[#17132E] text-white p-3 flex items-center justify-between gap-2"
+                  className="rounded-xl bg-[#17132E] border border-white/10 text-white p-3 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0 text-xs">
-                    <strong className="font-mono text-sm text-[#C8FF42] block">
+                    <strong className="font-mono text-sm text-[#C8FF42] block whitespace-nowrap">
                       {bay?.code || 'BAY'} · {car.ticketCode}
                     </strong>
-                    <span className="text-white/80 truncate block">
+                    <span className="text-white/75 truncate block mt-0.5">
                       {car.vehicleColor || 'Car'} {car.vehicleType || ''} {car.licensePlate ? `· ${car.licensePlate}` : ''}
                     </span>
                   </div>
@@ -347,7 +363,7 @@ export default function AdminStationPage() {
                         code: car.ticketCode,
                       })
                     }
-                    className="min-h-11 rounded-xl bg-[#C8FF42] text-[#17132E] hover:bg-[#C8FF42]/90 font-extrabold cursor-pointer shrink-0"
+                    className="min-h-10 rounded-xl bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f230] font-bold cursor-pointer shrink-0 text-xs"
                   >
                     {car.status === 'ready' ? 'Delivered' : 'Buzz Ready'}
                   </Button>
@@ -384,21 +400,21 @@ export default function AdminStationPage() {
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <strong className="text-2xl font-mono font-extrabold text-white">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <strong className="text-xl sm:text-2xl font-mono font-bold text-white whitespace-nowrap shrink-0">
                           {ticket.ticketCode}
                         </strong>
                         <span
-                          className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase whitespace-nowrap shrink-0 ${
                             ticket.status === 'preparing'
                               ? 'bg-[#6236FF] text-white'
-                              : 'bg-white/10 text-white/85'
+                              : 'bg-white/10 text-white/80'
                           }`}
                         >
                           {ticket.status}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           aria-label={`Print kitchen chit for ${ticket.ticketCode}`}
@@ -425,17 +441,17 @@ export default function AdminStationPage() {
                                 }),
                               );
                           }}
-                          className="min-w-11 min-h-11 rounded-xl bg-[#17132E] hover:bg-[#312959] border border-white/15 grid place-items-center text-white/85 cursor-pointer transition-colors"
+                          className="min-w-10 min-h-10 rounded-xl bg-[#17132E] hover:bg-[#312959] border border-white/15 grid place-items-center text-white/85 cursor-pointer transition-colors"
                         >
                           <Printer className="w-4 h-4" />
                         </button>
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-bold ${
-                            isOverdue ? 'bg-[#FF4D6D] text-white' : 'bg-[#17132E] text-white/85'
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-semibold whitespace-nowrap ${
+                            isOverdue ? 'bg-[#FF4D6D]/20 text-[#FF8DA1] border border-[#FF4D6D]/40' : 'bg-[#17132E] text-white/85 border border-white/10'
                           }`}
                         >
-                          <Clock className="w-3.5 h-3.5" />
-                          {elapsedMins}m
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>{formatPrepElapsed(elapsedMins)}</span>
                         </span>
                       </div>
                     </div>

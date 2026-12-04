@@ -247,7 +247,17 @@ export function useMenuLanguage() {
 }
 export function MenuLanguageSwitch() {
   const { language, setLanguage } = useMenuLanguage();
-  return <button className="guest-language-switch" lang={language === 'ar' ? 'en' : 'ar'} dir="ltr"
-    aria-label={language === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
-    onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}><Languages size={16}/>{language === 'ar' ? 'English' : 'العربية'}</button>;
+  return (
+    <button
+      type="button"
+      className="guest-language-switch inline-flex items-center justify-center gap-1.5 min-h-11 h-11 px-3.5 rounded-full border border-[#E5E2F2] bg-white hover:bg-[#EFEAFF] hover:border-[#D5CEFA] text-xs font-semibold text-[#17132E] whitespace-nowrap transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[#4B1FE0] focus-visible:outline-offset-2"
+      lang={language === 'ar' ? 'en' : 'ar'}
+      dir="ltr"
+      aria-label={language === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
+      onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}
+    >
+      <Languages size={15} className="shrink-0 text-[#57507A]" aria-hidden="true" />
+      <span>{language === 'ar' ? 'English' : 'العربية'}</span>
+    </button>
+  );
 }

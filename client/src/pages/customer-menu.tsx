@@ -611,13 +611,13 @@ function CustomerMenuContent() {
                     type="button"
                     aria-pressed={filter === 'specials'}
                     onClick={() => setFilter(f => (f === 'specials' ? 'all' : 'specials'))}
-                    className={`inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                       filter === 'specials'
                         ? 'bg-[#17132E] text-white border-[#17132E]'
-                        : 'border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] hover:bg-[#EFEAFF]'
+                        : 'border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] hover:bg-[#EFEAFF] hover:border-[#CBC5E8]'
                     }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#57507A] shrink-0" />
+                    <Sparkles className={`w-3.5 h-3.5 shrink-0 ${filter === 'specials' ? 'text-[#C8FF42]' : 'text-[#6236FF]'}`} aria-hidden="true" />
                     <span>{t("Today's specials")}</span>
                   </button>
                 )}
@@ -626,13 +626,13 @@ function CustomerMenuContent() {
                     type="button"
                     aria-pressed={filter === 'saved'}
                     onClick={() => setFilter(f => (f === 'saved' ? 'all' : 'saved'))}
-                    className={`inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                       filter === 'saved'
                         ? 'bg-[#17132E] text-white border-[#17132E]'
-                        : 'border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] hover:bg-[#EFEAFF]'
+                        : 'border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] hover:bg-[#EFEAFF] hover:border-[#CBC5E8]'
                     }`}
                   >
-                    <Heart className="w-3.5 h-3.5 shrink-0" fill={filter === 'saved' ? 'currentColor' : 'none'} />
+                    <Heart className="w-3.5 h-3.5 shrink-0" fill={filter === 'saved' ? 'currentColor' : 'none'} aria-hidden="true" />
                     <span>
                       {t('Saved')} ({saved.length})
                     </span>
@@ -643,9 +643,9 @@ function CustomerMenuContent() {
                     type="button"
                     onClick={() => setWheelOpen(true)}
                     disabled={!filtered.length || hasMenuError}
-                    className="inline-flex items-center gap-1.5 px-3 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-full border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-medium hover:bg-[#EFEAFF] transition-colors cursor-pointer disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-semibold hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer disabled:opacity-40"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#57507A] shrink-0" />
+                    <Sparkles className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
                     <span>{t("Can't decide?")}</span>
                   </button>
                 )}
@@ -691,32 +691,39 @@ function CustomerMenuContent() {
                                 <MenuImage item={item} category={c.title} priority={filtered.indexOf(item) < 4} />
                               </div>
                               <div className="guest-item-body">
-                                <div className="guest-item-badges">
-                                  {item.specialDate === today && (
-                                    <span>
-                                      <Sparkles size={11} />
-                                      {t('Today only')}
-                                    </span>
+                                <div className="guest-item-top">
+                                  {(item.specialDate === today || (!item.hasMultiplePricing && Number(item.discount) > 0)) && (
+                                    <div className="guest-item-badges">
+                                      {item.specialDate === today && (
+                                        <span>
+                                          <Sparkles size={11} />
+                                          {t('Today only')}
+                                        </span>
+                                      )}
+                                      {!item.hasMultiplePricing && Number(item.discount) > 0 && (
+                                        <span className="offer">
+                                          {t('{discount}% off', { discount: Number(item.discount) })}
+                                        </span>
+                                      )}
+                                    </div>
                                   )}
-                                  {!item.hasMultiplePricing && Number(item.discount) > 0 && (
-                                    <span className="offer">
-                                      {t('{discount}% off', { discount: Number(item.discount) })}
-                                    </span>
+                                  <h3 className="guest-card-name">
+                                    <bdi>{itemDisplayName}</bdi>
+                                  </h3>
+                                  {itemDesc && (
+                                    <p className="guest-card-desc">
+                                      <bdi>{itemDesc}</bdi>
+                                    </p>
                                   )}
-                                  {item.prepTimeMins && item.prepTimeMins > 0 ? (
-                                    <span>{t('Prep ~{mins}m', { mins: item.prepTimeMins })}</span>
-                                  ) : null}
                                 </div>
-                                <h3 className="guest-card-name">
-                                  <bdi>{itemDisplayName}</bdi>
-                                </h3>
-                                {itemDesc && (
-                                  <p className="guest-card-desc">
-                                    <bdi>{itemDesc}</bdi>
-                                  </p>
-                                )}
                                 <div className="guest-card-bottom">
                                   <div className="guest-item-pricing">{cardPricing(item)}</div>
+                                  {item.prepTimeMins && item.prepTimeMins > 0 ? (
+                                    <span className="guest-prep-meta">
+                                      <Clock3 size={11} aria-hidden="true" />
+                                      <span>{item.prepTimeMins}m</span>
+                                    </span>
+                                  ) : null}
                                   {!orderingEnabled && (
                                     <span className="guest-card-arrow" aria-hidden="true">
                                       <ArrowUpRight size={17} />

@@ -254,48 +254,60 @@ export default function AdminPagersPage() {
 
   const visibleLastBump = lastBump && lastBump.expiresAt > now ? lastBump : null;
 
+  function formatWaitDuration(elapsedMins: number): string {
+    if (elapsedMins >= 1440) return '>24h';
+    if (elapsedMins >= 60) {
+      const h = Math.floor(elapsedMins / 60);
+      const m = elapsedMins % 60;
+      return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+    return `${elapsedMins}m`;
+  }
+
   function slaBadge(queuedAt: string) {
     const elapsedMins = Math.max(0, Math.floor((now - new Date(queuedAt).getTime()) / 60_000));
+    const dur = formatWaitDuration(elapsedMins);
     if (elapsedMins >= 15) {
       return {
         elapsedMins,
-        className: 'bg-red-100 text-red-900 border-red-300',
+        className: 'bg-[#FF4D6D]/12 text-[#BE123C] dark:text-[#FF8DA1] border-[#FF4D6D]/30',
         icon: Flame,
-        label: `${elapsedMins}m · Overdue`,
+        label: `${dur} · Overdue`,
       };
     }
     if (elapsedMins >= 8) {
       return {
         elapsedMins,
-        className: 'bg-amber-100 text-amber-900 border-amber-300',
+        className: 'bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/20 dark:text-[#C4B5FD] border-[#6236FF]/30',
         icon: AlertTriangle,
-        label: `${elapsedMins}m · Approaching SLA`,
+        label: `${dur} · Watch SLA`,
       };
     }
     return {
       elapsedMins,
-      className: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+      className: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
       icon: Clock,
-      label: `${elapsedMins}m · On Track`,
+      label: `${dur} · On Track`,
     };
   }
 
   return (
     <div className="space-y-6 max-w-[1400px]">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-border">
         <div>
-          <p className="manager-eyebrow">BARISTA &amp; COUNTER OPERATIONS</p>
-          <h1 className="text-2xl sm:text-3xl font-bold">Live Virtual Pager &amp; Order Queue</h1>
-          <p className="text-sm text-muted-foreground">
-            Check off individual items as they brew or cook, buzz guest phones in under 250 ms, and recall bumped tickets in one tap.
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">
+            Virtual Pager &amp; Order Queue
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Issue 1-tap pagers, check off items as they prepare, buzz guest phones, and recall bumped tickets.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm w-full sm:w-auto" role="status" aria-atomic="true">
+        <div className="flex flex-wrap items-center gap-2 text-sm shrink-0" role="status" aria-atomic="true">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="min-h-11 cursor-pointer flex-1 sm:flex-none"
+            className="min-h-10 rounded-xl cursor-pointer"
             onClick={async () => {
               const res = await subscribeStaffLockScreenPush();
               toast({
@@ -309,18 +321,18 @@ export default function AdminPagersPage() {
           </Button>
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             size="sm"
-            className="min-h-11 cursor-pointer flex-1 sm:flex-none"
+            className="min-h-10 rounded-xl cursor-pointer"
             onClick={() => setKioskMode(v => !v)}
           >
-            {kioskMode ? 'Exit Counter Kiosk' : 'Counter QR Kiosk Display'}
+            {kioskMode ? 'Exit Counter Kiosk' : 'Counter Kiosk Display'}
           </Button>
-          <Badge variant="secondary" className="px-3 py-1.5 text-sm">
-            Active Queue: {activeTickets.length}
+          <Badge variant="secondary" className="px-3 py-1.5 text-xs font-mono font-bold rounded-xl">
+            Active: {activeTickets.length}
           </Badge>
         </div>
-      </div>
+      </header>
 
       {/* Instant 1-Tap Undo Last Bump Banner */}
       {visibleLastBump && (
@@ -393,73 +405,73 @@ export default function AdminPagersPage() {
         </section>
       )}
 
-      {/* Dual Pager Issuer (1-Tap Auto Number & Manual POS Receipt Link) */}
-      <section className="grid lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5 manager-panel p-5 flex flex-col justify-between gap-4">
+      {/* Dual Pager Issuer (Balanced Cards, Aligned Inputs) */}
+      <section className="grid lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-6 manager-panel p-5 flex flex-col justify-between gap-4">
           <div>
-            <h2 className="font-bold text-lg flex items-center gap-2">
-              <Zap className="w-5 h-5 text-primary" />
-              1-Tap Auto Pager (POS-Free Kiosks &amp; Carts)
+            <h2 className="font-bold text-base flex items-center gap-2">
+              <Zap className="w-4 h-4 text-[#6236FF] dark:text-[#C8FF42]" aria-hidden="true" />
+              <span>Quick Auto Pager</span>
             </h2>
             <p className="text-xs text-muted-foreground mt-1">
-              Issues the next sequential daily code (`A-001`, `A-002`…) and opens a scannable QR for the guest.
+              Issues the next sequential daily code (A-001, A-002…) and opens a scannable guest QR.
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_6rem_auto] gap-2.5 items-end">
-            <div className="grid grid-cols-[1fr_5.5rem] sm:contents gap-2">
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_5.5rem_auto] gap-2.5 items-end">
               <div>
-                <Label className="text-xs">Guest Name (optional)</Label>
+                <Label className="text-xs whitespace-nowrap">Guest Name</Label>
                 <Input
                   value={customerName}
                   onChange={e => setCustomerName(e.target.value)}
-                  placeholder="e.g. Ahmad"
-                  className="h-11"
+                  placeholder="Optional (e.g. Ahmad)"
+                  className="h-10 mt-1 rounded-xl"
                 />
               </div>
               <div>
-                <Label className="text-xs">Est. Min</Label>
+                <Label className="text-xs whitespace-nowrap">Est. Min</Label>
                 <Input
                   type="number"
                   min={1}
                   max={90}
                   value={prepMins}
                   onChange={e => setPrepMins(Number(e.target.value) || 8)}
-                  className="h-11"
+                  className="h-10 mt-1 rounded-xl font-mono"
                 />
               </div>
-            </div>
-            <Button
-              type="button"
-              data-testid="button-issue-auto-pager"
-              onClick={() => issueMutation.mutate('auto_number')}
-              disabled={issueMutation.isPending}
-              className="w-full sm:w-auto min-h-11 px-5 font-semibold cursor-pointer"
-            >
-              <QrCode className="w-4 h-4 mr-2" />
-              New Auto Pager
-            </Button>
-          </div>
-          {coasters.length > 0 && (
-            <div>
-              <Label className="text-xs flex items-center gap-1.5">
-                <Wifi className="w-3.5 h-3.5 rotate-90 text-primary" />
-                <span>Bind Physical NFC/QR Coaster (optional)</span>
-              </Label>
-              <select
-                value={selectedCoasterId}
-                onChange={e => setSelectedCoasterId(e.target.value)}
-                data-testid="select-pager-coaster"
-                className="manager-select w-full h-11 text-xs font-medium mt-1"
+              <Button
+                type="button"
+                data-testid="button-issue-auto-pager"
+                onClick={() => issueMutation.mutate('auto_number')}
+                disabled={issueMutation.isPending}
+                className="w-full sm:w-auto min-h-10 px-4 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-1.5"
               >
-                <option value="">Screen QR only — no physical coaster</option>
-                {idleCoasters.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.tagCode} — {c.label}
-                  </option>
-                ))}
-              </select>
+                <QrCode className="w-4 h-4" />
+                <span>New Auto Pager</span>
+              </Button>
             </div>
-          )}
+            {coasters.length > 0 && (
+              <div>
+                <Label className="text-xs flex items-center gap-1.5 text-muted-foreground">
+                  <Wifi className="w-3.5 h-3.5 rotate-90 text-primary" />
+                  <span>Optional Physical NFC/QR Coaster</span>
+                </Label>
+                <select
+                  value={selectedCoasterId}
+                  onChange={e => setSelectedCoasterId(e.target.value)}
+                  data-testid="select-pager-coaster"
+                  className="manager-select w-full h-10 text-xs font-medium mt-1"
+                >
+                  <option value="">Screen QR only — no physical coaster</option>
+                  {idleCoasters.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.tagCode} — {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
         </div>
 
         <form
@@ -467,12 +479,12 @@ export default function AdminPagersPage() {
             e.preventDefault();
             issueMutation.mutate('pos_invoice');
           }}
-          className="lg:col-span-7 manager-panel p-5 flex flex-col justify-between gap-4"
+          className="lg:col-span-6 manager-panel p-5 flex flex-col justify-between gap-4"
         >
           <div>
-            <h2 className="font-bold text-lg flex items-center gap-2">
-              <Receipt className="w-5 h-5 text-primary" />
-              Manual POS Receipt / Invoice Link
+            <h2 className="font-bold text-base flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-[#6236FF] dark:text-[#C4B5FD]" aria-hidden="true" />
+              <span>POS Receipt Pager</span>
             </h2>
             <p className="text-xs text-muted-foreground mt-1">
               Enter your existing POS invoice number so the guest tracks their receipt directly on their phone.
@@ -480,21 +492,21 @@ export default function AdminPagersPage() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-end">
             <div>
-              <Label className="text-xs">POS Invoice / Receipt # *</Label>
+              <Label className="text-xs whitespace-nowrap">POS Invoice / Receipt # *</Label>
               <Input
                 value={invoiceNumber}
                 onChange={e => setInvoiceNumber(e.target.value)}
                 placeholder="e.g. INV-2048"
-                className="h-11 font-mono uppercase"
+                className="h-10 mt-1 rounded-xl font-mono uppercase"
                 required
                 data-testid="input-pos-invoice"
               />
             </div>
             <Button
               type="submit"
-              variant="secondary"
+              variant="outline"
               disabled={!invoiceNumber.trim() || issueMutation.isPending}
-              className="w-full sm:w-auto min-h-11 px-5 font-semibold cursor-pointer"
+              className="w-full sm:w-auto min-h-10 px-4 rounded-xl font-semibold cursor-pointer"
               data-testid="button-issue-pos-pager"
             >
               Issue Receipt Pager
@@ -622,14 +634,14 @@ export default function AdminPagersPage() {
                               <span className="text-[11px] font-medium text-muted-foreground">
                                 Tap items as prepared
                               </span>
-                              <span
-                                data-testid={`text-prep-progress-${ticket.ticketCode}`}
-                                className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-bold ${
-                                  allItemsPrepared
-                                    ? 'bg-[#C8FF42] text-[#17132E]'
-                                    : 'bg-[#EFEAFF] text-[#4B1FE0]'
-                                }`}
-                              >
+                                <span
+                                  data-testid={`text-prep-progress-${ticket.ticketCode}`}
+                                  className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-bold ${
+                                    allItemsPrepared
+                                      ? 'bg-[#C8FF42] text-[#17132E]'
+                                      : 'bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/25 dark:text-[#D4C7FF]'
+                                  }`}
+                                >
                                 {allItemsPrepared
                                   ? `All ${lineItems.length}/${lineItems.length} Ready`
                                   : `${preparedCount}/${lineItems.length} Prepared`}

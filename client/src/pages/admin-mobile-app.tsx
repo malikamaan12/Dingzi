@@ -63,11 +63,10 @@ export default function AdminMobileAppPage() {
 
   return (
     <div className="space-y-6 max-w-[1200px]">
-      <div>
-        <p className="manager-eyebrow">DINGZI MOBILE APP &amp; PWA ENGINE</p>
-        <h1 className="text-2xl sm:text-3xl font-bold">Dingzi Mobile App, PWA &amp; Lock-Screen Ringing</h1>
-        <p className="text-sm text-muted-foreground">
-          Configure encrypted VAPID Web Push, iOS/Android lock-screen audio keep-alive, and Capacitor native mobile builds for Dingzi.
+      <div className="pb-4 border-b border-border">
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">Push, PWA &amp; Lock-Screen Ringing</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Configure encrypted VAPID Web Push, iOS/Android lock-screen audio keep-alive, and Capacitor native mobile builds for dingzi.
         </p>
       </div>
 

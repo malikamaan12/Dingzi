@@ -231,14 +231,13 @@ export default function PlatformAccounts() {
 
   return (
     <div className="space-y-6">
-      <div className="manager-section-heading">
+      <div className="manager-section-heading pb-4 border-b border-border">
         <div>
-          <p className="manager-eyebrow">PLATFORM / TENANTS &amp; RBAC</p>
-          <h1 className="text-3xl font-bold flex gap-3 items-center">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight flex gap-3 items-center">
             <Users className="text-primary" />
             Tenants, Accounts &amp; Roles
           </h1>
-          <p className="text-sm text-muted-foreground mt-2">
+          <p className="text-sm text-muted-foreground mt-1">
             Provision Tenant Admins, set per-tenant branch quotas, and audit Reception, Cashier, and Order Prep accounts across the platform.
           </p>
         </div>

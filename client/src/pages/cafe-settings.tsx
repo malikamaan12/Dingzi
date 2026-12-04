@@ -73,9 +73,8 @@ export default function CafeSettings() {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <div>
-        <p className="manager-eyebrow">SECURITY &amp; PORTABLE DATA</p>
-        <h1 className="text-2xl sm:text-3xl font-bold">
+      <div className="pb-4 border-b border-border">
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">
           {platformAccount ? 'My Super Admin Account' : 'Account Security & Branch Recovery'}
         </h1>
       </div>

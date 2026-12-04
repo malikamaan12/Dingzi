@@ -277,10 +277,9 @@ export default function AdminDeliveryAndCommercePage() {
 
   return (
     <div className="space-y-6 max-w-[1200px]">
-      <div>
-        <p className="manager-eyebrow">COMMERCE MODES &amp; DELIVERY HANDOFF</p>
-        <h1 className="text-2xl sm:text-3xl font-bold">Ordering Modes, Payments &amp; Aggregators</h1>
-        <p className="text-sm text-muted-foreground">
+      <div className="pb-4 border-b border-border">
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">Ordering Modes, Payments &amp; Aggregators</h1>
+        <p className="text-sm text-muted-foreground mt-1">
           Switch between Browse &amp; Pager Only, Pay at Venue, or SkipCash/Sadad Online Checkout, configure reservation slot intervals &amp; deposits, and manage Talabat, Snoonu &amp; Keeta storefronts.
         </p>
       </div>

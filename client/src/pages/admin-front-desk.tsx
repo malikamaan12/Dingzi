@@ -333,36 +333,36 @@ export default function AdminFrontDeskPage() {
 
       <LiveTableServiceBanner />
 
-      {/* Urgent Curbside Alert — Only visible when a car is physically waiting outside */}
+      {/* Urgent Curbside Alert — Disciplined Midnight Indigo + Volt Lime Accent */}
       {arrivedCurbside.length > 0 && (
         <div
           role="status"
-          className="rounded-2xl bg-[#C8FF42] text-[#17132E] border-2 border-[#17132E] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          className="rounded-2xl bg-[#17132E] text-white border border-[#C8FF42]/50 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-2.5 text-sm">
-            <Car className="w-5 h-5 shrink-0" aria-hidden="true" />
-            <span>
-              <strong>
-                {arrivedCurbside.length} {arrivedCurbside.length === 1 ? 'Car' : 'Cars'} Waiting Outside:
-              </strong>{' '}
-              <span className="font-mono font-bold">
-                {arrivedCurbside
-                  .map(
-                    t =>
-                      `${baysById.get(t.bayId || '')?.code || 'Bay'} (${t.ticketCode}${
-                        t.licensePlate ? ` · ${t.licensePlate}` : ''
-                      })`,
-                  )
-                  .join(' · ')}
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#C8FF42] text-[#17132E] text-xs font-extrabold shrink-0">
+              <Car className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {arrivedCurbside.length} {arrivedCurbside.length === 1 ? 'Car' : 'Cars'} Outside
               </span>
+            </span>
+            <span className="font-mono text-xs text-white/85 truncate">
+              {arrivedCurbside
+                .map(
+                  t =>
+                    `${baysById.get(t.bayId || '')?.code || 'Bay'} (${t.ticketCode}${
+                      t.licensePlate ? ` · ${t.licensePlate}` : ''
+                    })`,
+                )
+                .join(' · ')}
             </span>
           </div>
           <Button
             asChild
             size="sm"
-            className="min-h-11 rounded-xl bg-[#17132E] text-white hover:bg-[#241E42] cursor-pointer"
+            className="min-h-10 rounded-xl bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f230] font-bold cursor-pointer shrink-0 self-start sm:self-auto"
           >
-            <Link href="/admin/drive-thru">View Cars</Link>
+            <Link href="/admin/drive-thru">Dispatch Cars</Link>
           </Button>
         </div>
       )}
@@ -401,8 +401,8 @@ export default function AdminFrontDeskPage() {
                       isSelected
                         ? 'bg-white/20 text-white'
                         : tab.id === 'bills'
-                          ? 'bg-[#EFEAFF] text-[#4B1FE0]'
-                          : 'bg-background text-foreground'
+                          ? 'bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/25 dark:text-[#D4C7FF]'
+                          : 'bg-background text-foreground border border-border'
                     }`}
                   >
                     {count}

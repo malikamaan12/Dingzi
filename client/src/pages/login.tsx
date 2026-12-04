@@ -104,11 +104,13 @@ export default function Login() {
   return (
     <div className="staff-login">
       <header className="staff-login-top">
+        <span className="inline-flex items-center gap-1.5">
+          <strong className="font-display font-bold lowercase text-foreground text-sm tracking-tight">dingzi</strong>
+          <span className="text-muted-foreground">· Hospitality Operations</span>
+        </span>
         <StaffThemeToggle />
-        <span>dingzi · Hospitality Operations</span>
       </header>
       <main className="staff-login-stage">
-        <img className="staff-login-watermark" src="/brand/dingzi-icon-color.svg" alt="" aria-hidden="true" />
         <section className="staff-login-card" aria-labelledby="staff-login-title">
           <StaffBrand />
           <h1 id="staff-login-title">{platformCfg.loginHeadline}</h1>
@@ -118,7 +120,7 @@ export default function Login() {
           <div
             role="tablist"
             aria-label="Sign-in mode"
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F6F5FC] dark:bg-[#241E42] border border-[#E5E2F2] dark:border-[#312959] mb-4"
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-muted border border-border mb-5"
           >
             <button
               type="button"
@@ -126,14 +128,14 @@ export default function Login() {
               aria-selected={mode === 'email'}
               data-testid="tab-login-email"
               onClick={() => setMode('email')}
-              className={`min-h-11 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`min-h-10 px-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
                 mode === 'email'
-                  ? 'bg-[#6236FF] text-white shadow-sm'
-                  : 'text-[#57507A] dark:text-white/75 hover:text-[#17132E] dark:hover:text-white'
+                  ? 'bg-[#6236FF] text-white shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              <Mail className="w-3.5 h-3.5" />
-              <span>Admin &amp; Staff Email</span>
+              <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Work Email</span>
             </button>
             <button
               type="button"
@@ -141,14 +143,14 @@ export default function Login() {
               aria-selected={mode === 'pin'}
               data-testid="tab-login-pin"
               onClick={() => setMode('pin')}
-              className={`min-h-11 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`min-h-10 px-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
                 mode === 'pin'
-                  ? 'bg-[#6236FF] text-white shadow-sm'
-                  : 'text-[#57507A] dark:text-white/75 hover:text-[#17132E] dark:hover:text-white'
+                  ? 'bg-[#6236FF] text-white shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Reception / Station PIN</span>
+              <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Station PIN</span>
             </button>
           </div>
 
@@ -258,7 +260,7 @@ export default function Login() {
                       type="button"
                       disabled={isLoading}
                       onClick={() => appendPinDigit(d)}
-                      className="min-h-11 rounded-xl border border-[#E5E2F2] dark:border-[#312959] bg-card font-mono font-bold text-base hover:bg-[#EFEAFF] hover:text-[#4B1FE0] active:scale-[0.98] transition-all cursor-pointer"
+                      className="min-h-11 rounded-xl border border-border bg-background hover:bg-accent hover:text-accent-foreground font-mono font-bold text-base active:scale-[0.98] transition-all cursor-pointer"
                     >
                       {d}
                     </button>
@@ -267,7 +269,7 @@ export default function Login() {
                     type="button"
                     disabled={isLoading}
                     onClick={() => setPin('')}
-                    className="min-h-11 rounded-xl border border-[#E5E2F2] dark:border-[#312959] bg-card text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="min-h-11 rounded-xl border border-border bg-background text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     Clear
                   </button>
@@ -275,7 +277,7 @@ export default function Login() {
                     type="button"
                     disabled={isLoading}
                     onClick={() => appendPinDigit('0')}
-                    className="min-h-11 rounded-xl border border-[#E5E2F2] dark:border-[#312959] bg-card font-mono font-bold text-base hover:bg-[#EFEAFF] hover:text-[#4B1FE0] active:scale-[0.98] transition-all cursor-pointer"
+                    className="min-h-11 rounded-xl border border-border bg-background hover:bg-accent hover:text-accent-foreground font-mono font-bold text-base active:scale-[0.98] transition-all cursor-pointer"
                   >
                     0
                   </button>
@@ -284,7 +286,7 @@ export default function Login() {
                     aria-label="Backspace PIN digit"
                     disabled={isLoading}
                     onClick={() => setPin(p => p.slice(0, -1))}
-                    className="min-h-11 rounded-xl border border-[#E5E2F2] dark:border-[#312959] bg-card grid place-items-center text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="min-h-11 rounded-xl border border-border bg-background grid place-items-center text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     <Delete className="w-4 h-4" />
                   </button>

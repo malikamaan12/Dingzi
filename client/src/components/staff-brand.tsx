@@ -159,17 +159,14 @@ export function StaffBrand({ compact = false }: { compact?: boolean }) {
     <div className={'staff-brand' + (compact ? ' is-compact' : '')}>
       {compact ? (
         <>
-          <DingziMark size={36} />
-          <span dir="ltr" lang="en">
-            <strong className="!lowercase !tracking-[-0.03em] !text-sm font-display">dingzi</strong>
+          <DingziMark size={34} />
+          <span dir="ltr" lang="en" className="min-w-0">
+            <strong className="!lowercase !tracking-[-0.03em] !text-[15px] font-display">dingzi</strong>
             <small>Menus · Tables · Pickup</small>
           </span>
         </>
       ) : (
-        <>
-          <DingziWordmark size={40} />
-          <span className="staff-brand-caption">Menus, tables, and pickup — made dingzi.</span>
-        </>
+        <DingziWordmark size={38} />
       )}
     </div>
   );

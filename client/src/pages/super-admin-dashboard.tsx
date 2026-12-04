@@ -458,7 +458,7 @@ function MultiBranchTenantGroupsPanel({ restaurants }: { restaurants: Restaurant
                 {t.ownerEmail && <p className="text-xs text-muted-foreground">Owner: {t.ownerEmail}</p>}
                 <div className="flex flex-wrap gap-1.5">
                   {t.branches.map(b => (
-                    <Badge key={b.id} className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2]">
+                    <Badge key={b.id} className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] dark:border-[#6236FF]/35">
                       {b.name}
                     </Badge>
                   ))}
@@ -540,7 +540,7 @@ function PartnerOnboardingInboxPanel({
           <CardContent className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#EFEAFF] text-[#4B1FE0]">
+                <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF]">
                   {app.referenceCode}
                 </span>
                 <strong className="text-base font-bold">{app.venueName}</strong>

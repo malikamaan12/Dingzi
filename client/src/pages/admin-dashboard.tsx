@@ -200,17 +200,19 @@ export default function AdminDashboard() {
         : 'Loading live queue…',
       href: '/admin/pagers',
       icon: BellRing,
-      urgent: Boolean(ops && ops.pagers.overdue > 0),
+      readySignal: Boolean(ops && ops.pagers.ready > 0),
+      overdueSignal: Boolean(ops && ops.pagers.overdue > 0),
     },
     {
       title: 'Today’s Revenue & Orders',
       value: ops ? `${ops.orders.todayRevenue} ${ops.orders.currency}` : '…',
       sub: ops
-        ? `${ops.orders.todayCount} orders today · ${ops.orders.unpaidVenueCount} pay-at-venue open`
+        ? `${ops.orders.todayCount} orders today · ${ops.orders.unpaidVenueCount} unpaid at venue`
         : 'Loading ledger…',
       href: '/admin/orders',
       icon: Receipt,
-      urgent: Boolean(ops && ops.orders.unpaidVenueCount > 0),
+      readySignal: false,
+      overdueSignal: false,
     },
     {
       title: 'Tables & Walk-In Waitlist',
@@ -220,7 +222,8 @@ export default function AdminDashboard() {
         : 'Loading floor…',
       href: '/admin/tables',
       icon: CalendarDays,
-      urgent: false,
+      readySignal: false,
+      overdueSignal: false,
     },
     {
       title: 'Curbside & Drive-Thru',
@@ -230,7 +233,8 @@ export default function AdminDashboard() {
         : 'Loading bays…',
       href: '/admin/drive-thru',
       icon: Car,
-      urgent: Boolean(ops && ops.curbside.arrivedCount > 0),
+      readySignal: Boolean(ops && ops.curbside.arrivedCount > 0),
+      overdueSignal: false,
     },
     {
       title: 'QR Scans & NFC Taps',
@@ -240,7 +244,8 @@ export default function AdminDashboard() {
         : 'Loading smart tags…',
       href: '/admin/qr-code',
       icon: Wifi,
-      urgent: false,
+      readySignal: false,
+      overdueSignal: false,
     },
     {
       title: 'Menu & Availability',
@@ -250,7 +255,8 @@ export default function AdminDashboard() {
         : 'Loading catalog…',
       href: '/admin/menu',
       icon: UtensilsCrossed,
-      urgent: false,
+      readySignal: false,
+      overdueSignal: false,
     },
   ];
 
@@ -331,95 +337,135 @@ export default function AdminDashboard() {
 
   return (
     <div className="space-y-6 max-w-[1400px]">
-      {/* Command Center Hero */}
-      <section className="rounded-3xl border border-primary/15 bg-gradient-to-br from-card via-card to-primary/5 p-5 sm:p-7 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#EFEAFF] text-[#4B1FE0]">
-                <span
-                  className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                  aria-hidden="true"
-                />
-                {isLive ? 'Live Guest Storefront' : 'Setup Mode'}
-              </span>
-              {cafe?.orderingMode && (
-                <Badge variant="outline" className="text-xs font-semibold">
-                  {MODE_LABELS[cafe.orderingMode] || cafe.orderingMode}
-                </Badge>
-              )}
-              {cafe?.openTime && cafe?.closeTime && (
-                <span className="inline-flex items-center gap-1 text-xs font-mono text-muted-foreground">
-                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                  {cafe.openTime}–{cafe.closeTime} ({cafe.timezone})
-                </span>
-              )}
-            </div>
-
+      {/* Crisp Executive Page Header */}
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-border">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1
               data-testid="text-dashboard-title"
-              className="text-2xl sm:text-4xl font-extrabold tracking-tight"
+              className="text-2xl sm:text-3xl font-display font-bold tracking-tight"
             >
               {cafe?.name || 'Your restaurant dashboard'}
             </h1>
-            <p className="text-sm text-muted-foreground max-w-2xl">
-              Real-time command center across your live order &amp; pager queue, floor tables, curbside bays, digital menu, and QR/NFC smart coasters.
-            </p>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-border bg-card text-foreground">
+              <span
+                className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-500' : 'bg-[#6236FF]'}`}
+                aria-hidden="true"
+              />
+              {isLive ? 'Live' : 'Setup'}
+            </span>
           </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-muted-foreground">
+            {cafe?.orderingMode && (
+              <span className="font-medium text-foreground/85">
+                {MODE_LABELS[cafe.orderingMode] || cafe.orderingMode}
+              </span>
+            )}
+            {cafe?.openTime && cafe?.closeTime && (
+              <span className="inline-flex items-center gap-1 font-mono text-xs">
+                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                {cafe.openTime}–{cafe.closeTime} ({cafe.timezone})
+              </span>
+            )}
+          </div>
+        </div>
 
-          {cafe && (
-            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
-              <Link href="/admin/pagers">
-                <Button
-                  type="button"
-                  data-testid="button-dashboard-open-queue"
-                  className="w-full sm:w-auto min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-2"
-                >
-                  <BellRing className="w-4 h-4" />
-                  <span>Open Live Queue</span>
-                  {ops && ops.pagers.activeTotal > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#C8FF42] text-[#17132E] font-mono text-xs font-black">
-                      {ops.pagers.activeTotal}
-                    </span>
-                  )}
-                </Button>
-              </Link>
+        {cafe && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={copyGuestLink}
+              data-testid="button-dashboard-copy-link"
+              className="min-h-10 rounded-xl cursor-pointer gap-2 text-xs sm:text-sm"
+            >
+              {copiedUrl ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
+              <span className="font-mono text-xs">{copiedUrl ? 'Copied' : cafe.slug ? `/v/${cafe.slug}` : 'Copy Link'}</span>
+            </Button>
+            <a
+              href={cafe.slug ? `/v/${cafe.slug}` : `/menu/${cafe.id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex"
+            >
+              <Button type="button" variant="outline" className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs sm:text-sm">
+                <span>Guest Menu</span>
+                <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
+              </Button>
+            </a>
+            {!showOnboardingLaunchpad && (
               <Button
                 type="button"
                 variant="outline"
-                onClick={copyGuestLink}
-                data-testid="button-dashboard-copy-link"
-                className="min-h-11 rounded-xl cursor-pointer gap-2"
+                onClick={() => guideStateMutation.mutate('reopen')}
+                data-testid="button-reopen-onboarding-guide"
+                className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs sm:text-sm"
               >
-                {copiedUrl ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedUrl ? 'Copied Link' : cafe.slug ? `/v/${cafe.slug}` : 'Copy Menu URL'}</span>
+                <Sparkles className="w-3.5 h-3.5 text-[#6236FF] dark:text-[#C8FF42]" />
+                <span>Launch Guide</span>
               </Button>
-              <a
-                href={cafe.slug ? `/v/${cafe.slug}` : `/menu/${cafe.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex"
+            )}
+            <Link href="/admin/pagers">
+              <Button
+                type="button"
+                data-testid="button-dashboard-open-queue"
+                className="min-h-10 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-2 text-xs sm:text-sm"
               >
-                <Button type="button" variant="secondary" className="w-full min-h-11 rounded-xl cursor-pointer gap-2">
-                  <span>Guest Menu</span>
-                  <ExternalLink className="w-4 h-4" />
-                </Button>
-              </a>
-              {!showOnboardingLaunchpad && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => guideStateMutation.mutate('reopen')}
-                  data-testid="button-reopen-onboarding-guide"
-                  className="min-h-11 rounded-xl cursor-pointer gap-1.5"
+                <BellRing className="w-4 h-4" />
+                <span>Open Live Queue</span>
+                {ops && ops.pagers.activeTotal > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#C8FF42] text-[#17132E] font-mono text-[11px] font-bold leading-none">
+                    {ops.pagers.activeTotal}
+                  </span>
+                )}
+              </Button>
+            </Link>
+          </div>
+        )}
+      </header>
+
+      {/* 6-Card Live Operations Pulse Grid — Immediately Above the Fold */}
+      <section
+        aria-label="Live branch operations pulse"
+        role="status"
+        aria-live="polite"
+        className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
+      >
+        {pulseCards.map(card => {
+          const Icon = card.icon;
+          return (
+            <Link key={card.title} href={card.href}>
+              <article
+                className={`manager-panel p-5 h-full flex items-start justify-between gap-3 transition-all duration-150 hover:border-primary/35 hover:shadow-sm cursor-pointer ${
+                  card.readySignal
+                    ? 'border-[#C8FF42]/70 dark:border-[#C8FF42]/50'
+                    : card.overdueSignal
+                      ? 'border-[#FF4D6D]/50'
+                      : ''
+                }`}
+              >
+                <div className="space-y-1.5 min-w-0">
+                  <span className="text-xs font-medium text-muted-foreground block">{card.title}</span>
+                  <strong className="text-2xl sm:text-[28px] leading-none font-bold font-mono tracking-tight block truncate">
+                    {card.value}
+                  </strong>
+                  <span className="text-xs text-muted-foreground block pt-0.5">{card.sub}</span>
+                </div>
+                <div
+                  className={`w-10 h-10 rounded-xl grid place-items-center shrink-0 ${
+                    card.readySignal
+                      ? 'bg-[#C8FF42] text-[#17132E]'
+                      : card.overdueSignal
+                        ? 'bg-[#FF4D6D]/12 text-[#FF4D6D]'
+                        : 'bg-accent text-accent-foreground dark:bg-[#6236FF]/20 dark:text-[#C4B5FD]'
+                  }`}
                 >
-                  <Sparkles className="w-4 h-4 text-[#6236FF]" />
-                  <span>Launch Guide</span>
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
+                  <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+                </div>
+              </article>
+            </Link>
+          );
+        })}
       </section>
 
       {showOnboardingLaunchpad && cafe && readiness && (
@@ -433,16 +479,15 @@ export default function AdminDashboard() {
         />
       )}
 
-      {/* Role & Station Dashboards Quick Switcher */}
+      {/* Compact Role Console Quick Launch */}
       <section
         aria-label="Role-facing dashboards"
         data-testid="bar-role-dashboards"
-        className="rounded-2xl border border-[#E5E2F2] dark:border-border bg-card px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        className="rounded-2xl border border-border bg-card px-4 py-3 flex flex-wrap items-center justify-between gap-3"
       >
-        <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-          <span className="px-2.5 py-1 rounded-lg bg-[#EFEAFF] text-[#4B1FE0] font-bold">Station Views</span>
-          <span>Preview or launch dedicated role consoles for this venue:</span>
-        </div>
+        <span className="text-xs font-semibold text-muted-foreground">
+          Dedicated Station Consoles
+        </span>
         <div className="flex flex-wrap items-center gap-2">
           {(user?.staffRole === 'tenant_owner' ||
             user?.role === 'super_admin' ||
@@ -451,10 +496,11 @@ export default function AdminDashboard() {
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 data-testid="button-switch-portfolio"
-                className="min-h-11 rounded-xl text-xs font-semibold cursor-pointer gap-1.5"
+                className="min-h-10 rounded-xl text-xs font-semibold cursor-pointer gap-1.5"
               >
-                <Network className="w-3.5 h-3.5 text-[#6236FF]" />
+                <Network className="w-3.5 h-3.5 text-[#6236FF] dark:text-[#C4B5FD]" />
                 <span>Owner Portfolio</span>
               </Button>
             </Link>
@@ -463,10 +509,11 @@ export default function AdminDashboard() {
             <Button
               type="button"
               variant="outline"
+              size="sm"
               data-testid="button-switch-front-desk"
-              className="min-h-11 rounded-xl text-xs font-semibold cursor-pointer gap-1.5"
+              className="min-h-10 rounded-xl text-xs font-semibold cursor-pointer gap-1.5"
             >
-              <Store className="w-3.5 h-3.5 text-[#6236FF]" />
+              <Store className="w-3.5 h-3.5 text-[#6236FF] dark:text-[#C4B5FD]" />
               <span>Host &amp; Cashier Desk</span>
             </Button>
           </Link>
@@ -474,52 +521,15 @@ export default function AdminDashboard() {
             <Button
               type="button"
               variant="outline"
+              size="sm"
               data-testid="button-switch-prep-station"
-              className="min-h-11 rounded-xl text-xs font-semibold cursor-pointer gap-1.5"
+              className="min-h-10 rounded-xl text-xs font-semibold cursor-pointer gap-1.5"
             >
-              <Flame className="w-3.5 h-3.5 text-[#6236FF]" />
+              <Flame className="w-3.5 h-3.5 text-[#6236FF] dark:text-[#C4B5FD]" />
               <span>Order Prep Station</span>
             </Button>
           </Link>
         </div>
-      </section>
-
-      {/* 6-Card Live Operations Pulse Grid */}
-      <section
-        aria-label="Live branch operations pulse"
-        role="status"
-        aria-live="polite"
-        className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
-      >
-        {pulseCards.map(card => {
-          const Icon = card.icon;
-          return (
-            <Link key={card.title} href={card.href}>
-              <article
-                className={`manager-panel p-5 h-full flex items-start justify-between gap-3 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md cursor-pointer ${
-                  card.urgent ? 'border-[#C8FF42] ring-1 ring-[#C8FF42]/60' : ''
-                }`}
-              >
-                <div className="space-y-1 min-w-0">
-                  <span className="text-xs font-semibold text-muted-foreground block">{card.title}</span>
-                  <strong className="text-2xl sm:text-3xl font-black font-mono tracking-tight block truncate">
-                    {card.value}
-                  </strong>
-                  <span className="text-xs text-muted-foreground block">{card.sub}</span>
-                </div>
-                <div
-                  className={`w-11 h-11 rounded-2xl grid place-items-center shrink-0 ${
-                    card.urgent
-                      ? 'bg-[#C8FF42] text-[#17132E]'
-                      : 'bg-[#EFEAFF] text-[#4B1FE0]'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" aria-hidden="true" />
-                </div>
-              </article>
-            </Link>
-          );
-        })}
       </section>
 
       {/* Live Active Feeds + Readiness Split */}
@@ -534,7 +544,7 @@ export default function AdminDashboard() {
               </p>
             </div>
             <Link href="/admin/pagers">
-              <Button variant="ghost" size="sm" className="min-h-11 cursor-pointer gap-1.5 text-primary">
+              <Button variant="ghost" size="sm" className="min-h-10 cursor-pointer gap-1.5 text-[#4B1FE0] dark:text-[#C4B5FD]">
                 <span>Manage Queue</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
@@ -606,7 +616,7 @@ export default function AdminDashboard() {
                     </div>
                     <div className="flex items-center gap-2 text-xs">
                       {ticket.totalLines > 0 && (
-                        <span className="px-2.5 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0] font-mono font-bold">
+                        <span className="px-2.5 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/20 dark:text-[#C4B5FD] font-mono font-semibold">
                           {ticket.preparedCount}/{ticket.totalLines} Prepared
                         </span>
                       )}
@@ -625,7 +635,7 @@ export default function AdminDashboard() {
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-bold text-base">Host Stand · Waitlist &amp; Bookings</h2>
               <Link href="/admin/tables">
-                <span className="text-xs font-semibold text-primary hover:underline cursor-pointer">
+                <span className="text-xs font-semibold text-[#4B1FE0] dark:text-[#C4B5FD] hover:underline cursor-pointer">
                   Open Floor →
                 </span>
               </Link>
@@ -640,7 +650,7 @@ export default function AdminDashboard() {
                   <Link key={`${item.kind}-${item.id}`} href="/admin/tables">
                     <div className="rounded-xl border px-3 py-2.5 text-xs flex items-center justify-between gap-2 hover:bg-muted/50 cursor-pointer">
                       <div>
-                        <strong className="font-mono text-primary">{item.code}</strong>{' '}
+                        <strong className="font-mono text-[#4B1FE0] dark:text-[#C4B5FD]">{item.code}</strong>{' '}
                         <span className="font-semibold">{item.guestName}</span> · Party of {item.partySize}
                       </div>
                       <span className="text-muted-foreground shrink-0">{item.timeLabel}</span>
@@ -658,7 +668,7 @@ export default function AdminDashboard() {
                   <Sparkles className="w-4 h-4 text-primary" aria-hidden="true" />
                   <h2 className="font-bold text-base">Branch Launch Readiness</h2>
                 </div>
-                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0]">
+                <span className="font-mono text-xs font-semibold px-2.5 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/20 dark:text-[#C4B5FD]">
                   {readiness.completedSteps}/{readiness.totalSteps} Complete
                 </span>
               </div>

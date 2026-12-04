@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Check, Pause, Play } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { CategoryVectorIcon } from '@/components/menu/CategoryVectorIcon';
@@ -8,13 +8,19 @@ import { formatCurrencyForLocale } from '@shared/venueConfig';
 import type { Category, MenuItem, PublicCafe } from '@shared/schema';
 
 export function MenuImage({ item, category, priority = false }: { item: MenuItem; category: string; priority?: boolean }) {
-  return item.imageUrl ? (
-    <img src={item.imageUrl} alt="" loading={priority ? 'eager' : 'lazy'} />
+  const [failed, setFailed] = useState(false);
+  return item.imageUrl && !failed ? (
+    <img
+      src={item.imageUrl}
+      alt=""
+      loading={priority ? 'eager' : 'lazy'}
+      onError={() => setFailed(true)}
+    />
   ) : (
     <div className="guest-food-art" aria-hidden="true">
       <span className="guest-art-orbit" />
       <span className="guest-art-plate">
-        <CategoryVectorIcon title={category} size={42} className="text-primary" />
+        <CategoryVectorIcon title={category} size={36} className="text-[#6236FF]" />
       </span>
       <span className="guest-art-dot" />
     </div>

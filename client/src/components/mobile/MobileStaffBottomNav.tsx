@@ -76,10 +76,10 @@ export function MobileStaffBottomNav() {
     <nav
       aria-label="Mobile staff navigation"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
-      className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/88"
+      className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card/95 backdrop-blur-md shadow-[0_-4px_16px_rgba(23,19,46,0.06)]"
     >
       <div
-        className="grid h-16 px-1.5 gap-1.5 items-center"
+        className="grid h-16 px-1.5 gap-1 items-center"
         style={{ gridTemplateColumns: `repeat(${mobileTabs.length}, minmax(0, 1fr))` }}
       >
         {mobileTabs.map(tab => {
@@ -90,13 +90,13 @@ export function MobileStaffBottomNav() {
               key={tab.url}
               href={tab.url}
               aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 min-h-12 rounded-xl px-1 text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-0.5 min-h-12 rounded-xl px-1 text-[11px] font-medium transition-colors duration-150 cursor-pointer ${
                 active
-                  ? 'bg-primary/14 text-primary font-bold'
+                  ? 'bg-accent text-accent-foreground dark:bg-[#6236FF]/20 dark:text-[#C8FF42] font-semibold'
                   : 'text-muted-foreground hover:text-foreground active:bg-muted/60'
               }`}
             >
-              <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+              <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
               <span className="truncate max-w-full">{tab.label}</span>
             </Link>
           );

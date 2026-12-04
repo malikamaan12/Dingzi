@@ -361,17 +361,18 @@ export function AppSidebar({ user }: AppSidebarProps) {
           </SidebarGroup>
         )}
       </SidebarContent>
-      <SidebarFooter className="p-4">
+      <SidebarFooter className="p-3">
         <div className="staff-sidebar-account">
           <span>{(user?.firstName?.[0] || user?.email?.[0] || 'M').toUpperCase()}</span>
-          <div>
-            <strong>{user?.firstName || 'Your account'}</strong>
-            <small>{sidebarTitle}</small>
+          <div className="min-w-0 flex-1">
+            <strong className="truncate">{user?.firstName || 'Your account'}</strong>
+            <small className="truncate">{sidebarTitle}</small>
           </div>
         </div>
         <Button
           variant="ghost"
-          className="w-full justify-start gap-2"
+          size="sm"
+          className="w-full justify-start gap-2.5 min-h-10 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
           disabled={loggingOut}
           onClick={async () => {
             setLoggingOut(true);
@@ -384,8 +385,8 @@ export function AppSidebar({ user }: AppSidebarProps) {
           }}
           data-testid="button-logout"
         >
-          <LogOut className="h-4 w-4" />
-          Log Out
+          <LogOut className="h-4 w-4" aria-hidden="true" />
+          <span>Log Out</span>
         </Button>
       </SidebarFooter>
     </Sidebar>

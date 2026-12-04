@@ -70,11 +70,10 @@ export default function SuperAdminSettingsPage() {
       className="space-y-6 max-w-5xl"
       data-testid="page-super-admin-settings"
     >
-      <div className="manager-section-heading">
+      <div className="manager-section-heading pb-4 border-b border-border">
         <div>
-          <p className="manager-eyebrow">SUPER ADMIN · PLATFORM CMS &amp; DEFAULTS</p>
-          <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2.5">
-            <SlidersHorizontal className="w-7 h-7 text-primary" />
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight flex items-center gap-2.5">
+            <SlidersHorizontal className="w-6 h-6 text-primary" />
             <span>Platform CMS &amp; Provisioning Defaults</span>
           </h1>
           <p className="text-sm text-muted-foreground mt-1">

@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'wouter';
-import { Plus, Pencil, Trash2, Search, ImagePlus, X, LibraryBig, BookmarkPlus, Clock, AlertTriangle, Truck, FileSpreadsheet, Tag } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, ImagePlus, X, LibraryBig, BookmarkPlus, ChevronDown, Clock, AlertTriangle, Truck, FileSpreadsheet, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -303,48 +309,68 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
   const d = editor?.draft;
   return (
     <section className="space-y-5" aria-label="Complete café menu">
-      <div className="manager-section-heading">
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-border">
         <div>
-          <p className="manager-eyebrow">DINGZI MENU STUDIO</p>
-          <h2 className="text-2xl font-bold">{dashboard ? 'Complete café menu' : 'Menu editor'}</h2>
-          <p className="text-muted-foreground text-sm">
-            {items.length} items · {categories.length} categories · Changes appear instantly on your live menu.
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">
+            {dashboard ? 'Complete café menu' : 'Menu Items'}
+          </h1>
+          <p className="text-muted-foreground text-sm mt-1">
+            {items.length} items · {categories.length} categories · Edits publish live to your guest menu.
           </p>
-          {publish.isPending && <p role="status">Saving {savedCount} of {items.length}. Keep this page open.</p>}
+          {publish.isPending && <p role="status" className="text-xs text-primary mt-1">Saving {savedCount} of {items.length}. Keep this page open.</p>}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             type="button"
             variant="outline"
+            size="sm"
             onClick={() => setCsvOpen(true)}
             data-testid="button-open-menu-csv-studio"
-            className="cursor-pointer"
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5"
           >
-            <FileSpreadsheet className="w-4 h-4 mr-2 text-[#6236FF]" />
-            CSV Import / Export
+            <FileSpreadsheet className="w-4 h-4 text-[#6236FF] dark:text-[#C4B5FD]" />
+            <span>CSV Import / Export</span>
           </Button>
           <Button
             type="button"
             variant="outline"
+            size="sm"
             onClick={() => setPromosOpen(true)}
             data-testid="button-open-menu-promo-studio"
-            className="cursor-pointer"
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5"
           >
-            <Tag className="w-4 h-4 mr-2 text-[#6236FF]" />
-            Promo Codes
+            <Tag className="w-4 h-4 text-[#6236FF] dark:text-[#C4B5FD]" />
+            <span>Promo Codes</span>
           </Button>
-          <Link href="/admin/library">
-            <Button variant="outline">
-              <LibraryBig className="w-4 h-4 mr-2" />
-              Global library
-            </Button>
-          </Link>
-          <Button variant="outline" disabled={!items.length || publish.isPending} onClick={() => publish.mutate()}>
-            <BookmarkPlus className="w-4 h-4 mr-2" />
-            {publish.isPending ? 'Saving…' : 'Save to library'}
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" size="sm" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
+                <LibraryBig className="w-4 h-4 text-muted-foreground" />
+                <span>Library</span>
+                <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem asChild className="cursor-pointer min-h-10">
+                <Link href="/admin/library" className="flex items-center gap-2 w-full">
+                  <LibraryBig className="w-4 h-4" />
+                  <span>Open Global Library</span>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!items.length || publish.isPending}
+                onClick={() => publish.mutate()}
+                className="cursor-pointer min-h-10 flex items-center gap-2"
+              >
+                <BookmarkPlus className="w-4 h-4" />
+                <span>{publish.isPending ? 'Saving to library…' : 'Save Menu to Library'}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             disabled={!categories.length}
+            size="sm"
+            className="min-h-10 px-4 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-1.5"
             onClick={() => {
               setFormError('');
               setEditor({
@@ -358,11 +384,11 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
             }}
             data-testid="button-add-item"
           >
-            <Plus className="w-4 h-4 mr-2" />
-            Add menu item
+            <Plus className="w-4 h-4" />
+            <span>Add Menu Item</span>
           </Button>
         </div>
-      </div>
+      </header>
 
       {!categories.length ? (
         <div className="manager-panel p-8 space-y-3">
@@ -464,21 +490,24 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
                               </>
                             )}
                           </div>
-                          <div className="flex flex-wrap gap-1 mt-2">
+                          <div className="flex flex-wrap gap-1.5 mt-2.5 mb-2">
                             {item.prepTimeMins ? <span className="manager-chip">~{item.prepTimeMins}m prep</span> : null}
                             {item.specialDate && (
-                              <span className="manager-chip">
+                              <span className="manager-chip !bg-[#EFEAFF] !text-[#4B1FE0] dark:!bg-[#6236FF]/20 dark:!text-[#D4C7FF] !border-[#6236FF]/25">
                                 {item.specialDate === today ? 'Today’s special' : `Special · ${item.specialDate}`}
                               </span>
                             )}
-                            {(item.tags || []).map(t => (
+                            {(item.tags || []).slice(0, 3).map(t => (
                               <span key={t} className="manager-chip">
                                 {t}
                               </span>
                             ))}
                             {(item.allergenTags || []).map(a => (
-                              <span key={a} className="manager-chip !bg-amber-500/15 !text-amber-500">
-                                Allergen: {a}
+                              <span
+                                key={a}
+                                className="manager-chip !bg-[#FF4D6D]/10 !text-[#BE123C] dark:!text-[#FF8DA1] !border-[#FF4D6D]/25"
+                              >
+                                {a}
                               </span>
                             ))}
                           </div>

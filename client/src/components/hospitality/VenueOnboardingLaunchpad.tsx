@@ -53,6 +53,7 @@ export function VenueOnboardingLaunchpad({
     null,
   );
   const [printingPack, setPrintingPack] = useState(false);
+  const [expanded, setExpanded] = useState(() => completionPct < 100);
 
   const publicBase = publicExperienceOrigin(typeof window !== 'undefined' ? window.location.origin : '');
   const slugOrId = cafe.slug || cafe.id;
@@ -140,10 +141,52 @@ export function VenueOnboardingLaunchpad({
   const menuReady = totalItems > 0 && visibleItems > 0;
   const ringVerified = Boolean(testRingVerifiedAt);
 
+  if (!expanded) {
+    return (
+      <section
+        data-testid="venue-onboarding-launchpad"
+        className="rounded-2xl bg-[#17132E] text-white border border-[#2C2452] px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C8FF42] text-[#17132E] text-xs font-bold shrink-0">
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Launchpad · {completionPct}%</span>
+          </span>
+          <p className="text-xs sm:text-sm text-white/90 font-medium">
+            {ringVerified
+              ? `${cafe.name} setup & lock-screen ring verified.`
+              : `Setup complete — run a 10-second test ring on your phone to finish Day-1 check.`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setExpanded(true)}
+            className="min-h-10 rounded-xl bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f230] font-bold cursor-pointer gap-1.5 text-xs"
+          >
+            <BellRing className="w-3.5 h-3.5" />
+            <span>{ringVerified ? 'Open Checklist' : 'Run Test Ring'}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onDismiss}
+            data-testid="button-dismiss-onboarding-guide"
+            className="min-h-10 rounded-xl text-white/70 hover:text-white hover:bg-white/10 cursor-pointer text-xs"
+          >
+            Hide
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       data-testid="venue-onboarding-launchpad"
-      className="rounded-3xl bg-[#17132E] text-white border border-[#241E42] p-5 sm:p-6 space-y-5 shadow-lg"
+      className="rounded-2xl bg-[#17132E] text-white border border-[#2C2452] p-5 sm:p-6 space-y-5 shadow-md"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">

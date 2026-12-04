@@ -200,11 +200,10 @@ export default function AdminQRCode() {
     <div className="space-y-8 max-w-[1400px]">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="manager-eyebrow">YOUR RESTAURANT’S PERMANENT LINK &amp; CONTACTLESS FLEET</p>
-          <h1 className="text-2xl sm:text-3xl font-bold" data-testid="text-qrcode-title">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight" data-testid="text-qrcode-title">
             Menu QR &amp; NFC Smart Tag Studio
           </h1>
-          <p className="text-sm text-muted-foreground mt-1.5 max-w-2xl">
+          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             Print your permanent venue QR, encode NTAG213/215/216 table stickers, and operate reusable NFC/QR counter pager coasters with live tap telemetry.
           </p>
         </div>

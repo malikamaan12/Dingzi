@@ -87,6 +87,7 @@ function HomeDirectoryContent() {
 
   const [search, setSearch] = useState('');
   const [capability, setCapability] = useState<CapabilityFilter>('all');
+  const [failedLogos, setFailedLogos] = useState<Record<string, boolean>>({});
   const [pagerModalOpen, setPagerModalOpen] = useState(false);
   const [selectedVenueId, setSelectedVenueId] = useState('');
   const [pagerCode, setPagerCode] = useState('');
@@ -194,29 +195,30 @@ function HomeDirectoryContent() {
       {/* Minimal Top Bar */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-        className="sticky top-0 z-30 border-b border-[#E5E2F2]/80 bg-white/90 backdrop-blur-md"
+        className="sticky top-0 z-30 border-b border-[#E5E2F2] bg-white/95 backdrop-blur-md"
       >
-        <div className="mx-auto max-w-5xl flex items-center justify-between gap-2 px-4 sm:px-6 h-16">
-          <Link href="/" className="flex items-center min-w-0 shrink cursor-pointer" aria-label="dingzi home">
-            <DingziWordmark tone="light" />
+        <div className="mx-auto max-w-5xl flex items-center justify-between gap-2 px-3.5 sm:px-6 h-16">
+          <Link href="/" className="flex items-center min-w-0 shrink-0 cursor-pointer" aria-label="dingzi home">
+            <DingziWordmark tone="light" size={30} className="!p-0 !gap-2 [&_span.text-2xl]:text-xl sm:[&_span.text-2xl]:text-2xl" />
           </Link>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setPagerModalOpen(true)}
+              aria-label={t('Track Pager')}
               data-testid="button-open-home-pager-modal"
-              className="min-h-11 px-3 sm:px-3.5 rounded-full border border-[#E5E2F2] bg-[#F6F5FC] hover:bg-[#EFEAFF] text-xs font-semibold text-[#17132E] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-w-11 min-h-11 h-11 px-2.5 sm:px-3.5 rounded-full border border-[#E5E2F2] bg-[#F6F5FC] hover:bg-[#EFEAFF] hover:border-[#D5CEFA] text-xs font-semibold text-[#17132E] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Bell className="w-3.5 h-3.5 text-[#6236FF]" aria-hidden="true" />
-              <span>{t('Track Pager')}</span>
+              <Bell className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
+              <span className="hidden min-[430px]:inline">{t('Track Pager')}</span>
             </button>
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
               aria-label={t('Scan QR / NFC')}
               data-testid="button-home-scan-qr-nfc"
-              className="w-11 h-11 rounded-full border border-[#E5E2F2] bg-[#F6F5FC] hover:bg-[#EFEAFF] grid place-items-center text-[#17132E] transition-colors cursor-pointer"
+              className="w-11 h-11 rounded-full border border-[#E5E2F2] bg-[#F6F5FC] hover:bg-[#EFEAFF] hover:border-[#D5CEFA] grid place-items-center text-[#17132E] transition-colors cursor-pointer shrink-0"
             >
               <QrCode className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -225,26 +227,26 @@ function HomeDirectoryContent() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-7 sm:py-12 space-y-7">
         <ActiveGuestPassesBar />
 
         {/* Restrained Editorial Header + Search */}
-        <section className="space-y-4">
-          <div className="space-y-1">
+        <section className="space-y-5">
+          <div className="space-y-1.5">
             <h1
-              style={{ letterSpacing: dir === 'rtl' ? '0' : '-0.025em' }}
-              className="text-2xl sm:text-3xl font-display font-bold text-[#17132E]"
+              style={{ letterSpacing: dir === 'rtl' ? '0' : '-0.03em' }}
+              className="text-2xl sm:text-[2rem] leading-tight font-display font-bold text-[#17132E]"
             >
               {language === 'ar' ? 'اختر وجهتك' : 'Explore Cafés & Restaurants'}
             </h1>
-            <p className="text-sm text-[#57507A]">
+            <p className="text-sm sm:text-[15px] text-[#57507A]">
               {language === 'ar'
                 ? 'تصفح المنيو، اطلب من طاولتك، أو احجز مقعدك بلمسة واحدة.'
                 : 'Browse digital menus, order ahead, or reserve a table.'}
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
             <div className="relative flex-1 sm:max-w-sm">
               <Search
                 className="w-4 h-4 text-[#57507A] absolute top-3.5 start-3.5 pointer-events-none"
@@ -264,7 +266,7 @@ function HomeDirectoryContent() {
                   type="button"
                   aria-label="Clear venue search"
                   onClick={() => setSearch('')}
-                  className="absolute top-0 end-0 w-11 h-11 rounded-xl grid place-items-center text-[#57507A] cursor-pointer"
+                  className="absolute top-0 end-0 w-11 h-11 rounded-xl grid place-items-center text-[#57507A] hover:text-[#17132E] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -272,7 +274,7 @@ function HomeDirectoryContent() {
             </div>
 
             <div
-              className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5 snap-x"
+              className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5 snap-x scroll-px-1"
               role="group"
               aria-label="Filter venues by capability"
             >
@@ -284,10 +286,10 @@ function HomeDirectoryContent() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setCapability(opt.id)}
-                    className={`min-h-10 px-3.5 rounded-full text-xs font-medium whitespace-nowrap border transition-colors shrink-0 snap-start cursor-pointer ${
+                    className={`min-h-10 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors shrink-0 snap-start cursor-pointer ${
                       active
                         ? 'bg-[#17132E] text-white border-[#17132E]'
-                        : 'bg-white text-[#57507A] border-[#E5E2F2] hover:text-[#17132E] hover:border-[#17132E]/30'
+                        : 'bg-white text-[#57507A] border-[#E5E2F2] hover:text-[#17132E] hover:border-[#CBC5E8]'
                     }`}
                   >
                     {t(opt.labelKey)}
@@ -301,15 +303,15 @@ function HomeDirectoryContent() {
         {/* Clean, Minimal Venue List / Grid */}
         <section>
           {isLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[0, 1, 2, 3].map(idx => (
                 <div
                   key={idx}
                   role={idx === 0 ? 'status' : undefined}
                   aria-label={idx === 0 ? 'Loading venues' : undefined}
-                  className="rounded-2xl border border-[#E5E2F2] bg-white p-4 flex items-center gap-3.5 animate-pulse min-w-0"
+                  className="rounded-2xl border border-[#E5E2F2] bg-white p-4 sm:p-5 flex items-center gap-4 animate-pulse min-w-0"
                 >
-                  <div className="w-14 h-14 rounded-xl bg-[#F6F5FC] shrink-0" />
+                  <div className="w-16 h-16 rounded-2xl bg-[#F6F5FC] shrink-0" />
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="h-4 w-40 max-w-full rounded bg-[#F6F5FC]" />
                     <div className="h-3 w-56 max-w-full rounded bg-[#F6F5FC]" />
@@ -322,7 +324,7 @@ function HomeDirectoryContent() {
               Could not load venues. Please refresh.
             </p>
           ) : filteredCafes.length ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredCafes.map((cafe, idx) => {
                 const baseHref = cafe.slug ? `/v/${cafe.slug}` : `/menu/${cafe.id}`;
                 const capabilities = [
@@ -332,31 +334,33 @@ function HomeDirectoryContent() {
                   cafe.reservationsEnabled ? t('Tables') : '',
                   cafe.driveThruEnabled ? t('Curbside') : '',
                 ].filter(Boolean);
+                const showLogo = Boolean(cafe.logoUrl && !failedLogos[cafe.id]);
 
                 return (
                   <Link
                     key={cafe.id}
                     href={baseHref}
-                    className="group min-w-0 rounded-2xl border border-[#E5E2F2] bg-white hover:border-[#17132E]/25 hover:shadow-sm p-4 sm:p-5 flex items-center gap-3.5 sm:gap-4 transition-all duration-150 cursor-pointer"
+                    className="group min-w-0 rounded-2xl border border-[#E5E2F2] bg-white hover:border-[#CBC5E8] hover:shadow-[0_8px_24px_-8px_rgba(23,19,46,0.10)] hover:-translate-y-0.5 p-4 sm:p-5 flex items-center gap-4 transition-all duration-150 cursor-pointer"
                   >
-                    <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#F6F5FC] border border-[#E5E2F2]/80 grid place-items-center overflow-hidden shrink-0">
-                      {cafe.logoUrl ? (
+                    <span className="w-16 h-16 rounded-2xl bg-[#F6F5FC] border border-[#E5E2F2] grid place-items-center overflow-hidden shrink-0">
+                      {showLogo ? (
                         <img
-                          src={cafe.logoUrl}
+                          src={cafe.logoUrl!}
                           alt={`${label(cafe.name)} logo`}
                           loading={idx < 4 ? 'eager' : 'lazy'}
-                          className="w-full h-full object-cover"
+                          onError={() => setFailedLogos(prev => ({ ...prev, [cafe.id]: true }))}
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                         />
                       ) : (
-                        <Coffee className="h-6 w-6 text-[#57507A]" aria-hidden="true" />
+                        <Coffee className="h-6 w-6 text-[#6236FF]" aria-hidden="true" />
                       )}
                     </span>
 
                     <div className="min-w-0 flex-1 space-y-1">
-                      <h2 className="text-base sm:text-lg font-semibold text-[#17132E] truncate group-hover:text-[#6236FF] transition-colors">
+                      <h2 className="text-base sm:text-[17px] font-bold text-[#17132E] truncate group-hover:text-[#6236FF] transition-colors">
                         {localizedEntityText(language, cafe.name, cafe.nameAr, label)}
                       </h2>
-                      <p className="text-xs sm:text-sm text-[#57507A] truncate">
+                      <p className="text-xs sm:text-[13px] text-[#57507A] truncate">
                         {localizedEntityText(
                           language,
                           cafe.cuisineType ||
@@ -364,13 +368,20 @@ function HomeDirectoryContent() {
                           cafe.cuisineTypeAr,
                         )}
                       </p>
-                      <p className="text-[11px] font-medium text-[#57507A]/85 truncate pt-0.5">
-                        {capabilities.join(' · ')}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {capabilities.map(cap => (
+                          <span
+                            key={cap}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F6F5FC] border border-[#E5E2F2]/80 text-[11px] font-medium text-[#57507A]"
+                          >
+                            {cap}
+                          </span>
+                        ))}
+                      </div>
                     </div>
 
                     <ChevronRight
-                      className="w-5 h-5 text-[#57507A]/60 group-hover:text-[#17132E] group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 rtl:rotate-180 transition-all shrink-0"
+                      className="w-5 h-5 text-[#57507A]/50 group-hover:text-[#6236FF] group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 rtl:rotate-180 transition-all shrink-0"
                       aria-hidden="true"
                     />
                   </Link>
