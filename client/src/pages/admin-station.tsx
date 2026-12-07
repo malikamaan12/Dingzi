@@ -52,6 +52,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import type { GuestOrder, PagerTicket, ServiceBay } from '@shared/schema';
 import { resolveVenueConfig, type KitchenPrinterMode } from '@shared/venueConfig';
+import { humanizeEnum } from '@/lib/formatOps';
 
 export default function AdminStationPage() {
   const { user } = useAuth();
@@ -459,7 +460,7 @@ export default function AdminStationPage() {
                     <div className="text-xs text-white/75 flex flex-wrap items-center gap-2">
                       <span>{ticket.customerName || 'Walk-In Guest'}</span>
                       <span>·</span>
-                      <span className="uppercase font-mono">{(order?.channel || ticket.source || 'counter').replace('_', ' ')}</span>
+                      <span className="font-medium text-white/85">{humanizeEnum(order?.channel || ticket.source || 'counter_pickup')}</span>
                       <GuestPhoneStatusBadge ticket={ticket} darkSurface />
                       {lines.length > 0 && (
                         <span className="ms-auto font-mono text-[#C8FF42] font-bold">

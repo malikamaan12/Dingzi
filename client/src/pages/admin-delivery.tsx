@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useManagerMenu, updateManagerMenu } from '@/lib/managerMenu';
 import { useToast } from '@/hooks/use-toast';
@@ -284,193 +285,216 @@ export default function AdminDeliveryAndCommercePage() {
         </p>
       </div>
 
-      {/* Commerce & Hospitality Pillars Configuration */}
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          saveCommerce.mutate();
-        }}
-        className="manager-panel p-4 sm:p-6 space-y-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-bold text-lg flex items-center gap-2">
-            <CreditCard className="w-5 h-5 text-primary" />
-            Branch Commerce, Booking Rules &amp; Feature Toggles
-          </h2>
-          <Button type="submit" className="w-full sm:w-auto cursor-pointer gap-2" disabled={saveCommerce.isPending}>
-            <Save className="w-4 h-4" />
-            {saveCommerce.isPending ? 'Saving…' : 'Save Mode'}
-          </Button>
-        </div>
+      <Tabs defaultValue="commerce" className="space-y-5">
+        <TabsList className="flex flex-wrap h-auto gap-1 p-1 rounded-2xl w-fit">
+          <TabsTrigger value="commerce" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
+            <CreditCard className="w-4 h-4" />
+            <span>Ordering &amp; Booking</span>
+          </TabsTrigger>
+          <TabsTrigger value="payments" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
+            <KeyRound className="w-4 h-4" />
+            <span>Payments Vault</span>
+          </TabsTrigger>
+          <TabsTrigger value="aggregators" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
+            <Truck className="w-4 h-4" />
+            <span>Delivery Apps ({aggregators.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="pos" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
+            <Webhook className="w-4 h-4" />
+            <span>POS Auto-Sync</span>
+          </TabsTrigger>
+        </TabsList>
 
-        <div className="grid md:grid-cols-3 gap-3">
-          {[
-            {
-              id: 'browse_and_pager',
-              title: 'Mode A · Browse & Pager Only',
-              desc: 'Reference customizer with zero cart/checkout, plus Virtual Pager, Reservations, Waitlist & Delivery.',
-            },
-            {
-              id: 'cart_pay_at_venue',
-              title: 'Mode B · Order Now & Pay at Venue',
-              desc: 'Guests submit dine-in, counter, or curbside orders straight to the live order queue and pay cash/POS on pickup.',
-            },
-            {
-              id: 'full_online_checkout',
-              title: 'Mode C · Full Online Checkout',
-              desc: 'Pre-paid checkout via SkipCash or Sadad (Apple Pay, Google Pay, NAPS, Visa/Mastercard) prior to prep queue release.',
-            },
-          ].map(m => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setOrderingMode(m.id as OrderingMode)}
-              data-testid={`button-mode-${m.id}`}
-              className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                orderingMode === m.id ? 'border-primary bg-primary/5' : 'border-border bg-card'
-              }`}
-            >
-              <strong className="block text-sm">{m.title}</strong>
-              <p className="text-xs text-muted-foreground mt-1">{m.desc}</p>
-            </button>
-          ))}
-        </div>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div>
-            <Label className="text-xs">Branded URL Slug (`/v/:slug`)</Label>
-            <Input value={slug} onChange={e => setSlug(e.target.value)} placeholder="urban-lusail" className="min-h-11 font-mono" />
-          </div>
-          <div>
-            <Label className="text-xs flex items-center gap-1">
-              <Globe className="w-3.5 h-3.5 text-primary" />
-              Custom Domain (optional)
-            </Label>
-            <div className="flex gap-1.5">
-              <Input
-                value={customDomain}
-                onChange={e => setCustomDomain(e.target.value)}
-                placeholder="menu.yourbrand.qa"
-                data-testid="input-custom-domain"
-                className="min-h-11 font-mono text-xs"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => domainCheckMutation.mutate()}
-                disabled={!customDomain.trim() || domainCheckMutation.isPending}
-                className="min-h-11 px-3 cursor-pointer shrink-0 text-xs"
-              >
-                {domainCheckMutation.isPending ? '…' : 'Check DNS'}
+        <TabsContent value="commerce" className="mt-0">
+          {/* Commerce & Hospitality Pillars Configuration */}
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              saveCommerce.mutate();
+            }}
+            className="manager-panel p-4 sm:p-6 space-y-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold text-lg flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-primary" />
+                Branch Commerce, Booking Rules &amp; Feature Toggles
+              </h2>
+              <Button type="submit" className="w-full sm:w-auto min-h-11 rounded-xl cursor-pointer gap-2" disabled={saveCommerce.isPending}>
+                <Save className="w-4 h-4" />
+                {saveCommerce.isPending ? 'Saving…' : 'Save Mode'}
               </Button>
             </div>
-            {domainCheckMutation.data?.domain && (
-              <p className="text-[11px] mt-1 text-muted-foreground" role="status">
-                {!domainCheckMutation.data.available
-                  ? 'Claimed by another venue.'
-                  : domainCheckMutation.data.liveHttpsReachable
-                    ? 'HTTPS active & reachable.'
-                    : `Available — point CNAME to ${domainCheckMutation.data.cnameTarget}`}
-              </p>
-            )}
-          </div>
-          <div>
-            <Label className="text-xs">Qatar Payment Adapter</Label>
-            <select
-              className="manager-select w-full min-h-11 text-sm"
-              value={paymentGateway}
-              onChange={e => setPaymentGateway(e.target.value as PaymentGateway)}
-            >
-              <option value="none">Pay at Venue Only</option>
-              <option value="skipcash">SkipCash (Qatar Central Bank)</option>
-              <option value="sadad">Sadad Payment Gateway</option>
-            </select>
-          </div>
-          <div>
-            <Label className="text-xs">Custom Brand Hex (optional)</Label>
-            <Input value={brandAccentHex} onChange={e => setBrandAccentHex(e.target.value)} placeholder="#6236FF" className="min-h-11 font-mono" />
-          </div>
-          <div>
-            <Label className="text-xs">Google Maps Review Link</Label>
-            <Input value={googleMapsReviewUrl} onChange={e => setGoogleMapsReviewUrl(e.target.value)} placeholder="https://g.page/r/..." className="min-h-11" />
-          </div>
-        </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-2 border-t">
-          <div>
-            <Label className="text-xs">Opens At (24h)</Label>
-            <Input
-              type="time"
-              value={openTime}
-              onChange={e => setOpenTime(e.target.value || '08:00')}
-              className="h-10 font-mono"
-            />
-          </div>
-          <div>
-            <Label className="text-xs">Closes At (supports past 00:00)</Label>
-            <Input
-              type="time"
-              value={closeTime}
-              onChange={e => setCloseTime(e.target.value || '23:00')}
-              className="h-10 font-mono"
-            />
-          </div>
-          <div>
-            <Label className="text-xs">Booking Slot Interval (mins)</Label>
-            <Input
-              type="number"
-              min={10}
-              max={180}
-              value={slotIntervalMins}
-              onChange={e => setSlotIntervalMins(Number(e.target.value) || 30)}
-              className="h-10"
-            />
-          </div>
-          <div>
-            <Label className="text-xs">Default Table Turn Duration (mins)</Label>
-            <Input
-              type="number"
-              min={15}
-              max={360}
-              value={defaultTurnDurationMins}
-              onChange={e => setDefaultTurnDurationMins(Number(e.target.value) || 90)}
-              className="h-10"
-            />
-          </div>
-          <div>
-            <Label className="text-xs">Reservation Deposit ({cafe?.currency || 'QAR'}, Mode C)</Label>
-            <Input
-              type="number"
-              min={0}
-              step="0.01"
-              value={reservationDepositAmount}
-              onChange={e => setReservationDepositAmount(e.target.value)}
-              className="h-10"
-            />
-          </div>
-        </div>
+            <div className="grid md:grid-cols-3 gap-3">
+              {[
+                {
+                  id: 'browse_and_pager',
+                  title: 'Mode A · Browse & Pager Only',
+                  desc: 'Reference customizer with zero cart/checkout, plus Virtual Pager, Reservations, Waitlist & Delivery.',
+                },
+                {
+                  id: 'cart_pay_at_venue',
+                  title: 'Mode B · Order Now & Pay at Venue',
+                  desc: 'Guests submit dine-in, counter, or curbside orders straight to the live order queue and pay cash/POS on pickup.',
+                },
+                {
+                  id: 'full_online_checkout',
+                  title: 'Mode C · Full Online Checkout',
+                  desc: 'Pre-paid checkout via SkipCash or Sadad (Apple Pay, Google Pay, NAPS, Visa/Mastercard) prior to prep queue release.',
+                },
+              ].map(m => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setOrderingMode(m.id as OrderingMode)}
+                  data-testid={`button-mode-${m.id}`}
+                  className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                    orderingMode === m.id ? 'border-primary bg-primary/5' : 'border-border bg-card'
+                  }`}
+                >
+                  <strong className="block text-sm">{m.title}</strong>
+                  <p className="text-xs text-muted-foreground mt-1">{m.desc}</p>
+                </button>
+              ))}
+            </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t text-sm">
-          <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
-            <span>Table Reservations</span>
-            <Switch checked={reservationsEnabled} onCheckedChange={setReservationsEnabled} />
-          </label>
-          <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
-            <span>Walk-In Waitlist</span>
-            <Switch checked={waitlistEnabled} onCheckedChange={setWaitlistEnabled} />
-          </label>
-          <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
-            <span>Drive-Thru &amp; Curbside</span>
-            <Switch checked={driveThruEnabled} onCheckedChange={setDriveThruEnabled} />
-          </label>
-          <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
-            <span>Pager Wait Mini-Game</span>
-            <Switch checked={pagerMiniGameEnabled} onCheckedChange={setPagerMiniGameEnabled} />
-          </label>
-        </div>
-      </form>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
+              <div className="lg:col-span-2 space-y-1.5">
+                <Label className="text-xs">Branded URL Slug (/v/slug)</Label>
+                <Input value={slug} onChange={e => setSlug(e.target.value)} placeholder="urban-lusail" className="min-h-11 font-mono" />
+              </div>
+              <div className="lg:col-span-2 space-y-1.5">
+                <Label className="text-xs flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <span>Custom Domain (optional)</span>
+                </Label>
+                <div className="flex gap-1.5">
+                  <Input
+                    value={customDomain}
+                    onChange={e => setCustomDomain(e.target.value)}
+                    placeholder="menu.yourbrand.qa"
+                    data-testid="input-custom-domain"
+                    className="min-h-11 font-mono text-xs flex-1 min-w-0"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => domainCheckMutation.mutate()}
+                    disabled={!customDomain.trim() || domainCheckMutation.isPending}
+                    className="min-h-11 px-3 cursor-pointer shrink-0 text-xs"
+                  >
+                    {domainCheckMutation.isPending ? '…' : 'Check DNS'}
+                  </Button>
+                </div>
+                {domainCheckMutation.data?.domain && (
+                  <p className="text-[11px] mt-1 text-muted-foreground" role="status">
+                    {!domainCheckMutation.data.available
+                      ? 'Claimed by another venue.'
+                      : domainCheckMutation.data.liveHttpsReachable
+                        ? 'HTTPS active & reachable.'
+                        : `Available — point CNAME to ${domainCheckMutation.data.cnameTarget}`}
+                  </p>
+                )}
+              </div>
+              <div className="lg:col-span-2 space-y-1.5">
+                <Label className="text-xs">Qatar Payment Adapter</Label>
+                <select
+                  className="manager-select w-full min-h-11 text-sm"
+                  value={paymentGateway}
+                  onChange={e => setPaymentGateway(e.target.value as PaymentGateway)}
+                >
+                  <option value="none">Pay at Venue Only</option>
+                  <option value="skipcash">SkipCash (Qatar Central Bank)</option>
+                  <option value="sadad">Sadad Payment Gateway</option>
+                </select>
+              </div>
+              <div className="lg:col-span-2 space-y-1.5">
+                <Label className="text-xs">Custom Brand Hex (optional)</Label>
+                <Input value={brandAccentHex} onChange={e => setBrandAccentHex(e.target.value)} placeholder="#6236FF" className="min-h-11 font-mono" />
+              </div>
+              <div className="lg:col-span-4 space-y-1.5">
+                <Label className="text-xs">Google Maps Review Link</Label>
+                <Input value={googleMapsReviewUrl} onChange={e => setGoogleMapsReviewUrl(e.target.value)} placeholder="https://g.page/r/..." className="min-h-11" />
+              </div>
+            </div>
 
-      {/* Isolated Merchant Payment Gateway Vault */}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-3 border-t items-end">
+              <div className="space-y-1.5">
+                <Label className="text-xs block">Opens At (24h)</Label>
+                <Input
+                  type="time"
+                  value={openTime}
+                  onChange={e => setOpenTime(e.target.value || '08:00')}
+                  className="h-11 font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs block">Closes At (24h)</Label>
+                <Input
+                  type="time"
+                  value={closeTime}
+                  onChange={e => setCloseTime(e.target.value || '23:00')}
+                  className="h-11 font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs block">Slot Interval (mins)</Label>
+                <Input
+                  type="number"
+                  min={10}
+                  max={180}
+                  value={slotIntervalMins}
+                  onChange={e => setSlotIntervalMins(Number(e.target.value) || 30)}
+                  className="h-11"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs block">Table Turn (mins)</Label>
+                <Input
+                  type="number"
+                  min={15}
+                  max={360}
+                  value={defaultTurnDurationMins}
+                  onChange={e => setDefaultTurnDurationMins(Number(e.target.value) || 90)}
+                  className="h-11"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs block">Deposit ({cafe?.currency || 'QAR'})</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={reservationDepositAmount}
+                  onChange={e => setReservationDepositAmount(e.target.value)}
+                  className="h-11 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t text-sm">
+              <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
+                <span>Table Reservations</span>
+                <Switch checked={reservationsEnabled} onCheckedChange={setReservationsEnabled} />
+              </label>
+              <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
+                <span>Walk-In Waitlist</span>
+                <Switch checked={waitlistEnabled} onCheckedChange={setWaitlistEnabled} />
+              </label>
+              <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
+                <span>Drive-Thru &amp; Curbside</span>
+                <Switch checked={driveThruEnabled} onCheckedChange={setDriveThruEnabled} />
+              </label>
+              <label className="flex items-center justify-between gap-2 rounded-xl border p-3 cursor-pointer">
+                <span>Pager Wait Mini-Game</span>
+                <Switch checked={pagerMiniGameEnabled} onCheckedChange={setPagerMiniGameEnabled} />
+              </label>
+            </div>
+          </form>
+        </TabsContent>
+
+        <TabsContent value="payments" className="mt-0">
+          {/* Isolated Merchant Payment Gateway Vault */}
       <form
         onSubmit={e => {
           e.preventDefault();
@@ -599,8 +623,10 @@ export default function AdminDeliveryAndCommercePage() {
           </div>
         </div>
       </form>
+        </TabsContent>
 
-      {/* POS Auto-Sync Webhook Bridge (Foodics · Square · Odoo · Generic) */}
+        <TabsContent value="pos" className="mt-0">
+          {/* POS Auto-Sync Webhook Bridge (Foodics · Square · Odoo · Generic) */}
       <section className="manager-panel p-6 space-y-4" data-testid="section-pos-webhook-bridge">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -713,12 +739,14 @@ export default function AdminDeliveryAndCommercePage() {
                   : 'Not generated yet — click Generate Webhook Secret above'}
               </strong>
             </span>
-            <span>Idempotent by invoice number (`paymentIdempotencyKey`)</span>
+            <span>Idempotent by invoice number</span>
           </div>
         )}
       </section>
+        </TabsContent>
 
-      {/* Aggregator Storefront Hub */}
+        <TabsContent value="aggregators" className="mt-0">
+          {/* Aggregator Storefront Hub */}
       <section className="manager-panel p-6 space-y-4">
         <h2 className="font-bold text-lg flex items-center gap-2">
           <Truck className="w-5 h-5 text-primary" />
@@ -842,6 +870,8 @@ export default function AdminDeliveryAndCommercePage() {
           )}
         </div>
       </section>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

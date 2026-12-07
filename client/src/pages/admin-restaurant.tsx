@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import {
@@ -225,7 +226,7 @@ export default function AdminRestaurant() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">Profile, Brand &amp; Hours Studio</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Configure your venue identity, `/v/:slug` short link, operating hours, custom brand palette, and welcome cover media.
+            Configure your venue identity, short link (/v/slug), operating hours, custom brand palette, and welcome cover media.
           </p>
         </div>
         <Button
@@ -245,45 +246,59 @@ export default function AdminRestaurant() {
       )}
 
       <div className="manager-profile-grid">
-        <fieldset disabled={save.isPending || Boolean(uploading)} className="space-y-6 min-w-0">
-          {/* 1. Venue Identity & Guest Discovery */}
-          <section className="manager-panel p-5 sm:p-6 space-y-4">
-            <div>
-              <h2 className="text-lg font-bold">Venue Essentials &amp; Short Link</h2>
-              <p className="text-xs text-muted-foreground">
-                Shown at the top of your bilingual digital menu, virtual pagers, receipts, and table passes.
-              </p>
-            </div>
+        <fieldset disabled={save.isPending || Boolean(uploading)} className="space-y-5 min-w-0">
+          <Tabs defaultValue="identity" className="space-y-5">
+            <TabsList className="flex flex-wrap h-auto gap-1 p-1 rounded-2xl w-fit">
+              <TabsTrigger value="identity" className="min-h-10 rounded-xl cursor-pointer">
+                Identity &amp; Hours
+              </TabsTrigger>
+              <TabsTrigger value="brand" className="min-h-10 rounded-xl cursor-pointer">
+                Theme &amp; Media
+              </TabsTrigger>
+              <TabsTrigger value="config" className="min-h-10 rounded-xl cursor-pointer">
+                Labels &amp; Receipts
+              </TabsTrigger>
+            </TabsList>
 
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="cafe-name">Restaurant / Café Name (EN) *</Label>
-                <Input
-                  id="cafe-name"
-                  required
-                  value={draft.name}
-                  onChange={e => update({ name: e.target.value })}
-                  className="h-11"
-                />
-              </div>
-              <div>
-                <Label htmlFor="cafe-name-ar">Restaurant / Café Name (Arabic)</Label>
-                <Input
-                  id="cafe-name-ar"
-                  dir="rtl"
-                  value={draft.nameAr}
-                  onChange={e => update({ nameAr: e.target.value })}
-                  placeholder="الاسم بالعربية"
-                  className="h-11"
-                />
-              </div>
-            </div>
+            <TabsContent value="identity" className="space-y-5 mt-0">
+              {/* 1. Venue Identity & Guest Discovery */}
+              <section className="manager-panel p-5 sm:p-6 space-y-4">
+                <div>
+                  <h2 className="text-lg font-bold">Venue Essentials &amp; Short Link</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Shown at the top of your bilingual digital menu, virtual pagers, receipts, and table passes.
+                  </p>
+                </div>
 
-            <div>
-              <Label htmlFor="cafe-slug" className="inline-flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-primary" />
-                <span>Branded URL Slug (`/v/:slug`)</span>
-              </Label>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="cafe-name">Restaurant / Café Name (EN) *</Label>
+                    <Input
+                      id="cafe-name"
+                      required
+                      value={draft.name}
+                      onChange={e => update({ name: e.target.value })}
+                      className="h-11"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="cafe-name-ar">Restaurant / Café Name (Arabic)</Label>
+                    <Input
+                      id="cafe-name-ar"
+                      dir="rtl"
+                      value={draft.nameAr}
+                      onChange={e => update({ nameAr: e.target.value })}
+                      placeholder="الاسم بالعربية"
+                      className="h-11"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="cafe-slug">
+                    <Globe className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span>Branded URL Slug (/v/slug)</span>
+                  </Label>
               <Input
                 id="cafe-slug"
                 value={draft.slug}
@@ -466,19 +481,21 @@ export default function AdminRestaurant() {
                 </datalist>
               </div>
             </div>
-          </section>
+            </section>
+            </TabsContent>
 
-          {/* 3. Theme Collection & Custom Brand Hex */}
-          <section className="manager-panel p-5 sm:p-6 space-y-5">
-            <div>
-              <h2 className="text-lg font-bold flex items-center gap-2">
-                <Palette className="w-5 h-5 text-primary" />
-                <span>Theme Palette &amp; Custom Brand Accent</span>
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Pick a curated Dingzi hospitality theme or override the primary accent with your exact brand hex.
-              </p>
-            </div>
+            <TabsContent value="brand" className="space-y-5 mt-0">
+              {/* 3. Theme Collection & Custom Brand Hex */}
+              <section className="manager-panel p-5 sm:p-6 space-y-5">
+                <div>
+                  <h2 className="text-lg font-bold flex items-center gap-2">
+                    <Palette className="w-5 h-5 text-primary" />
+                    <span>Theme Palette &amp; Custom Brand Accent</span>
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Pick a curated dingzi hospitality theme or override the primary accent with your exact brand hex.
+                  </p>
+                </div>
 
             <div className="manager-theme-grid">
               {Object.entries(cafeThemes).map(([key, t]) => (
@@ -608,13 +625,17 @@ export default function AdminRestaurant() {
               </div>
             </div>
           </section>
+            </TabsContent>
 
-          <VenueConfigStudio
-            key={cafe?.id || 'venue-new'}
-            value={draft.venueConfig}
-            currency={draft.currency}
-            onChange={venueConfig => update({ venueConfig })}
-          />
+            <TabsContent value="config" className="mt-0">
+              <VenueConfigStudio
+                key={cafe?.id || 'venue-new'}
+                value={draft.venueConfig}
+                currency={draft.currency}
+                onChange={venueConfig => update({ venueConfig })}
+              />
+            </TabsContent>
+          </Tabs>
         </fieldset>
 
         {/* Live Guest Phone Preview */}

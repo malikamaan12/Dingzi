@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { formatPrepAverage } from '@/lib/formatOps';
 import {
   BarChart3,
   Bell,
@@ -71,7 +72,7 @@ export default function AdminAnalyticsPage() {
   const totalScansAndTaps = (summary.totalQrScans || 0) + (summary.totalNfcTaps || 0);
 
   const cards = [
-    { label: 'Avg Prep Time', value: `${summary.avgPrepMins} min`, sub: `${summary.slaCompliancePct}% within 10m SLA`, icon: Clock },
+    { label: 'Avg Prep Time', value: formatPrepAverage(summary.avgPrepMins), sub: `${summary.slaCompliancePct}% within 10m SLA`, icon: Clock },
     { label: 'Virtual Pagers Issued', value: String(summary.totalTickets), sub: `${summary.activeTickets} currently active`, icon: Bell },
     { label: 'Orders & Volume', value: String(summary.totalOrders), sub: `${summary.paidRevenue} ${summary.currency} settled/venue`, icon: ShoppingBag },
     { label: 'QR Scans & NFC Taps', value: String(totalScansAndTaps), sub: `${summary.totalQrScans || 0} QR · ${summary.totalNfcTaps || 0} NFC (${summary.smartTagsCount || 0} tags)`, icon: Wifi },
@@ -92,8 +93,8 @@ export default function AdminAnalyticsPage() {
         {cards.map(c => (
           <div key={c.label} className="manager-panel p-5 flex items-start justify-between gap-3">
             <div>
-              <span className="text-xs uppercase font-semibold text-muted-foreground">{c.label}</span>
-              <strong className="block text-3xl font-black mt-1">{c.value}</strong>
+              <span className="text-xs font-medium text-muted-foreground">{c.label}</span>
+              <strong className="block text-[28px] leading-tight font-bold tabular-nums mt-1">{c.value}</strong>
               <span className="text-xs text-muted-foreground mt-1 block">{c.sub}</span>
             </div>
             <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary grid place-items-center shrink-0">

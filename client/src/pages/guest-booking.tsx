@@ -114,15 +114,15 @@ function GuestBookingContent() {
 
   if (query.isLoading) {
     return (
-      <div className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6" role="status">
-        Loading reservation…
+      <div dir={dir} lang={language} className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6" role="status">
+        {t('Loading reservation…')}
       </div>
     );
   }
   if (!reservation || !restaurant) {
     return (
-      <div className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
-        Reservation not found.
+      <div dir={dir} lang={language} className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
+        {t('Reservation not found.')}
       </div>
     );
   }
@@ -130,6 +130,18 @@ function GuestBookingContent() {
   const start = new Date(reservation.startAt);
   const isConfirmed = reservation.status === 'confirmed';
   const venueDisplayName = localizedEntityText(language, restaurant.name, restaurant.nameAr, label);
+  const bookingStatusLabel =
+    reservation.status === 'confirmed'
+      ? t('Confirmed')
+      : reservation.status === 'pending_deposit'
+        ? t('Pending Deposit')
+        : reservation.status === 'seated'
+          ? t('Seated')
+          : reservation.status === 'cancelled'
+            ? t('Cancelled')
+            : reservation.status === 'completed'
+              ? t('Completed')
+              : reservation.status.replace(/_/g, ' ');
 
   function handleDownloadIcs() {
     const ics = buildReservationIcsFile({
@@ -193,16 +205,16 @@ function GuestBookingContent() {
               }`}
             >
               <CalendarCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{reservation.status.replace('_', ' ')}</span>
+              <span>{bookingStatusLabel}</span>
             </span>
-            <span className="font-mono font-extrabold text-sm px-3 py-1 rounded-xl bg-[#241E42] text-[#C8FF42]">
+            <span className="font-mono font-extrabold text-sm px-3 py-1 rounded-xl bg-[#241E42] border border-white/15 text-[#C8FF42]" dir="ltr">
               {tableDisplayLabel}
             </span>
           </div>
 
           <div className="p-5 space-y-4">
             <div>
-              <span className="text-xs text-[#57507A] block">Reserved for</span>
+              <span className="text-xs text-[#57507A] block">{t('Reserved for')}</span>
               <strong className="text-xl font-bold block">{reservation.guestName}</strong>
             </div>
 
@@ -210,7 +222,7 @@ function GuestBookingContent() {
               <div className="rounded-2xl bg-[#F6F5FC] border border-[#E5E2F2] p-3 space-y-0.5">
                 <span className="text-[#57507A] flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-[#6236FF]" aria-hidden="true" />
-                  <span>Date &amp; Time</span>
+                  <span>{t('Date & Time')}</span>
                 </span>
                 <strong className="block text-sm font-mono text-[#17132E]">
                   {start.toLocaleString(language === 'ar' ? 'ar-QA' : 'en-GB', {
@@ -223,10 +235,10 @@ function GuestBookingContent() {
               <div className="rounded-2xl bg-[#F6F5FC] border border-[#E5E2F2] p-3 space-y-0.5">
                 <span className="text-[#57507A] flex items-center gap-1">
                   <Users className="w-3.5 h-3.5 text-[#6236FF]" aria-hidden="true" />
-                  <span>Party &amp; Zone</span>
+                  <span>{t('Party & Zone')}</span>
                 </span>
                 <strong className="block text-sm text-[#17132E] truncate">
-                  {reservation.partySize} Guests
+                  {t('{count} Guests', { count: reservation.partySize })}
                   {zone ? ` · ${language === 'ar' && zone.nameAr ? zone.nameAr : zone.name}` : ''}
                 </strong>
               </div>
@@ -269,7 +281,7 @@ function GuestBookingContent() {
             <Link href={`/menu/${restaurant.id}`}>
               <Button className="w-full min-h-12 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-2">
                 <UtensilsCrossed className="w-4 h-4" />
-                <span>Explore {venueDisplayName} Menu</span>
+                <span>{t('Explore {name} Menu', { name: venueDisplayName })}</span>
               </Button>
             </Link>
 
@@ -280,10 +292,10 @@ function GuestBookingContent() {
                   variant="secondary"
                   data-testid="button-booking-ics"
                   onClick={handleDownloadIcs}
-                  className="min-h-11 rounded-xl cursor-pointer gap-1.5 text-xs font-semibold"
+                  className="min-h-11 px-3 rounded-xl cursor-pointer gap-1.5 text-xs font-semibold"
                 >
-                  <CalendarPlus className="w-4 h-4" aria-hidden="true" />
-                  <span>{t('Add to Calendar (.ics)')}</span>
+                  <CalendarPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t('Add to Calendar (.ics)')}</span>
                 </Button>
                 <Button
                   type="button"
@@ -330,7 +342,7 @@ function GuestBookingContent() {
                       className="w-full min-h-11 rounded-xl cursor-pointer gap-1.5 text-xs"
                     >
                       <Phone className="w-4 h-4 text-[#6236FF]" aria-hidden="true" />
-                      <span>{t('Call café')}</span>
+                      <span>{t('Call Café')}</span>
                     </Button>
                   </a>
                 )}
@@ -357,7 +369,7 @@ function GuestBookingContent() {
                       className="min-h-11 rounded-xl cursor-pointer text-xs"
                       onClick={() => setConfirmCancel(false)}
                     >
-                      Keep Table
+                      {t('Keep Table')}
                     </Button>
                     <Button
                       type="button"
@@ -366,7 +378,7 @@ function GuestBookingContent() {
                       disabled={cancelMutation.isPending}
                       onClick={() => cancelMutation.mutate()}
                     >
-                      {cancelMutation.isPending ? 'Cancelling…' : 'Confirm Cancel'}
+                      {cancelMutation.isPending ? t('Cancelling…') : t('Confirm Cancel')}
                     </Button>
                   </div>
                 )}

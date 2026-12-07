@@ -372,7 +372,7 @@ export default function AdminFrontDeskPage() {
         <div
           role="tablist"
           aria-label="Front desk tasks"
-          className="flex flex-wrap gap-2 p-1.5 rounded-2xl bg-muted/60 border w-fit max-w-full"
+          className="flex flex-nowrap overflow-x-auto no-scrollbar gap-1.5 p-1.5 rounded-2xl bg-muted/60 border w-full sm:w-fit max-w-full"
         >
           {availableTabs.map(tab => {
             const isSelected = activeTab === tab.id;
@@ -387,7 +387,7 @@ export default function AdminFrontDeskPage() {
                 aria-selected={isSelected}
                 data-testid={`tab-frontdesk-${tab.id}`}
                 onClick={() => setSelectedTab(tab.id)}
-                className={`min-h-11 px-4 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                className={`min-h-11 px-3 sm:px-4 shrink-0 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                   isSelected
                     ? 'bg-[#6236FF] text-white shadow-sm'
                     : 'text-foreground/80 hover:text-foreground hover:bg-background/70'

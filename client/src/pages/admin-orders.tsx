@@ -31,6 +31,7 @@ import { escapeHtml, printHtmlSlip } from '@/lib/printBrandedReceipt';
 import { CounterPagerQrModal, type IssuedPagerHandoff } from '@/components/qr-nfc/CounterPagerQrModal';
 import { useAuth } from '@/hooks/useAuth';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
+import { humanizeEnum } from '@/lib/formatOps';
 import { computeOrderTotalsWithVenueFees, evaluatePromoDiscountCents, resolveVenueConfig } from '@shared/venueConfig';
 import type { GuestOrder, PagerTicket, PromoCode } from '@shared/schema';
 
@@ -320,26 +321,28 @@ export default function AdminOrdersPage() {
       </header>
 
       {/* Clean 3-Stat Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5" role="status" aria-live="polite">
-        <div className="manager-panel p-4">
-          <span className="text-xs text-muted-foreground font-medium">Unpaid Bills</span>
-          <strong className="block text-2xl font-bold font-mono mt-1">{unpaidVenueCount}</strong>
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5" role="status" aria-live="polite">
+        <div className="manager-panel p-3 sm:p-4 min-w-0">
+          <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">Unpaid Bills</span>
+          <strong className="block text-lg sm:text-2xl font-bold tabular-nums mt-1">{unpaidVenueCount}</strong>
         </div>
-        <div className="manager-panel p-4">
-          <span className="text-xs text-muted-foreground font-medium">Paid Total</span>
-          <strong className="block text-2xl font-bold font-mono mt-1 text-foreground truncate">
-            {paidTotal} {ordersQuery.data?.currency || cafe?.currency || 'QAR'}
+        <div className="manager-panel p-3 sm:p-4 min-w-0">
+          <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">
+            Paid ({ordersQuery.data?.currency || cafe?.currency || 'QAR'})
+          </span>
+          <strong className="block text-lg sm:text-2xl font-bold tabular-nums mt-1 text-foreground whitespace-nowrap">
+            {paidTotal}
           </strong>
         </div>
-        <div className="manager-panel p-4">
-          <span className="text-xs text-muted-foreground font-medium">Total Orders</span>
-          <strong className="block text-2xl font-bold font-mono mt-1">{orders.length}</strong>
+        <div className="manager-panel p-3 sm:p-4 min-w-0">
+          <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">Total Orders</span>
+          <strong className="block text-lg sm:text-2xl font-bold tabular-nums mt-1">{orders.length}</strong>
         </div>
       </div>
 
       {/* Simple Plain-Language Filters */}
       <div className="rounded-2xl border bg-card p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar pb-1 gap-2">
+        <div className="flex flex-wrap gap-1.5 sm:gap-2">
           {(
             [
               ['all', 'All Orders'],
@@ -352,7 +355,7 @@ export default function AdminOrdersPage() {
               key={id}
               type="button"
               onClick={() => setStatusFilter(id)}
-              className={`px-4 min-h-11 shrink-0 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-3 sm:px-4 min-h-11 shrink-0 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                 statusFilter === id
                   ? 'bg-[#6236FF] text-white'
                   : 'bg-muted/60 text-muted-foreground hover:text-foreground'
@@ -421,11 +424,11 @@ export default function AdminOrdersPage() {
                     <strong className="font-mono text-base font-bold">{order.orderNumber}</strong>
                     {ticket && (
                       <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] dark:border-[#6236FF]/35 font-mono font-semibold">
-                        Pager {ticket.ticketCode} · {ticket.status}
+                        Pager {ticket.ticketCode} · {humanizeEnum(ticket.status)}
                       </Badge>
                     )}
-                    <Badge variant="outline" className="uppercase text-[11px] font-medium">
-                      {order.channel.replace(/_/g, ' ')}
+                    <Badge variant="outline" className="text-[11px] font-medium">
+                      {humanizeEnum(order.channel)}
                     </Badge>
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${

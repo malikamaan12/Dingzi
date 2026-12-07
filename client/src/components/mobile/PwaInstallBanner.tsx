@@ -28,6 +28,8 @@ export function PwaInstallBanner({ compact = false }: { compact?: boolean }) {
   if (caps.isNativeApp || caps.isStandalonePwa || dismissed) return null;
   if (!deferredPrompt && !caps.isIosSafariBrowser) return null;
 
+  const isAr = typeof document !== 'undefined' && document.documentElement.lang === 'ar';
+
   return (
     <>
       <div
@@ -35,14 +37,18 @@ export function PwaInstallBanner({ compact = false }: { compact?: boolean }) {
           compact ? 'text-xs' : 'text-sm'
         }`}
         role="region"
-        aria-label="Install dingzi mobile app"
+        aria-label={isAr ? 'تثبيت تطبيق دِنغزي' : 'Install dingzi mobile app'}
       >
         <div className="flex items-start min-[420px]:items-center gap-2.5 min-w-0 flex-1">
           <DingziMark size={36} />
           <div className="min-w-0 flex-1">
-            <strong className="block leading-snug">Install dingzi for Lock-Screen Ringing</strong>
+            <strong className="block leading-snug">
+              {isAr ? 'ثبّت دِنغزي لرنين شاشة القفل' : 'Install dingzi for Lock-Screen Ringing'}
+            </strong>
             <span className="text-xs text-muted-foreground block leading-snug mt-0.5">
-              Instant push alerts even when your screen is locked or switched away.
+              {isAr
+                ? 'تنبيهات فورية حتى عند قفل الشاشة أو الانتقال لتطبيق آخر.'
+                : 'Instant push alerts even when your screen is locked or switched away.'}
             </span>
           </div>
         </div>
@@ -59,7 +65,7 @@ export function PwaInstallBanner({ compact = false }: { compact?: boolean }) {
               }}
             >
               <Download className="w-3.5 h-3.5" />
-              Install
+              {isAr ? 'تثبيت' : 'Install'}
             </Button>
           ) : (
             <Button
@@ -70,12 +76,12 @@ export function PwaInstallBanner({ compact = false }: { compact?: boolean }) {
               onClick={() => setIosGuideOpen(true)}
             >
               <Share className="w-3.5 h-3.5" />
-              Add App
+              {isAr ? 'أضف التطبيق' : 'Add App'}
             </Button>
           )}
           <button
             type="button"
-            aria-label="Dismiss install banner"
+            aria-label={isAr ? 'إغلاق شريط التثبيت' : 'Dismiss install banner'}
             onClick={() => setDismissed(true)}
             className="w-11 h-11 rounded-xl border min-[420px]:border-0 grid place-items-center text-muted-foreground hover:bg-muted shrink-0 cursor-pointer"
           >
@@ -87,15 +93,28 @@ export function PwaInstallBanner({ compact = false }: { compact?: boolean }) {
       <Dialog open={iosGuideOpen} onOpenChange={setIosGuideOpen}>
         <DialogContent className="max-w-sm rounded-3xl">
           <DialogHeader>
-            <DialogTitle>Enable iPhone Lock-Screen Push</DialogTitle>
+            <DialogTitle>{isAr ? 'تفعيل تنبيهات شاشة القفل على آيفون' : 'Enable iPhone Lock-Screen Push'}</DialogTitle>
             <DialogDescription>
-              Apple enables background Web Push on iPhone when added to your Home Screen (takes 5 seconds, zero App Store download):
+              {isAr
+                ? 'يُفعّل آيفون الإشعارات الفورية عند إضافة الصفحة للشاشة الرئيسية (في ٥ ثوانٍ بدون تحميل تطبيق):'
+                : 'Apple enables background Web Push on iPhone when added to your Home Screen (takes 5 seconds, zero App Store download):'}
             </DialogDescription>
           </DialogHeader>
           <ol className="space-y-2.5 text-sm list-decimal list-inside pt-1">
-            <li>Tap the Safari <strong>Share</strong> button at the bottom of your screen.</li>
-            <li>Tap <strong>Add to Home Screen</strong>.</li>
-            <li>Open <strong>Dingzi</strong> from your Home Screen and tap <strong>Arm Lock-Screen Alerts</strong>.</li>
+            <li>
+              {isAr ? 'اضغط على زر ' : 'Tap the Safari '}
+              <strong>{isAr ? 'المشاركة' : 'Share'}</strong>
+              {isAr ? ' أسفل شاشة سفاري.' : ' button at the bottom of your screen.'}
+            </li>
+            <li>
+              {isAr ? 'اختر ' : 'Tap '}
+              <strong>{isAr ? 'إضافة إلى الصفحة الرئيسية' : 'Add to Home Screen'}</strong>.
+            </li>
+            <li>
+              {isAr ? 'افتح ' : 'Open '}
+              <strong className="lowercase" dir="ltr">dingzi</strong>
+              {isAr ? ' من الشاشة الرئيسية واضغط تفعيل رنين شاشة القفل.' : ' from your Home Screen and tap Arm Lock-Screen Alerts.'}
+            </li>
           </ol>
         </DialogContent>
       </Dialog>

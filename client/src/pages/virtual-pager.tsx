@@ -15,7 +15,6 @@ import {
   MapPin,
   Receipt,
   ShieldCheck,
-  Sparkles,
   Star,
   Volume2,
 } from 'lucide-react';
@@ -346,10 +345,10 @@ function VirtualPagerContent() {
 
   if (pagerQuery.isLoading) {
     return (
-      <div className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6" role="status">
+      <div dir={dir} lang={language} className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6" role="status">
         <div className="text-center space-y-3">
           <DingziMark size={44} />
-          <p className="font-semibold text-sm">Connecting to live virtual pager…</p>
+          <p className="font-semibold text-sm">{t('Connecting to live virtual pager…')}</p>
         </div>
       </div>
     );
@@ -357,13 +356,13 @@ function VirtualPagerContent() {
 
   if (!ticket || !restaurant) {
     return (
-      <div className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
-        <div className="max-w-sm rounded-3xl border bg-white p-7 text-center space-y-4 shadow-sm">
+      <div dir={dir} lang={language} className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
+        <div className="max-w-sm rounded-3xl border border-[#E5E2F2] bg-white p-7 text-center space-y-4 shadow-sm">
           <DingziMark size={42} />
-          <h1 className="text-xl font-bold">Pager not found</h1>
-          <p className="text-muted-foreground text-sm">Scan the QR code from the counter or receipt again.</p>
+          <h1 className="text-xl font-bold">{t('Pager not found')}</h1>
+          <p className="text-[#57507A] text-sm">{t('Scan the QR code from the counter or receipt again.')}</p>
           <Link href="/">
-            <Button className="w-full cursor-pointer min-h-11 rounded-xl">Browse venues</Button>
+            <Button className="w-full cursor-pointer min-h-11 rounded-xl">{t('Browse venues')}</Button>
           </Link>
         </div>
       </div>
@@ -435,7 +434,7 @@ function VirtualPagerContent() {
                   {t('Ding! Your food is ready.')} ({ticket.ticketCode})
                 </strong>
                 <span className="text-xs font-medium text-[#17132E]/85">
-                  Show this screen at the pickup counter — tap below to silence alarm.
+                  {t('Show this screen at the pickup counter — tap below to silence alarm.')}
                 </span>
               </div>
             </div>
@@ -446,7 +445,7 @@ function VirtualPagerContent() {
               className="w-full min-h-14 rounded-2xl font-bold text-base bg-[#17132E] text-white hover:bg-[#241E42] cursor-pointer gap-2"
             >
               <BellOff className="w-5 h-5" aria-hidden="true" />
-              <span>Stop Ringing · On My Way</span>
+              <span>{t('Stop Ringing · On My Way')}</span>
             </Button>
           </div>
         )}
@@ -484,7 +483,7 @@ function VirtualPagerContent() {
 
             {!isCollected && (
               <span className={`text-xs font-mono ${isReady ? 'text-white/75' : 'text-[#57507A]'}`}>
-                {elapsedMins === 0 ? 'Just now' : `${elapsedMins}m elapsed`}
+                {elapsedMins === 0 ? t('Just now') : t('{mins}m elapsed', { mins: elapsedMins })}
               </span>
             )}
           </div>
@@ -519,12 +518,13 @@ function VirtualPagerContent() {
           {!isReady && !isCollected && (
             <div className="mt-4 flex items-center justify-center gap-3 text-xs font-mono text-[#57507A]">
               <span>
-                {t('Queue ahead')}: <strong className="text-[#17132E]">{data.queueAhead === 0 ? 'Next' : data.queueAhead}</strong>
+                {t('Queue ahead')}:{' '}
+                <strong className="text-[#17132E]">{data.queueAhead === 0 ? t('Next') : data.queueAhead}</strong>
               </span>
               <span>·</span>
               <span>
                 {t('Est. prep')}:{' '}
-                <strong className="text-[#17132E]">
+                <strong className="text-[#17132E]" dir="ltr">
                   ~{data.dynamicPrepMins ?? ticket.estimatedPrepMins}m
                 </strong>
               </span>
@@ -533,10 +533,10 @@ function VirtualPagerContent() {
 
           {isReady && (
             <div className="mt-4 p-3.5 rounded-2xl bg-[#C8FF42] text-[#17132E] font-display font-extrabold text-sm">
-              {readySubtitle} · {ticket.ticketCode}
+              {readySubtitle} · <span dir="ltr">{ticket.ticketCode}</span>
               {ticket.acknowledgedAt && (
                 <span className="block text-xs font-semibold text-[#17132E]/80 mt-0.5">
-                  Counter notified — you are on your way
+                  {t('Counter notified — you are on your way')}
                 </span>
               )}
             </div>
@@ -578,7 +578,7 @@ function VirtualPagerContent() {
                 variant={alertsArmed ? 'secondary' : 'default'}
                 className={`w-full min-[460px]:flex-1 min-w-0 min-h-12 rounded-2xl font-semibold cursor-pointer gap-2 ${
                   !alertsArmed && !isReady
-                    ? 'bg-[#17132E] hover:bg-[#241E42] text-white'
+                    ? 'bg-[#6236FF] hover:bg-[#4B1FE0] text-white'
                     : alertsArmed && isReady
                       ? 'bg-[#241E42] text-white hover:bg-[#312959] border border-white/15'
                       : ''
@@ -592,7 +592,7 @@ function VirtualPagerContent() {
                   <Bell className="w-5 h-5 shrink-0" aria-hidden="true" />
                 )}
                 <span className="truncate">
-                  {alertsArmed ? 'Lock-Screen Ring Active' : 'Tap to Arm Lock-Screen Ring'}
+                  {alertsArmed ? t('Lock-Screen Ring Active') : t('Tap to Arm Lock-Screen Ring')}
                 </span>
               </Button>
               <Button
@@ -602,21 +602,21 @@ function VirtualPagerContent() {
                 disabled={testPushMutation.isPending}
                 data-testid="button-test-pager-ring"
                 className={`w-full min-[460px]:w-auto min-h-11 min-[460px]:min-h-12 px-4 rounded-2xl font-semibold cursor-pointer gap-1.5 shrink-0 ${
-                  isReady ? 'border-white/25 bg-[#241E42] text-white hover:bg-[#312959]' : ''
+                  isReady ? 'border-white/25 bg-[#241E42] text-white hover:bg-[#312959]' : 'border-[#E5E2F2] bg-white text-[#17132E] hover:bg-[#F6F5FC]'
                 }`}
               >
                 <Volume2 className="w-4 h-4" aria-hidden="true" />
-                <span>Test Ring</span>
+                <span>{t('Test Ring')}</span>
               </Button>
             </div>
           )}
           {!isCollected && (
-            <p className={`text-[11px] mt-2 ${isReady ? 'text-white/75' : 'text-[#57507A]'}`}>
+            <p className={`text-[11px] mt-2 leading-relaxed ${isReady ? 'text-white/75' : 'text-[#57507A]'}`}>
               {alertsArmed
                 ? pushMode === 'web_push' || pushMode === 'native_push' || ticket.pushArmed
-                  ? 'Push + Lock-Screen Speaker Keep-Alive active — safe to lock your phone.'
-                  : pushNote || 'Lock-Screen Speaker Keep-Alive active — safe to lock your phone.'
-                : 'Tap once before locking your phone so your speaker & vibration ring when ready.'}
+                  ? t('Push + Lock-Screen Speaker Keep-Alive active — safe to lock your phone.')
+                  : pushNote || t('Lock-Screen Speaker Keep-Alive active — safe to lock your phone.')
+                : t('Tap once before locking your phone so your speaker & vibration ring when ready.')}
             </p>
           )}
         </section>
@@ -641,8 +641,8 @@ function VirtualPagerContent() {
                 )}
               </div>
               <span className="px-2.5 py-0.5 rounded-full text-xs bg-[#F6F5FC] border border-[#E5E2F2] font-mono">
-                {data.order.paymentStatus === 'paid' ? 'Paid' : 'Pay at Venue'} · {data.order.total}{' '}
-                {data.order.currency}
+                {data.order.paymentStatus === 'paid' ? t('Paid') : t('Pay at Venue')} · {data.order.total}{' '}
+                {formatCurrencyForLocale(data.order.currency, language, venueCfg.currencySymbolAr)}
               </span>
             </div>
 
@@ -726,7 +726,7 @@ function VirtualPagerContent() {
                   <span>
                     <strong className="block text-sm">{t('Curbside & Drive-Thru')}</strong>
                     <small className="text-xs text-[#57507A] font-normal">
-                      Parked outside? Check in your car so we bring it out.
+                      {t('Parked outside? Check in your car so we bring it out.')}
                     </small>
                   </span>
                 </span>
@@ -752,11 +752,11 @@ function VirtualPagerContent() {
                   <div>
                     <Label className="text-xs">{t('Select Parking Bay')}</Label>
                     <select
-                      className="manager-select w-full h-11 text-sm"
+                      className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
                       value={bayId || ticket.bayId || ''}
                       onChange={e => setBayId(e.target.value)}
                     >
-                      <option value="">Select bay…</option>
+                      <option value="">{t('Select bay…')}</option>
                       {data.bays.map((b: any) => (
                         <option key={b.id} value={b.id}>
                           {b.code} — {b.label}
@@ -767,7 +767,7 @@ function VirtualPagerContent() {
                   <div>
                     <Label className="text-xs">{t('Vehicle Color')}</Label>
                     <select
-                      className="manager-select w-full h-11 text-sm"
+                      className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
                       value={vehicleColor}
                       onChange={e => setVehicleColor(e.target.value)}
                     >
@@ -781,7 +781,7 @@ function VirtualPagerContent() {
                   <div>
                     <Label className="text-xs">{t('Vehicle Type')}</Label>
                     <select
-                      className="manager-select w-full h-11 text-sm"
+                      className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
                       value={vehicleType}
                       onChange={e => setVehicleType(e.target.value)}
                     >
@@ -835,7 +835,7 @@ function VirtualPagerContent() {
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold text-sm">
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Thank you for your {ticket.rating || rating}-star feedback!</span>
+                  <span>{t('Thank you for your {stars}-star feedback!', { stars: ticket.rating || rating })}</span>
                 </div>
                 {(() => {
                   const reviewUrl = safeExternalHttpUrl(
@@ -880,7 +880,8 @@ function VirtualPagerContent() {
                     <Input
                       value={comment}
                       onChange={e => setComment(e.target.value)}
-                      placeholder="Any quick note for our barista team? (optional)"
+                      placeholder={t('Any quick note for our barista team? (optional)')}
+                      aria-label={t('Any quick note for our barista team? (optional)')}
                       className="rounded-xl"
                     />
                     <Button
@@ -889,7 +890,7 @@ function VirtualPagerContent() {
                       disabled={feedbackMutation.isPending}
                       onClick={() => feedbackMutation.mutate()}
                     >
-                      Submit Rating
+                      {t('Submit Rating')}
                     </Button>
                   </div>
                 )}
@@ -904,7 +905,7 @@ function VirtualPagerContent() {
             {data.specials?.length > 0 && (
               <section className="rounded-2xl border border-[#E5E2F2] bg-white p-4 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#4B1FE0]">
-                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Star className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{t("Today's specials")}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -931,11 +932,11 @@ function VirtualPagerContent() {
                   <Button
                     type="button"
                     variant="outline"
-                    className="w-full min-h-11 rounded-2xl bg-white border-[#E5E2F2] cursor-pointer gap-2"
+                    className="w-full min-h-11 rounded-2xl bg-white border-[#E5E2F2] text-[#17132E] hover:bg-[#EFEAFF] cursor-pointer gap-2"
                     onClick={() => setShowGame(true)}
                   >
                     <Gamepad2 className="w-4 h-4 text-[#6236FF]" aria-hidden="true" />
-                    <span>Play Barista Reflex Game while waiting</span>
+                    <span>{t('Play Barista Reflex Game while waiting')}</span>
                   </Button>
                 )}
               </div>
@@ -945,16 +946,18 @@ function VirtualPagerContent() {
 
         <PwaInstallBanner compact />
 
-        <footer className="flex flex-wrap items-center justify-center gap-2 pt-1">
+        <footer className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <Link href={`/menu/${restaurant.id}`}>
-            <Button variant="ghost" className="cursor-pointer min-h-11 text-sm rounded-xl">
-              Back to {label(restaurant.name)} Menu
+            <Button variant="outline" className="cursor-pointer min-h-11 px-4 text-xs font-semibold rounded-xl bg-white border-[#E5E2F2] text-[#17132E] hover:bg-[#EFEAFF]">
+              {t('Back to {name} Menu', {
+                name: localizedEntityText(language, restaurant.name, restaurant.nameAr, label),
+              })}
             </Button>
           </Link>
           <Button
             type="button"
             variant="outline"
-            className="cursor-pointer min-h-11 text-xs rounded-xl bg-white border-[#E5E2F2]"
+            className="cursor-pointer min-h-11 px-4 text-xs font-semibold rounded-xl bg-white border-[#E5E2F2] text-[#17132E] hover:bg-[#EFEAFF]"
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(window.location.href);

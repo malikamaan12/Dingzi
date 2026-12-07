@@ -207,7 +207,9 @@ export function GuestVenueServiceDialogs({
             <CalendarDays className="w-5 h-5 text-primary" />
             <span>{t('Reserve a Table')}</span>
           </DialogTitle>
-          <DialogDescription>Instant table allocation for {cafeDisplayName}.</DialogDescription>
+          <DialogDescription>
+            {t('Instant table allocation for {name}.', { name: cafeDisplayName })}
+          </DialogDescription>
 
           {pendingDepositGateway ? (
             <div className="mt-3 rounded-2xl border-2 border-primary/30 bg-card p-5 space-y-4">
@@ -270,9 +272,9 @@ export function GuestVenueServiceDialogs({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs">Date</Label>
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 items-end">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">{t('Date')}</Label>
                   <Input
                     type="date"
                     min={todayIso}
@@ -281,15 +283,15 @@ export function GuestVenueServiceDialogs({
                       setResDate(e.target.value);
                       setResSlot('');
                     }}
-                    className="h-11 rounded-xl"
+                    className="h-11 rounded-xl border-[#E5E2F2] bg-[#F6F5FC]"
                     required
                   />
                 </div>
                 {zones.length > 0 && (
-                  <div>
+                  <div className="space-y-1.5">
                     <Label className="text-xs">{t('Dining Zone')}</Label>
                     <select
-                      className="manager-select w-full h-11"
+                      className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
                       value={resZone}
                       onChange={e => {
                         setResZone(e.target.value);
@@ -307,13 +309,13 @@ export function GuestVenueServiceDialogs({
                 )}
               </div>
 
-              <div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">{t('Available Times')}</Label>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-1 max-h-40 overflow-y-auto p-1">
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto p-1">
                   {availabilityLoading ? (
-                    <p className="col-span-full text-xs text-muted-foreground">Checking tables…</p>
+                    <p className="col-span-full text-xs text-muted-foreground">{t('Checking tables…')}</p>
                   ) : availabilitySlots.length === 0 ? (
-                    <p className="col-span-full text-xs text-muted-foreground">No open tables for this filter.</p>
+                    <p className="col-span-full text-xs text-muted-foreground">{t('No open tables for this filter.')}</p>
                   ) : (
                     availabilitySlots.map(slot => (
                       <button
@@ -338,35 +340,38 @@ export function GuestVenueServiceDialogs({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 items-end">
+                <div className="space-y-1.5">
                   <Label className="text-xs">{t('Your Name')} *</Label>
                   <Input
                     value={resName}
                     onChange={e => setResName(e.target.value)}
                     required
-                    className="h-11 rounded-xl"
+                    className="h-11 rounded-xl border-[#E5E2F2] bg-[#F6F5FC]"
                   />
                 </div>
-                <div>
-                  <Label className="text-xs">Mobile Phone *</Label>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">{t('Mobile Phone')} *</Label>
                   <Input
                     type="tel"
                     value={resPhone}
                     onChange={e => setResPhone(e.target.value)}
                     placeholder="+974 …"
                     required
-                    className="h-11 rounded-xl"
+                    className="h-11 rounded-xl border-[#E5E2F2] bg-[#F6F5FC]"
                   />
                 </div>
               </div>
 
-              <Input
-                value={resNotes}
-                onChange={e => setResNotes(e.target.value)}
-                placeholder="Special requests (high chair, celebration…)"
-                className="h-11 rounded-xl"
-              />
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('Special Requests (Optional)')}</Label>
+                <Input
+                  value={resNotes}
+                  onChange={e => setResNotes(e.target.value)}
+                  placeholder={t('High chair, celebration, quiet corner…')}
+                  className="h-11 rounded-xl border-[#E5E2F2] bg-[#F6F5FC]"
+                />
+              </div>
               {restaurant.orderingMode === 'full_online_checkout' && Number(restaurant.reservationDepositAmount || 0) > 0 && (
                 <p className="rounded-xl bg-[#EFEAFF] text-[#4B1FE0] px-3 py-2 text-xs font-semibold">
                   Table deposit applied at confirmation: {Number(restaurant.reservationDepositAmount).toFixed(2)}{' '}
@@ -380,7 +385,7 @@ export function GuestVenueServiceDialogs({
                 className="w-full min-h-12 rounded-xl font-semibold cursor-pointer"
                 disabled={!resSlot || !resName.trim() || !resPhone.trim() || reservePending}
               >
-                {reservePending ? 'Booking…' : t('Confirm Reservation')}
+                {reservePending ? t('Booking…') : t('Confirm Reservation')}
               </Button>
             </form>
           )}
@@ -427,15 +432,19 @@ export function GuestVenueServiceDialogs({
               <Input value={wlName} onChange={e => setWlName(e.target.value)} required className="h-11 rounded-xl" />
             </div>
 
-            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
-              <div>
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 items-end">
+              <div className="space-y-1.5">
                 <Label className="text-xs">{t('Phone (Optional)')}</Label>
-                <Input type="tel" value={wlPhone} onChange={e => setWlPhone(e.target.value)} className="h-11 rounded-xl" />
+                <Input type="tel" value={wlPhone} onChange={e => setWlPhone(e.target.value)} className="h-11 rounded-xl border-[#E5E2F2] bg-[#F6F5FC]" />
               </div>
               {zones.length > 0 && (
-                <div>
+                <div className="space-y-1.5">
                   <Label className="text-xs">{t('Dining Zone')}</Label>
-                  <select className="manager-select w-full h-11" value={wlZone} onChange={e => setWlZone(e.target.value)}>
+                  <select
+                    className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
+                    value={wlZone}
+                    onChange={e => setWlZone(e.target.value)}
+                  >
                     <option value="">{t('Any Zone')}</option>
                     {zones.map(z => (
                       <option key={z.id} value={z.id}>
@@ -474,15 +483,15 @@ export function GuestVenueServiceDialogs({
             }}
             className="space-y-3 mt-2"
           >
-            <div>
+            <div className="space-y-1.5">
               <Label className="text-xs">{t('Select Parking Bay')} *</Label>
               <select
-                className="manager-select w-full h-11"
+                className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
                 value={csBayId}
                 onChange={e => setCsBayId(e.target.value)}
                 required
               >
-                <option value="">Choose bay or lane…</option>
+                <option value="">{t('Select bay…')}</option>
                 {bays.map(b => (
                   <option key={b.id} value={b.id}>
                     {b.code} — {b.label}
@@ -491,9 +500,13 @@ export function GuestVenueServiceDialogs({
               </select>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">{t('Vehicle Color')}</Label>
-                <select className="manager-select w-full h-11" value={csColor} onChange={e => setCsColor(e.target.value)}>
+                <select
+                  className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
+                  value={csColor}
+                  onChange={e => setCsColor(e.target.value)}
+                >
                   {venueCfg.vehicleColors.map(c => (
                     <option key={c} value={c}>
                       {c}
@@ -501,9 +514,13 @@ export function GuestVenueServiceDialogs({
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">{t('Vehicle Type')}</Label>
-                <select className="manager-select w-full h-11" value={csType} onChange={e => setCsType(e.target.value)}>
+                <select
+                  className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
+                  value={csType}
+                  onChange={e => setCsType(e.target.value)}
+                >
                   {venueCfg.vehicleTypes.map(v => (
                     <option key={v} value={v}>
                       {v}
@@ -520,7 +537,7 @@ export function GuestVenueServiceDialogs({
                   onChange={e => setCsPlate(e.target.value)}
                   placeholder="QAT 49120"
                   required
-                  className="h-11 rounded-xl font-mono uppercase"
+                  className="h-11 rounded-xl font-mono uppercase placeholder:font-sans placeholder:normal-case"
                 />
               </div>
               <div>

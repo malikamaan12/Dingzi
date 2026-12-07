@@ -170,21 +170,29 @@ function GuestWaitlistContent() {
 
   if (query.isLoading) {
     return (
-      <div className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6" role="status">
-        Loading waitlist pass…
+      <div dir={dir} lang={language} className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6" role="status">
+        {t('Loading waitlist pass…')}
       </div>
     );
   }
   if (!entry || !restaurant) {
     return (
-      <div className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
-        Waitlist pass not found.
+      <div dir={dir} lang={language} className="min-h-screen grid place-items-center bg-[#F6F5FC] text-[#17132E] p-6">
+        {t('Waitlist pass not found.')}
       </div>
     );
   }
 
   const isReady = entry.status === 'ready';
   const venueDisplayName = localizedEntityText(language, restaurant.name, restaurant.nameAr, label);
+  const waitlistStatusLabel =
+    entry.status === 'ready'
+      ? t('Ready')
+      : entry.status === 'waiting'
+        ? t('Waiting')
+        : entry.status === 'seated'
+          ? t('Seated')
+          : entry.status.replace(/_/g, ' ');
 
   return (
     <div
@@ -221,7 +229,9 @@ function GuestWaitlistContent() {
           >
             <div className="flex items-center gap-2.5">
               <BellRing className="w-6 h-6 motion-safe:animate-pulse text-[#17132E]" aria-hidden="true" />
-              <strong className="text-base font-extrabold">Table Ready! ({entry.ticketCode})</strong>
+              <strong className="text-base font-extrabold">
+                {t('Table Ready!')} (<span dir="ltr">{entry.ticketCode}</span>)
+              </strong>
             </div>
             <Button
               type="button"
@@ -229,7 +239,7 @@ function GuestWaitlistContent() {
               className="w-full min-h-12 rounded-2xl font-bold bg-[#17132E] text-white hover:bg-[#241E42] cursor-pointer gap-2"
             >
               <BellOff className="w-4 h-4" aria-hidden="true" />
-              <span>Stop Ringing · On My Way</span>
+              <span>{t('Stop Ringing · On My Way')}</span>
             </Button>
           </div>
         )}
@@ -252,15 +262,15 @@ function GuestWaitlistContent() {
             ) : (
               <Users className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>{entry.status.toUpperCase()}</span>
+            <span>{waitlistStatusLabel}</span>
           </span>
 
-          <div className={`text-6xl font-black font-mono ${isReady ? 'text-[#C8FF42]' : 'text-[#17132E]'}`}>
+          <div className={`text-6xl font-black font-mono ${isReady ? 'text-[#C8FF42]' : 'text-[#17132E]'}`} dir="ltr">
             {entry.ticketCode}
           </div>
 
           <p className={`text-sm font-semibold ${isReady ? 'text-white/85' : 'text-[#57507A]'}`}>
-            {entry.guestName} · Party of {entry.partySize}
+            {entry.guestName} · {t('Party of {count}', { count: entry.partySize })}
             {data.zone ? ` · ${language === 'ar' && data.zone.nameAr ? data.zone.nameAr : data.zone.name}` : ''}
           </p>
 
@@ -272,7 +282,7 @@ function GuestWaitlistContent() {
               <div className="inline-flex items-center gap-2 rounded-2xl bg-[#F6F5FC] border border-[#E5E2F2] py-2 px-4 text-xs font-mono">
                 <span className="font-sans text-[#57507A]">{t('Parties ahead of you')}:</span>
                 <strong className="text-sm text-[#17132E]">
-                  {data.partiesAhead === 0 ? 'Next in line' : data.partiesAhead}
+                  {data.partiesAhead === 0 ? t('Next in line') : data.partiesAhead}
                 </strong>
               </div>
             </div>
@@ -286,74 +296,109 @@ function GuestWaitlistContent() {
 
           {entry.guestResponse === 'on_my_way' && (
             <p className={`text-xs font-semibold ${isReady ? 'text-[#C8FF42]' : 'text-[#4B1FE0]'}`}>
-              Host notified that you are on your way!
+              {t('Host notified that you are on your way!')}
             </p>
           )}
 
           {(entry.status === 'waiting' || isReady) && (
             <div className="pt-3 border-t border-current/10 space-y-2.5">
-              <Button
-                type="button"
-                variant={alertsArmed ? 'secondary' : 'default'}
-                className={`w-full min-h-12 rounded-2xl cursor-pointer gap-2 font-semibold ${
-                  !alertsArmed && !isReady
-                    ? 'bg-[#17132E] hover:bg-[#241E42] text-white'
-                    : alertsArmed && isReady
-                      ? 'bg-[#241E42] text-white hover:bg-[#312959]'
-                      : ''
-                }`}
-                onClick={async () => {
-                  const audioPromise = preArmAudioOnUserGesture({
-                    cafeName: restaurant.name,
-                    ticketCode: entry.ticketCode,
-                  });
-                  const subRes = await subscribeGuestLockScreenPush(`waitlist:${token}`);
-                  await audioPromise;
-                  if (subRes.ok) setPushArmedLocal(true);
-                  void queryClient.invalidateQueries({ queryKey: ['/api/public/waitlist-ticket', token] });
-                }}
-              >
-                {alertsArmed ? (
-                  <ShieldCheck className="w-5 h-5 text-emerald-500" aria-hidden="true" />
-                ) : (
-                  <Bell className="w-5 h-5" aria-hidden="true" />
-                )}
-                <span>{alertsArmed ? 'Lock-Screen Ring Active' : 'Tap to Arm Lock-Screen Ring'}</span>
-              </Button>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <Button
-                  type="button"
-                  className="min-h-12 rounded-xl cursor-pointer gap-1.5 font-semibold"
-                  disabled={respondMutation.isPending || entry.guestResponse === 'on_my_way'}
-                  onClick={() => respondMutation.mutate('on_my_way')}
-                >
-                  <Check className="w-4 h-4" aria-hidden="true" />
-                  <span>{t('On My Way')}</span>
-                </Button>
-
-                {!confirmRelease ? (
+              {isReady ? (
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
                   <Button
                     type="button"
-                    variant="outline"
-                    className="min-h-12 rounded-xl cursor-pointer gap-1.5 text-destructive hover:text-destructive bg-white"
-                    onClick={() => setConfirmRelease(true)}
+                    className="min-h-12 rounded-2xl cursor-pointer gap-1.5 font-extrabold bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f22d]"
+                    disabled={respondMutation.isPending || entry.guestResponse === 'on_my_way'}
+                    onClick={() => respondMutation.mutate('on_my_way')}
                   >
-                    <XCircle className="w-4 h-4" aria-hidden="true" />
-                    <span>{t('Release Spot')}</span>
+                    <Check className="w-4 h-4" aria-hidden="true" />
+                    <span>{t('On My Way')}</span>
                   </Button>
-                ) : (
+
+                  {!confirmRelease ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-12 rounded-2xl cursor-pointer gap-1.5 border-white/20 bg-[#241E42] text-white hover:bg-[#312959]"
+                      onClick={() => setConfirmRelease(true)}
+                    >
+                      <XCircle className="w-4 h-4 text-rose-300" aria-hidden="true" />
+                      <span>{t('Release Spot')}</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      className="min-h-12 rounded-2xl cursor-pointer text-xs"
+                      disabled={respondMutation.isPending}
+                      onClick={() => respondMutation.mutate('release_spot')}
+                    >
+                      {t('Confirm Release')}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <>
                   <Button
                     type="button"
-                    variant="destructive"
-                    className="min-h-12 rounded-xl cursor-pointer text-xs"
-                    disabled={respondMutation.isPending}
-                    onClick={() => respondMutation.mutate('release_spot')}
+                    variant={alertsArmed ? 'secondary' : 'default'}
+                    className={`w-full min-h-12 rounded-2xl cursor-pointer gap-2 font-semibold ${
+                      !alertsArmed ? 'bg-[#6236FF] hover:bg-[#4B1FE0] text-white' : ''
+                    }`}
+                    onClick={async () => {
+                      const audioPromise = preArmAudioOnUserGesture({
+                        cafeName: restaurant.name,
+                        ticketCode: entry.ticketCode,
+                      });
+                      const subRes = await subscribeGuestLockScreenPush(`waitlist:${token}`);
+                      await audioPromise;
+                      if (subRes.ok) setPushArmedLocal(true);
+                      void queryClient.invalidateQueries({ queryKey: ['/api/public/waitlist-ticket', token] });
+                    }}
                   >
-                    Confirm Release
+                    {alertsArmed ? (
+                      <ShieldCheck className="w-5 h-5 text-emerald-500" aria-hidden="true" />
+                    ) : (
+                      <Bell className="w-5 h-5" aria-hidden="true" />
+                    )}
+                    <span>{alertsArmed ? t('Lock-Screen Ring Active') : t('Tap to Arm Lock-Screen Ring')}</span>
                   </Button>
-                )}
-              </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11 rounded-xl cursor-pointer gap-1.5 font-semibold border-[#E5E2F2] bg-white text-[#17132E] hover:bg-[#EFEAFF]"
+                      disabled={respondMutation.isPending || entry.guestResponse === 'on_my_way'}
+                      onClick={() => respondMutation.mutate('on_my_way')}
+                    >
+                      <Check className="w-4 h-4 text-[#6236FF]" aria-hidden="true" />
+                      <span>{t('On My Way')}</span>
+                    </Button>
+
+                    {!confirmRelease ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11 rounded-xl cursor-pointer gap-1.5 text-destructive hover:text-destructive bg-white border-[#E5E2F2]"
+                        onClick={() => setConfirmRelease(true)}
+                      >
+                        <XCircle className="w-4 h-4" aria-hidden="true" />
+                        <span>{t('Release Spot')}</span>
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        className="min-h-11 rounded-xl cursor-pointer text-xs"
+                        disabled={respondMutation.isPending}
+                        onClick={() => respondMutation.mutate('release_spot')}
+                      >
+                        {t('Confirm Release')}
+                      </Button>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </section>
@@ -361,10 +406,10 @@ function GuestWaitlistContent() {
         <Link href={`/menu/${restaurant.id}`}>
           <Button
             variant="outline"
-            className="w-full min-h-12 rounded-2xl bg-white border-[#E5E2F2] font-semibold cursor-pointer gap-2"
+            className="w-full min-h-12 rounded-2xl bg-white border-[#E5E2F2] text-[#17132E] hover:bg-[#EFEAFF] font-semibold cursor-pointer gap-2"
           >
             <UtensilsCrossed className="w-4 h-4 text-[#6236FF]" />
-            <span>Browse Menu While You Wait</span>
+            <span>{t('Browse Menu While You Wait')}</span>
           </Button>
         </Link>
 

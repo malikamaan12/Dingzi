@@ -12,6 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { playStaffArrivalChime } from '@/lib/pagerAudio';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { formatWaitMinutes } from '@/lib/formatOps';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
 import { NfcEncodeDialog } from '@/components/qr-nfc/NfcEncodeDialog';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
@@ -277,15 +278,15 @@ export default function AdminDriveThruPage() {
                 <article
                   key={v.id}
                   data-testid={`card-curbside-vehicle-${v.licensePlate || v.ticketCode}`}
-                  className="rounded-2xl border-2 border-[#6236FF]/35 bg-card p-4 shadow-sm space-y-3"
+                  className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3"
                 >
-                  <div className="flex items-center justify-between rounded-xl bg-[#17132E] text-white px-3 py-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#C8FF42] text-[#17132E] font-mono font-black text-xs">
-                      {bay ? `PARKED · ${bay.code}` : 'ON THE WAY'}
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-[#17132E] text-white px-3 py-2">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#C8FF42] text-[#17132E] font-mono font-bold text-xs whitespace-nowrap">
+                      {bay ? `Parked · ${bay.code}` : 'On the way'}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-white/80">
-                      <Clock className="w-3.5 h-3.5 text-[#C8FF42]" />
-                      {v.etaStatus === '5_mins_away' ? '5 mins away' : `${waitMins}m waiting`}
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-white/80 whitespace-nowrap">
+                      <Clock className="w-3.5 h-3.5 text-[#C8FF42]" aria-hidden="true" />
+                      {v.etaStatus === '5_mins_away' ? '5 mins away' : `Waiting ${formatWaitMinutes(waitMins)}`}
                     </span>
                   </div>
 

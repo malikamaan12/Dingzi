@@ -13,7 +13,6 @@ import {
   QrCode,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Sun,
   Users,
   UtensilsCrossed,
@@ -352,12 +351,12 @@ function ClearQrScreenInner() {
       <main className="max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-10 grid lg:grid-cols-12 gap-6 sm:gap-8 items-center flex-1">
         {/* Left/Primary Card: Giant High-Contrast QR Plinth */}
         <section
-          className={`lg:col-span-6 rounded-[2rem] border-2 p-6 sm:p-8 text-center shadow-2xl space-y-5 transition-colors ${
+          className={`lg:col-span-6 rounded-3xl border p-6 sm:p-8 text-center shadow-lg space-y-5 transition-colors ${
             spotlightTicket
-              ? 'bg-[#17132E] text-white border-[#C8FF42]'
+              ? 'bg-[#17132E] text-white border-[#C8FF42] border-2'
               : isDark
-                ? 'bg-[#241E42] text-white border-[#6236FF]/60'
-                : 'bg-white text-[#17132E] border-[#6236FF]/35'
+                ? 'bg-[#241E42] text-white border-white/15'
+                : 'bg-white text-[#17132E] border-[#E5E2F2]'
           }`}
         >
           {claimedNotice ? (
@@ -502,10 +501,9 @@ function ClearQrScreenInner() {
         {/* Right Column: Crystal-Clear 3-Step Guest Guide + Silent Ready Numbers */}
         <section className="lg:col-span-6 space-y-5">
           <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0] text-xs font-extrabold">
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{language === 'ar' ? 'كيف يعمل دِنغزي بسهولة' : 'HOW DINGZI WORKS'}</span>
-            </span>
+            <p className={`text-xs font-extrabold uppercase tracking-wider ${isDark ? 'text-[#C8FF42]' : 'text-[#4B1FE0]'}`}>
+              {language === 'ar' ? 'خطوات الاستخدام' : '3-Step Guest Flow'}
+            </p>
             <h2 className="text-2xl sm:text-4xl font-display font-extrabold leading-tight">
               {language === 'ar'
                 ? 'اطلب واسترح مكانك — سيرن هاتفك أنت فقط عند الجاهزية.'
@@ -619,7 +617,9 @@ function ClearQrScreenInner() {
               : 'Menus, tables, and private 1-to-1 pickup — made dingzi.'}
           </span>
         </span>
-        <span className="font-mono">{resolvedQr.url.replace(/^https?:\/\//, '')}</span>
+        <span className="font-mono" dir="ltr">
+          {restaurant.slug ? `/v/${restaurant.slug}` : resolvedQr.code}
+        </span>
       </footer>
     </div>
   );

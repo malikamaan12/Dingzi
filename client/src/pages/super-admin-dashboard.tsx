@@ -748,8 +748,8 @@ export default function SuperAdminDashboard() {
             <span>Live Venues</span>
             <Eye className="w-4 h-4 text-[#6236FF]" />
           </div>
-          <strong className="block text-2xl font-display font-extrabold font-mono">
-            {liveCount} / {restaurants?.length || 0}
+          <strong className="block text-2xl font-display font-bold tabular-nums">
+            {liveCount} <span className="text-base font-semibold text-muted-foreground">/ {restaurants?.length || 0}</span>
           </strong>
           <span className="text-xs text-muted-foreground block">
             {pausedCount > 0 ? `${pausedCount} paused or hidden` : 'All venues accepting guests'}
@@ -758,13 +758,13 @@ export default function SuperAdminDashboard() {
 
         <div className="rounded-2xl border bg-card p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Active Queues &amp; Taps</span>
+            <span>Live Tickets</span>
             <BellRing className="w-4 h-4 text-[#6236FF]" />
           </div>
-          <strong className="block text-2xl font-display font-extrabold font-mono">
-            {totals?.activeTicketsNow ?? 0} live
+          <strong className="block text-2xl font-display font-bold tabular-nums">
+            {totals?.activeTicketsNow ?? 0}
           </strong>
-          <span className="text-xs text-muted-foreground block font-mono">
+          <span className="text-xs text-muted-foreground block">
             {(totals?.totalQrScans ?? 0) + (totals?.totalNfcTaps ?? 0)} QR/NFC scans
           </span>
         </div>
@@ -774,23 +774,23 @@ export default function SuperAdminDashboard() {
             <span>Settled Revenue</span>
             <Receipt className="w-4 h-4 text-[#6236FF]" />
           </div>
-          <strong className="block text-2xl font-display font-extrabold font-mono">
-            {totals?.settledRevenueTotal ?? '0.00'} QAR
+          <strong className="block text-2xl font-display font-bold tabular-nums">
+            {totals?.settledRevenueTotal ?? '0.00'} <span className="text-base font-semibold text-muted-foreground">QAR</span>
           </strong>
-          <span className="text-xs text-muted-foreground block font-mono">
+          <span className="text-xs text-muted-foreground block">
             {totals?.totalOrders ?? 0} orders · {totals?.reservationsCount ?? 0} bookings
           </span>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Tenants &amp; Staff</span>
+            <span>Brand Groups</span>
             <Users className="w-4 h-4 text-[#6236FF]" />
           </div>
-          <strong className="block text-2xl font-display font-extrabold font-mono">
-            {totals?.tenantGroupsCount ?? 0} brands
+          <strong className="block text-2xl font-display font-bold tabular-nums">
+            {totals?.tenantGroupsCount ?? 0}
           </strong>
-          <span className="text-xs text-muted-foreground block font-mono">
+          <span className="text-xs text-muted-foreground block">
             {totals?.totalUsers ?? 0} staff accounts
           </span>
         </div>
@@ -944,17 +944,18 @@ export default function SuperAdminDashboard() {
                     <div className="grid grid-cols-3 gap-2 p-3 bg-muted/40 rounded-xl text-xs">
                       <div>
                         <span className="text-muted-foreground block">Live Queue</span>
-                        <strong className="font-mono text-sm">{metric?.activeTickets ?? 0}</strong>
+                        <strong className="font-mono text-sm tabular-nums">{metric?.activeTickets ?? 0}</strong>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-muted-foreground block">Orders</span>
-                        <strong className="font-mono text-sm">
-                          {metric?.totalOrders ?? 0} · {metric?.revenue || '0.00'} {restaurant.currency || 'QAR'}
-                        </strong>
+                        <strong className="font-mono text-sm tabular-nums block">{metric?.totalOrders ?? 0}</strong>
+                        <span className="text-[11px] text-muted-foreground font-mono block truncate">
+                          {metric?.revenue || '0.00'} {restaurant.currency || 'QAR'}
+                        </span>
                       </div>
                       <div>
                         <span className="text-muted-foreground block">QR + NFC</span>
-                        <strong className="font-mono text-sm">
+                        <strong className="font-mono text-sm tabular-nums">
                           {(metric?.qrScans ?? 0) + (metric?.nfcTaps ?? 0)}
                         </strong>
                       </div>

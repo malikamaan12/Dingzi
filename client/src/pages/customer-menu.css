@@ -88,7 +88,7 @@
 .guest-item-badges{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
 .guest-item-badges:empty{display:none}
 .guest-item-badges>span{display:inline-flex;align-items:center;gap:4px;font-size:8px;padding:4px 6px;border-radius:6px;color:hsl(var(--primary));background:hsl(var(--primary)/.09);font-weight:600}
-.guest-item-badges>.offer{background:#fff0ce;color:#7a520a}
+.guest-item-badges>.offer{background:#EFEAFF;color:#4B1FE0;border:1px solid #D5CEFA}
 .guest-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:9px}
 .guest-tags>span{display:flex;align-items:center;gap:3px;font-size:8px;border-radius:5px;padding:3px 5px;background:hsl(var(--primary)/.055);color:hsl(var(--primary))}
 .guest-note{display:flex;align-items:center;gap:11px;justify-content:center;padding:24px 0 30px;color:hsl(var(--primary))}

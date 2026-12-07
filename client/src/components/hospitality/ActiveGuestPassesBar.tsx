@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, BellRing, CalendarCheck2, Clock, Sparkles, UtensilsCrossed, Users, X } from 'lucide-react';
+import { ArrowUpRight, BellRing, CalendarCheck2, ChevronDown, ChevronUp, Clock, UtensilsCrossed, Users, X } from 'lucide-react';
 import { dismissGuestPass, useSavedGuestPasses, type SavedGuestPass } from '@/lib/guestSession';
 import { startContinuousRinger } from '@/lib/lockScreenRinger';
 import { useMenuLanguage } from '@/lib/menuLanguage';
@@ -118,10 +118,10 @@ function SinglePassChip({ pass, showVenueName }: { pass: SavedGuestPass; showVen
           )}
         </span>
         <div className="min-w-0 text-xs space-y-0.5">
-          <div className="flex flex-wrap items-center gap-1.5 font-bold">
-            <span className="font-mono text-sm">{pass.code}</span>
-            <span>·</span>
-            <span>{statusLabel}</span>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-bold">
+            <span className="font-mono text-sm shrink-0" dir="ltr">{pass.code}</span>
+            <span className="opacity-50 hidden min-[360px]:inline" aria-hidden="true">·</span>
+            <span className="truncate">{statusLabel}</span>
           </div>
           <div className={`flex flex-wrap items-center gap-2 text-[11px] ${isReady ? 'text-[#17132E]/85' : 'text-white/75'}`}>
             {showVenueName && <span className="font-semibold truncate">{label(pass.restaurantName)}</span>}
@@ -180,7 +180,18 @@ function SinglePassChip({ pass, showVenueName }: { pass: SavedGuestPass; showVen
 export function ActiveGuestPassesBar({ restaurantId }: { restaurantId?: string }) {
   const { t } = useMenuLanguage();
   const passes = useSavedGuestPasses(restaurantId);
+  const [expanded, setExpanded] = useState(false);
   if (!passes.length) return null;
+
+  // On a venue menu page, keep the top fold focused on the menu by showing the highest-priority
+  // pass first (pager > waitlist > booking) with a 1-tap toggle for additional passes.
+  const orderedPasses = [...passes].sort((a, b) => {
+    const rank = { pager: 0, waitlist: 1, booking: 2 };
+    return rank[a.kind] - rank[b.kind];
+  });
+  const collapseExtras = Boolean(restaurantId) && orderedPasses.length > 1;
+  const visiblePasses = collapseExtras && !expanded ? orderedPasses.slice(0, 1) : orderedPasses.slice(0, 4);
+  const hiddenCount = orderedPasses.slice(0, 4).length - visiblePasses.length;
 
   return (
     <section
@@ -191,7 +202,7 @@ export function ActiveGuestPassesBar({ restaurantId }: { restaurantId?: string }
       {!restaurantId && (
         <div className="flex items-center justify-between px-1">
           <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#4B1FE0]">
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <BellRing className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{t('My Live Passes')}</span>
           </span>
           <span className="text-[11px] font-mono text-[#57507A]">
@@ -199,13 +210,31 @@ export function ActiveGuestPassesBar({ restaurantId }: { restaurantId?: string }
           </span>
         </div>
       )}
-      {passes.slice(0, 4).map(pass => (
+      {visiblePasses.map(pass => (
         <SinglePassChip
           key={`${pass.kind}:${pass.trackingToken}`}
           pass={pass}
           showVenueName={!restaurantId}
         />
       ))}
+      {collapseExtras && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setExpanded(prev => !prev)}
+            className="min-h-9 px-3 rounded-xl border border-[#E5E2F2] bg-white hover:bg-[#EFEAFF] text-[11px] font-bold text-[#4B1FE0] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <span>
+              {expanded
+                ? t('Hide extra passes')
+                : hiddenCount === 1
+                  ? t('+1 more pass')
+                  : t('+{count} more passes', { count: hiddenCount })}
+            </span>
+            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

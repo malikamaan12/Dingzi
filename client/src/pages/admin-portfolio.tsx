@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
-  Network,
   Plus,
   Printer,
   Receipt,
@@ -18,7 +17,6 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
-import { DingziMark } from '@/components/staff-brand';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,6 +36,7 @@ import { printSaasTaxInvoice } from '@/components/super-admin/SaasBillingPanel';
 import { useRealtimeStream } from '@/lib/useRealtimeStream';
 import type { StarterMenuTemplateId } from '@shared/venueConfig';
 import type { OrderingMode, SaasInvoice, Tenant } from '@shared/schema';
+import { formatPrepAverage, orderingModeLabel } from '@/lib/formatOps';
 
 interface TenantBranchSummary {
   id: string;
@@ -196,68 +195,59 @@ export default function AdminPortfolioPage() {
 
   return (
     <div className="space-y-6 max-w-[1500px]" data-testid="page-tenant-portfolio">
-      {/* Multi-Branch Tenant Owner Command Hero */}
-      <section className="rounded-3xl bg-[#17132E] text-white border border-[#241E42] p-5 sm:p-7 shadow-xl">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <DingziMark size={34} />
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C8FF42] text-[#17132E] text-xs font-extrabold">
-                <Network className="w-3.5 h-3.5" />
-                Tenant Owner Portfolio
-              </span>
-              <span className="px-3 py-1 rounded-full bg-[#241E42] text-white/85 text-xs font-mono">
-                {branches.length} / {maxBranches} Branches Used
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight">
-              {groupName}
-            </h1>
-            <p className="text-sm text-white/75 max-w-2xl">
-              Compare live order queues, prep SLAs, curbside arrivals, and settled revenue across every branch in your group — jump into any branch console in one tap.
-            </p>
+      {/* Clean Multi-Branch Portfolio Header */}
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-border">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">{groupName}</h1>
+            <Badge variant="outline" className="font-mono text-xs">
+              {branches.length}/{maxBranches} Branches
+            </Badge>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {canLaunchBranch && (
-              <Button
-                type="button"
-                onClick={() => {
-                  setBranchLaunched(null);
-                  setBranchName('');
-                  setBranchNameAr('');
-                  setBranchSlug('');
-                  setBranchAddress('');
-                  setNewBranchOpen(true);
-                }}
-                data-testid="button-open-launch-branch"
-                className="min-h-11 rounded-2xl bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f230] font-extrabold cursor-pointer gap-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Launch New Branch</span>
-              </Button>
-            )}
-            <Button asChild className="min-h-11 rounded-2xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-bold cursor-pointer gap-1.5">
-              <Link href="/admin">
-                <Building2 className="w-4 h-4" />
-                <span>Active Branch Console</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="min-h-11 rounded-2xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5">
-              <Link href="/admin/team">
-                <UserCog className="w-4 h-4" />
-                <span>Group Staff &amp; Roles</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="min-h-11 rounded-2xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5">
-              <Link href="/admin/analytics">
-                <BarChart3 className="w-4 h-4" />
-                <span>Deep SLA Analytics</span>
-              </Link>
-            </Button>
-          </div>
+          <p className="text-sm text-muted-foreground max-w-2xl">
+            Compare live queues, prep SLAs, curbside arrivals, and settled revenue across every branch in your group.
+          </p>
         </div>
-      </section>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button asChild variant="outline" className="min-h-11 rounded-xl cursor-pointer gap-1.5">
+            <Link href="/admin/team">
+              <UserCog className="w-4 h-4 text-muted-foreground" />
+              <span>Team &amp; Roles</span>
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="min-h-11 rounded-xl cursor-pointer gap-1.5">
+            <Link href="/admin/analytics">
+              <BarChart3 className="w-4 h-4 text-muted-foreground" />
+              <span>SLA Analytics</span>
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="min-h-11 rounded-xl cursor-pointer gap-1.5">
+            <Link href="/admin">
+              <Building2 className="w-4 h-4 text-[#6236FF]" />
+              <span>Branch Console</span>
+            </Link>
+          </Button>
+          {canLaunchBranch && (
+            <Button
+              type="button"
+              onClick={() => {
+                setBranchLaunched(null);
+                setBranchName('');
+                setBranchNameAr('');
+                setBranchSlug('');
+                setBranchAddress('');
+                setNewBranchOpen(true);
+              }}
+              data-testid="button-open-launch-branch"
+              className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Launch Branch</span>
+            </Button>
+          )}
+        </div>
+      </header>
 
       {/* Group KPI Pulse */}
       {saasBillingQuery.data?.tenant && (
@@ -270,14 +260,14 @@ export default function AdminPortfolioPage() {
               <strong className="text-sm font-display">
                 dingzi {(saasBillingQuery.data.tenant.planTier || 'growth').toUpperCase()} Subscription
               </strong>
-              <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] uppercase text-[11px]">
-                {saasBillingQuery.data.tenant.billingCycle} · {saasBillingQuery.data.tenant.monthlyRateQar} QAR/mo
+              <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] text-[11px] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] dark:border-[#6236FF]/35">
+                <span className="capitalize">{saasBillingQuery.data.tenant.billingCycle}</span> · {saasBillingQuery.data.tenant.monthlyRateQar} QAR/mo
               </Badge>
               <Badge
                 className={
                   saasBillingQuery.data.tenant.subscriptionStatus === 'active'
-                    ? 'bg-[#C8FF42] text-[#17132E] border-0 font-bold'
-                    : 'bg-[#6236FF] text-white border-0'
+                    ? 'bg-[#C8FF42] text-[#17132E] border-0 font-bold capitalize'
+                    : 'bg-[#6236FF] text-white border-0 capitalize'
                 }
               >
                 {saasBillingQuery.data.tenant.subscriptionStatus}
@@ -323,8 +313,9 @@ export default function AdminPortfolioPage() {
               <span>Group Revenue</span>
               <Receipt className="w-4 h-4 text-[#6236FF]" />
             </div>
-            <strong className="block text-2xl font-display font-extrabold font-mono">
-              {totals.combinedRevenue} {totals.currency}
+            <strong className="block text-xl font-display font-bold tabular-nums whitespace-nowrap">
+              {totals.combinedRevenue}{' '}
+              <span className="text-xs font-semibold text-muted-foreground">{totals.currency}</span>
             </strong>
             <span className="text-xs text-muted-foreground block">{totals.totalOrders} total orders</span>
           </div>
@@ -346,7 +337,7 @@ export default function AdminPortfolioPage() {
               <Clock className="w-4 h-4 text-[#6236FF]" />
             </div>
             <strong className="block text-2xl font-display font-extrabold font-mono">
-              {totals.avgPrepMins}m
+              {formatPrepAverage(totals.avgPrepMins)}
             </strong>
             <span className="text-xs text-muted-foreground block">Across {totals.branchesCount} branches</span>
           </div>
@@ -398,22 +389,22 @@ export default function AdminPortfolioPage() {
               branch.isCurrentBranch ? 'border-[#6236FF] ring-2 ring-[#6236FF]/25' : 'border-border'
             }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-display font-bold truncate">{branch.name}</h2>
+                  <h2 className="text-lg font-display font-bold leading-snug">{branch.name}</h2>
                   {branch.isCurrentBranch && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#EFEAFF] text-[#4B1FE0] text-xs font-bold">
+                    <span className="px-2 py-0.5 rounded-full bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] text-[11px] font-bold">
                       Selected
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                  {branch.slug ? `/v/${branch.slug}` : branch.orderingMode}
+                  {branch.slug ? `/v/${branch.slug}` : orderingModeLabel(branch.orderingMode)}
                 </p>
               </div>
-              <Badge variant="outline" className="font-mono text-[11px] shrink-0">
-                {branch.orderingMode}
+              <Badge variant="outline" className="text-[11px] font-medium shrink-0">
+                {orderingModeLabel(branch.orderingMode)}
               </Badge>
             </div>
 
@@ -444,7 +435,7 @@ export default function AdminPortfolioPage() {
               </div>
               <div className="rounded-xl border p-2.5">
                 <span className="text-muted-foreground block">Avg Prep SLA</span>
-                <strong className="font-mono text-sm">{branch.avgPrepMins}m</strong>
+                <strong className="font-mono text-sm">{formatPrepAverage(branch.avgPrepMins)}</strong>
                 <span className="text-muted-foreground block mt-0.5">Peak {branch.peakHour}</span>
               </div>
               <div className="rounded-xl border p-2.5">

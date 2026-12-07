@@ -500,7 +500,7 @@ export function GuestCheckoutAndDeliveryModals({
                         onChange={e => setPromoInput(e.target.value.toUpperCase())}
                         placeholder={lang === 'ar' ? 'رمز الخصم (اختياري)' : 'Promo code (optional)'}
                         data-testid="input-guest-promo-code"
-                        className="h-11 ps-8 rounded-xl font-mono uppercase text-xs"
+                        className="h-11 ps-8 rounded-xl font-mono uppercase placeholder:font-sans placeholder:normal-case text-sm"
                       />
                     </div>
                     <Button

@@ -35,6 +35,7 @@ import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
 import { subscribeStaffLockScreenPush } from '@/lib/mobileBridge';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
+import { humanizeEnum } from '@/lib/formatOps';
 
 interface LastBumpState {
   id: string;
@@ -328,8 +329,8 @@ export default function AdminPagersPage() {
           >
             {kioskMode ? 'Exit Counter Kiosk' : 'Counter Kiosk Display'}
           </Button>
-          <Badge variant="secondary" className="px-3 py-1.5 text-xs font-mono font-bold rounded-xl">
-            Active: {activeTickets.length}
+          <Badge variant="secondary" className="px-3 py-1.5 text-xs font-semibold rounded-xl tabular-nums">
+            {activeTickets.length} active
           </Badge>
         </div>
       </header>
@@ -582,8 +583,8 @@ export default function AdminPagersPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <Badge variant="outline" className="uppercase">{ticket.status}</Badge>
-                      <Badge variant="secondary">{ticket.source.replace('_', ' ')}</Badge>
+                      <Badge variant="outline" className="capitalize">{ticket.status}</Badge>
+                      <Badge variant="secondary">{humanizeEnum(ticket.source)}</Badge>
                       <GuestPhoneStatusBadge ticket={ticket} />
                       {(ticket.recalledCount || 0) > 0 && (
                         <Badge
@@ -620,11 +621,11 @@ export default function AdminPagersPage() {
                       <div className="rounded-2xl border bg-muted/35 p-3 text-xs space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-1.5 font-semibold">
                           <span>
-                            {order.orderNumber} ({order.channel.replace('_', ' ')})
+                            {order.orderNumber} · {humanizeEnum(order.channel)}
                             {order.tableCode ? ` · Table ${order.tableCode}` : ''}
                           </span>
                           <span className="text-muted-foreground">
-                            {order.paymentStatus === 'paid' ? 'PAID' : 'PAY AT VENUE'} · {order.total} {order.currency}
+                            {order.paymentStatus === 'paid' ? 'Paid' : 'Pay at Venue'} · {order.total} {order.currency}
                           </span>
                         </div>
 

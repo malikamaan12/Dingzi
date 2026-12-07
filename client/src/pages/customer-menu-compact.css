@@ -117,7 +117,7 @@
 .guest-compact-wheel .menu-wheel-result-arrow{width:36px;height:36px}
 @media(max-width:360px){.guest-filter-scroll,.menu-wheel-scroll{padding-inline:14px}.guest-compact-filters .guest-panel-actions,.menu-wheel-footer{padding-inline:14px}.guest-compact-wheel .menu-wheel-shortlist{grid-template-columns:minmax(0,1fr)}}
 @media(max-height:500px){.guest-compact-filters .guest-filter-heading,.guest-compact-wheel .menu-wheel-heading,.guest-compact-wheel[dir=rtl] .menu-wheel-heading{padding-block:10px}.guest-compact-wheel .menu-wheel-eyebrow{display:none}.guest-compact-wheel .menu-wheel-heading h2{font-size:19px}.guest-filter-scroll{gap:9px;padding-block:10px}.guest-compact-filters .guest-panel-actions,.menu-wheel-footer{padding-block:9px}.guest-compact-wheel .menu-wheel-stage{width:min(100%,190px)}.guest-compact-wheel .menu-wheel-result>div{max-height:58px}}
-.guest-reconnecting { display: flex; align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px; border-radius: 14px; background: #fff1d6; color: #654111; font-size: 13px; line-height: 1.5; }
+.guest-reconnecting { display: flex; align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px; border-radius: 14px; background: #EFEAFF; color: #4B1FE0; border: 1px solid #D5CEFA; font-size: 13px; line-height: 1.5; }
 .guest-reconnecting p { flex: 1; min-width: 0; margin: 0; }
 .guest-reconnecting button { flex-shrink: 0; min-height: 44px; padding: 8px 10px; border-radius: 10px; background: #fff; font-weight: 700; }
 /* Fade the surface without translating its close button or interactive rows. */

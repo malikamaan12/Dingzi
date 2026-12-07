@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Shuffle, Sparkles, ArrowUpRight, RotateCw, Coffee } from 'lucide-react';
+import { Shuffle, UtensilsCrossed, ArrowUpRight, RotateCw, Coffee } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { liveCafeStyle } from '@/lib/menuPalette';
 import { randomIndex, wheelLanding, wheelShortlist } from '@/lib/menuDiscovery';
@@ -67,7 +67,7 @@ export default function MenuWheel({ items, theme, motionEnabled, scope, maxSlots
     className="menu-wheel-dialog guest-compact-wheel" overlayClassName={'guest-glass-overlay '+(!motionEnabled ? 'is-still' : '')} style={liveCafeStyle(theme)}
     onOpenAutoFocus={event=>{event.preventDefault();titleRef.current?.focus({preventScroll:true});}}
     lang={language} dir={dir} closeLabel={t('Close')} data-motion={motionEnabled ? 'on' : 'off'}>
-    <div className="menu-wheel-heading"><span className="menu-wheel-eyebrow"><Sparkles size={14}/> {t('A LITTLE MENU MAGIC')}</span>
+    <div className="menu-wheel-heading"><span className="menu-wheel-eyebrow"><UtensilsCrossed size={13}/> {t('A LITTLE MENU MAGIC')}</span>
       <DialogTitle ref={titleRef} tabIndex={-1}>{t('Find your next favorite.')}</DialogTitle>
       <DialogDescription>{scope === 'Your current menu filters' ? t('Real dishes. Real cravings. One lucky pick.') : t('A lucky pick from {scope}.', { scope: label(t(scope)) })}</DialogDescription>
     </div>
@@ -91,7 +91,7 @@ export default function MenuWheel({ items, theme, motionEnabled, scope, maxSlots
             </g>;
           })}</svg>
         </div>
-        <button className="menu-wheel-hub" aria-label={t('Spin from wheel center')} data-spinning={spinning} onClick={spin} disabled={spinning || !allSlotsAvailable}><Sparkles size={25}/><small>{t(spinning ? 'PICKING' : 'SPIN')}</small></button>
+        <button className="menu-wheel-hub" aria-label={t('Spin from wheel center')} data-spinning={spinning} onClick={spin} disabled={spinning || !allSlotsAvailable}><RotateCw size={22}/><small>{t(spinning ? 'PICKING' : 'SPIN')}</small></button>
       </div>
       <div className="menu-wheel-status" role="status" aria-live="polite" aria-atomic="true">{spinning ? t('Finding your next favorite…') : result ? t('Your pick: {name}', { name: itemText(result) }) : !allSlotsAvailable || resultId ? t('The menu just changed. Shuffle for fresh choices.') : t('Ready when you are. Give it a spin!')}</div>
       <p className="menu-wheel-caption">{language === 'ar' ? slots.length === 1 ? t('One choice from one available item') : t('{slots} choices from {total} available items', { slots: slots.length, total: eligible.length }) : `${slots.length} ${slots.length === 1 ? 'choice' : 'choices'} from ${eligible.length} available ${eligible.length === 1 ? 'item' : 'items'}`}{eligible.length > slots.length ? ' · '+t('Shuffle to discover more') : ''}</p>

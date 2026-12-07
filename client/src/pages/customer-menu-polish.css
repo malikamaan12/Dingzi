@@ -674,3 +674,31 @@
     inset-inline-end: 2px;
   }
 }
+
+/* Item detail sheet — neutral ink pricing, compact inline favorite */
+.guest-compact-detail .guest-detail-price .guest-price strong {
+  font-family: var(--dz-font-sans, 'Plus Jakarta Sans', system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: #17132E !important;
+  font-weight: 700;
+}
+.guest-compact-detail .guest-detail-price .guest-price strong small { color: #57507A; font-weight: 500; }
+.guest-compact-detail .guest-detail-price .guest-price del { color: #57507A; opacity: 0.75; }
+.guest-detail-save.guest-detail-save-inline {
+  min-width: 36px; min-height: 36px; width: 36px; height: 36px;
+  border: 1px solid #E5E2F2; background: #FFFFFF; color: #57507A;
+}
+.guest-detail-save.guest-detail-save-inline:hover { color: #6236FF; border-color: #D5CEFA; }
+.guest-detail-save.guest-detail-save-inline.is-saved { color: #6236FF; background: #EFEAFF; border-color: #D5CEFA; }
+.guest-detail-save.guest-detail-save-inline::after {
+  content: ""; position: absolute; inset: -4px;
+}
+.guest-detail-save.guest-detail-save-inline { position: relative; }
+.guest-compact-detail .guest-option-picker legend { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; color: #57507A; }
+
+/* Mobile menu rows: keep content grouped at the top when there's no description */
+.guest-simple .guest-item-body { justify-content: flex-start; }
+.guest-simple .guest-card-bottom { margin-top: 6px; }
+@media (min-width: 721px) {
+  .guest-simple .guest-card-bottom { margin-top: auto; }
+}

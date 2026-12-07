@@ -9,7 +9,7 @@ import {
   Minus,
   Plus,
   ShoppingBag,
-  Sparkles,
+  Star,
   Truck,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -157,9 +157,18 @@ export function GuestItemDetailDialog({
                       renderItemPricing(activeItem)
                     )}
                   </div>
-                  <span className="px-2 py-0.5 rounded-md bg-[#F6F5FC] border border-[#E5E2F2] text-[10px] font-semibold text-[#57507A]">
+                  <span className="px-2 py-0.5 rounded-md bg-[#F6F5FC] border border-[#E5E2F2] text-[11px] font-semibold text-[#57507A]">
                     <bdi>{activeCategoryLabel}</bdi>
                   </span>
+                  <button
+                    type="button"
+                    className={'guest-detail-save guest-detail-save-inline shrink-0 cursor-pointer ' + (saved.includes(activeItem.id) ? 'is-saved' : '')}
+                    aria-label={t(saved.includes(activeItem.id) ? 'Saved to favorites' : 'Save to favorites')}
+                    aria-pressed={saved.includes(activeItem.id)}
+                    onClick={() => toggleSaved(activeItem.id)}
+                  >
+                    <Heart size={16} />
+                  </button>
                 </div>
               </div>
             </div>
@@ -188,7 +197,7 @@ export function GuestItemDetailDialog({
               <div className="flex flex-wrap items-center gap-2 mt-2">
                 {activeItem.specialDate === today && (
                   <span className="guest-detail-special !mt-0">
-                    <Sparkles size={14} />
+                    <Star size={14} />
                     {t("Today's special")}
                   </span>
                 )}
@@ -245,10 +254,10 @@ export function GuestItemDetailDialog({
               )}
 
               {!!activeItem.allergenTags?.length && (
-                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950 flex items-center gap-2">
-                  <AlertTriangle size={14} className="shrink-0" />
+                <div className="mt-3 rounded-xl border border-[#D5CEFA] bg-[#F6F5FC] px-3 py-2 text-xs text-[#17132E] flex items-center gap-2">
+                  <AlertTriangle size={14} className="shrink-0 text-[#4B1FE0]" />
                   <span>
-                    <strong>{t('Allergens')}:</strong> {activeItem.allergenTags.map(label).join(', ')}
+                    <strong className="text-[#4B1FE0]">{t('Allergens')}:</strong> {activeItem.allergenTags.map(label).join(', ')}
                   </span>
                 </div>
               )}
@@ -263,14 +272,14 @@ export function GuestItemDetailDialog({
                     placeholder={t('Special instructions for kitchen (optional)')}
                     aria-label={t('Special instructions for kitchen (optional)')}
                     data-testid="input-customizer-note"
-                    className="w-full min-h-11 px-3.5 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-base sm:text-xs text-[#17132E] placeholder:text-[#57507A] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
+                    className="w-full min-h-11 px-3.5 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] focus:bg-white text-base sm:text-sm text-[#17132E] placeholder:text-[#57507A] placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-[#4B1FE0]"
                   />
                 </div>
               )}
 
               {aggregators.length > 0 && (
                 <div className="mt-4 pt-3 border-t border-[#E5E2F2] space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#57507A] flex items-center gap-1.5">
+                  <p className="text-xs font-semibold text-[#57507A] flex items-center gap-1.5">
                     <Truck size={13} className="text-primary" />
                     <span>{t('Order via Delivery Partner')}</span>
                   </p>
@@ -345,28 +354,18 @@ export function GuestItemDetailDialog({
 
               {orderingEnabled && (!activeItem.hasMultiplePricing || activeVariant) ? (
                 <div className="flex items-center gap-2.5 pt-1.5">
-                  <button
-                    type="button"
-                    className={'guest-detail-save shrink-0 cursor-pointer ' + (saved.includes(activeItem.id) ? 'is-saved' : '')}
-                    aria-label={t(saved.includes(activeItem.id) ? 'Saved to favorites' : 'Save to favorites')}
-                    aria-pressed={saved.includes(activeItem.id)}
-                    onClick={() => toggleSaved(activeItem.id)}
-                  >
-                    <Heart size={18} />
-                  </button>
-
                   {/* Unified Quantity Stepper */}
-                  <div className="inline-flex items-center gap-1 rounded-2xl border border-[#E5E2F2] bg-[#F6F5FC] p-1 shrink-0">
+                  <div className="inline-flex items-center gap-0.5 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] p-0.5 shrink-0">
                     <button
                       type="button"
                       aria-label="Decrease item quantity"
                       disabled={itemQty <= 1}
                       onClick={() => setItemQty(q => Math.max(1, q - 1))}
-                      className="w-10 h-10 rounded-xl bg-white border border-[#E5E2F2] grid place-items-center disabled:opacity-40 cursor-pointer"
+                      className="w-11 h-11 rounded-[10px] hover:bg-white grid place-items-center text-[#17132E] disabled:opacity-35 cursor-pointer transition-colors"
                     >
                       <Minus size={15} />
                     </button>
-                    <span className="w-7 text-center font-mono font-bold text-sm" data-testid="text-customizer-qty">
+                    <span className="w-6 text-center font-bold text-sm tabular-nums text-[#17132E]" data-testid="text-customizer-qty">
                       {itemQty}
                     </span>
                     <button
@@ -374,7 +373,7 @@ export function GuestItemDetailDialog({
                       aria-label="Increase item quantity"
                       disabled={itemQty >= 25}
                       onClick={() => setItemQty(q => Math.min(25, q + 1))}
-                      className="w-10 h-10 rounded-xl bg-white border border-[#E5E2F2] grid place-items-center disabled:opacity-40 cursor-pointer"
+                      className="w-11 h-11 rounded-[10px] hover:bg-white grid place-items-center text-[#17132E] disabled:opacity-35 cursor-pointer transition-colors"
                     >
                       <Plus size={15} />
                     </button>
@@ -416,16 +415,19 @@ export function GuestItemDetailDialog({
                       });
                       onOpenChange(false);
                     }}
-                    className="flex-1 min-h-12 px-4 rounded-xl bg-[#17132E] hover:bg-[#241E42] text-white font-semibold text-sm flex items-center justify-between gap-2 disabled:opacity-50 cursor-pointer transition-colors"
+                    className="flex-1 min-w-0 min-h-12 px-4 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] active:scale-[0.99] text-white font-semibold text-sm flex items-center justify-between gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-[background-color,transform] duration-150"
                   >
-                    <span className="inline-flex items-center gap-1.5 truncate">
-                      <ShoppingBag size={16} className="shrink-0" />
-                      <span className="truncate">
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <ShoppingBag size={16} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate sm:hidden">
+                        {itemQty > 1 ? `${t('Add')} (${itemQty})` : t('Add')}
+                      </span>
+                      <span className="truncate hidden sm:inline">
                         {itemQty > 1 ? t('Add {qty} to Order', { qty: itemQty }) : t('Add to Order')}
                       </span>
                     </span>
                     <span
-                      className="font-mono font-extrabold shrink-0"
+                      className="font-bold tabular-nums shrink-0 whitespace-nowrap"
                       role="status"
                       aria-live="polite"
                       aria-atomic="true"
@@ -436,15 +438,6 @@ export function GuestItemDetailDialog({
                 </div>
               ) : (
                 <div className="flex items-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    className={'guest-detail-save shrink-0 cursor-pointer ' + (saved.includes(activeItem.id) ? 'is-saved' : '')}
-                    aria-label={t(saved.includes(activeItem.id) ? 'Saved to favorites' : 'Save to favorites')}
-                    aria-pressed={saved.includes(activeItem.id)}
-                    onClick={() => toggleSaved(activeItem.id)}
-                  >
-                    <Heart size={18} />
-                  </button>
                   <div className="guest-selection-total flex-1 !mt-0" role="status" aria-live="polite" aria-atomic="true">
                     <span>{t('Estimated total')}</span>
                     {!activeItem.hasMultiplePricing || activeVariant ? (

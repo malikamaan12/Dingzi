@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
-import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Globe, Sparkles, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Globe, Store } from 'lucide-react';
 import { DingziWordmark } from '@/components/staff-brand';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -193,7 +193,7 @@ export default function PartnerApplyPage() {
           <div className="space-y-6">
             <div className="space-y-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0] text-xs font-bold">
-                <Sparkles className="w-3.5 h-3.5" />
+                <Store className="w-3.5 h-3.5" />
                 <span>
                   {lang === 'ar' ? 'انضم إلى منصة دِنغزي للضيافة' : 'Partner Your Café or Restaurant'}
                 </span>
@@ -255,9 +255,9 @@ export default function PartnerApplyPage() {
                   </div>
                 </div>
 
-                <div className="grid sm:grid-cols-3 gap-4">
+                <div className="grid sm:grid-cols-3 gap-4 items-end">
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 min-h-5">
                       <Label htmlFor="apply-slug">{lang === 'ar' ? 'الرابط المختصر' : 'Guest Link (/v/…)'}</Label>
                       {slugStatus && (
                         <span
@@ -282,7 +282,9 @@ export default function PartnerApplyPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="apply-cuisine">{lang === 'ar' ? 'نوع المطبخ / المفهوم' : 'Concept / Cuisine'}</Label>
+                    <div className="flex items-center min-h-5">
+                      <Label htmlFor="apply-cuisine">{lang === 'ar' ? 'نوع المطبخ / المفهوم' : 'Concept / Cuisine'}</Label>
+                    </div>
                     <Input
                       id="apply-cuisine"
                       value={cuisineType}
@@ -293,7 +295,9 @@ export default function PartnerApplyPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="apply-branches">{lang === 'ar' ? 'عدد الفروع' : 'Branches'}</Label>
+                    <div className="flex items-center min-h-5">
+                      <Label htmlFor="apply-branches">{lang === 'ar' ? 'عدد الفروع' : 'Branches'}</Label>
+                    </div>
                     <Input
                       id="apply-branches"
                       type="number"

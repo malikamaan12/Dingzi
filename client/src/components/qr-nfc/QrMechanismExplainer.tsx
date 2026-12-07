@@ -3,15 +3,16 @@ import { Link } from 'wouter';
 import {
   BellRing,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
+  Info,
   Monitor,
   QrCode,
   ShieldCheck,
   Smartphone,
-  Sparkles,
-  UtensilsCrossed,
   Users,
+  UtensilsCrossed,
   Wifi,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -41,223 +42,202 @@ export function QrMechanismExplainer({
 }: QrMechanismExplainerProps) {
   const { toast } = useToast();
   const [copiedScreen, setCopiedScreen] = useState(false);
+  const [howItWorksOpen, setHowItWorksOpen] = useState(false);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const publicBase = publicExperienceOrigin(origin);
-  const clearScreenUrl = `${publicBase}/screen/${cafeSlug || cafeId}`;
-
-  async function copyScreenUrl() {
-    try {
-      await navigator.clipboard.writeText(clearScreenUrl);
-      setCopiedScreen(true);
-      toast({
-        title: 'Clear QR Display URL copied',
-        description: 'Open this URL on any counter tablet, iPad, or customer-facing screen.',
-      });
-      window.setTimeout(() => setCopiedScreen(false), 2200);
-    } catch {
-      toast({ title: 'Could not copy link', variant: 'destructive' });
-    }
-  }
+  const publicScreenUrl = `${publicBase}/screen/${cafeSlug || cafeId}`;
 
   return (
-    <div className="space-y-5" data-testid="section-qr-mechanism-explainer">
-      {/* 1. Dedicated Clear Counter Display Screen Launcher */}
-      <section className="rounded-3xl bg-[#17132E] text-white border border-[#241E42] p-5 sm:p-7 shadow-xl">
-        <div className="grid lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-7 space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C8FF42] text-[#17132E] text-xs font-extrabold">
+    <div className="space-y-4">
+      {/* Compact Counter Tablet Display Bar */}
+      <section className="rounded-2xl bg-[#17132E] text-white border border-[#241E42] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#C8FF42] text-[#17132E] text-[11px] font-extrabold">
               <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Customer-Facing Clear QR Screen</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-display font-extrabold tracking-tight">
-              Turn Any Counter Tablet or Screen into a Clear QR Stand
-            </h2>
-            <p className="text-sm text-white/80 leading-relaxed max-w-2xl">
-              Show a distraction-free, high-contrast QR screen to guests at {cafeName}. In <strong>Live Register Mode</strong>, whenever your cashier issues an order pager, that guest’s private QR automatically pops up on the counter screen — and clears the instant they scan it so only their phone rings!
-            </p>
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <Button
-                asChild
-                data-testid="button-launch-live-counter-display"
-                className="min-h-11 rounded-2xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-bold cursor-pointer gap-2"
-              >
-                <Link href="/admin/counter-display">
-                  <Monitor className="w-4 h-4" />
-                  <span>Open Live Counter Screen</span>
-                </Link>
-              </Button>
-              <Button
-                asChild
-                variant="outline"
-                data-testid="button-open-public-clear-screen"
-                className="min-h-11 rounded-2xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-2"
-              >
-                <a href={clearScreenUrl} target="_blank" rel="noreferrer">
-                  <ExternalLink className="w-4 h-4" />
-                  <span>Open Standalone Clear QR Screen</span>
-                </a>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={copyScreenUrl}
-                data-testid="button-copy-clear-screen-url"
-                className="min-h-11 rounded-2xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-2"
-              >
-                {copiedScreen ? <Check className="w-4 h-4 text-[#C8FF42]" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedScreen ? 'Copied Display Link' : 'Copy Display Link'}</span>
-              </Button>
-            </div>
+              <span>Silent Counter QR Screen</span>
+            </span>
+            <span className="text-xs text-white/65">
+              Auto-displays each guest&apos;s private pager QR at {cafeName}
+            </span>
           </div>
+          <p className="text-sm font-semibold text-white/95">
+            Turn any counter tablet or stand into a live guest handoff QR screen
+          </p>
+        </div>
 
-          {/* Mini Clear Screen Visual Diagram */}
-          <div className="lg:col-span-5 rounded-2xl bg-[#241E42] border border-white/10 p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-white/90">Two Display Modes Included:</span>
-              <span className="font-mono text-[#C8FF42] font-bold">100% Silent Display</span>
-            </div>
-            <div className="space-y-2 text-xs">
-              <div className="rounded-xl bg-[#17132E] p-3 border border-white/10">
-                <strong className="text-white block">1. Live Register Handoff (/admin/counter-display)</strong>
-                <span className="text-white/70">
-                  Auto-displays each customer’s private Order Pager QR when rung up at the desk, then auto-resets after scan.
-                </span>
-              </div>
-              <div className="rounded-xl bg-[#17132E] p-3 border border-white/10">
-                <strong className="text-white block">2. Kiosk / TV Clear Screen (/screen/{cafeSlug || 'venue'})</strong>
-                <span className="text-white/70">
-                  Zero-login URL for entrance stands, counter iPads, or TVs showing Menu QR, Waitlist QR &amp; Ready numbers.
-                </span>
-              </div>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            asChild
+            className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-1.5"
+          >
+            <Link href="/admin/counter-display" data-testid="link-open-counter-display">
+              <Monitor className="w-4 h-4" />
+              <span>Live Counter Screen</span>
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant="outline"
+            className="min-h-11 rounded-xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5 text-xs"
+          >
+            <a href={publicScreenUrl} target="_blank" rel="noreferrer" data-testid="link-open-public-screen">
+              <ExternalLink className="w-4 h-4" />
+              <span>Kiosk Stand</span>
+            </a>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(publicScreenUrl);
+                setCopiedScreen(true);
+                toast({ title: 'Kiosk QR screen link copied' });
+                setTimeout(() => setCopiedScreen(false), 1800);
+              } catch {}
+            }}
+            className="min-h-11 rounded-xl border-white/20 bg-[#241E42] text-white hover:bg-[#312959] cursor-pointer gap-1.5 text-xs"
+          >
+            {copiedScreen ? <Check className="w-4 h-4 text-[#C8FF42]" /> : <Copy className="w-4 h-4" />}
+            <span>{copiedScreen ? 'Copied' : 'Copy Link'}</span>
+          </Button>
         </div>
       </section>
 
-      {/* 2. Plain-Language 3-Step Flow: Why ONLY That Guest's Phone Rings */}
-      <section className="rounded-3xl border bg-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#6236FF]">
-              HOW PRIVATE 1-TO-1 RINGING WORKS
-            </p>
-            <h2 className="text-lg sm:text-xl font-display font-bold mt-0.5">
-              Simple 3-Step Flow — Only the Guest Whose Food Is Ready Rings
-            </h2>
-          </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0] text-xs font-bold">
-            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-            <span>Isolated Secret Token Per Order</span>
-          </span>
-        </div>
-
-        <div className="grid md:grid-cols-3 gap-3.5">
-          <div className="rounded-2xl border bg-[#F6F5FC] text-[#17132E] p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="w-9 h-9 rounded-xl bg-[#6236FF] text-white grid place-items-center font-mono font-extrabold text-sm">
-                1
-              </span>
-              <QrCode className="w-5 h-5 text-[#6236FF]" aria-hidden="true" />
-            </div>
-            <h3 className="font-display font-bold text-sm">Guest Scans QR or Taps NFC</h3>
-            <p className="text-xs text-[#57507A] leading-relaxed">
-              Guest orders from a Table/Menu QR, scans their personal ticket QR on the Counter Screen, or taps a Reusable NFC Coaster (`COASTER-01`). No app download.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border bg-[#F6F5FC] text-[#17132E] p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="w-9 h-9 rounded-xl bg-[#6236FF] text-white grid place-items-center font-mono font-extrabold text-sm">
-                2
-              </span>
-              <Smartphone className="w-5 h-5 text-[#6236FF]" aria-hidden="true" />
-            </div>
-            <h3 className="font-display font-bold text-sm">1-to-1 Ticket Locks to Their Phone</h3>
-            <p className="text-xs text-[#57507A] leading-relaxed">
-              Each order gets a unique unguessable pass (`/pager/secret-id`). The Counter Screen immediately clears once scanned so the next customer never gets the same link.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border-2 border-[#17132E] bg-[#C8FF42] text-[#17132E] p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="w-9 h-9 rounded-xl bg-[#17132E] text-[#C8FF42] grid place-items-center font-mono font-extrabold text-sm">
-                3
-              </span>
-              <BellRing className="w-5 h-5 text-[#17132E]" aria-hidden="true" />
-            </div>
-            <h3 className="font-display font-extrabold text-sm">Only THAT Person’s Phone Dings!</h3>
-            <p className="text-xs text-[#17132E]/85 leading-relaxed font-medium">
-              When Barista taps <strong>Ready</strong>, only that guest’s phone chimes &amp; vibrates. Other guests, staff tablets, and counter displays remain 100% silent.
-            </p>
-          </div>
-        </div>
-
-        {/* Quick 1-Tap Station Presets for Cafés & Restaurants */}
-        {canManageTags && onQuickCreatePreset && onBulkCoasters && (
-          <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-bold text-muted-foreground inline-flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#6236FF]" aria-hidden="true" />
-              <span>Quick 1-Tap Café &amp; Restaurant Presets:</span>
-            </span>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  onQuickCreatePreset({
-                    tagCode: 'COUNTER-MENU',
-                    label: 'Counter Menu Stand (QR + NFC)',
-                    targetType: 'venue_menu',
-                  })
-                }
-                className="min-h-11 rounded-xl text-xs cursor-pointer gap-1.5"
-              >
-                <UtensilsCrossed className="w-3.5 h-3.5 text-[#6236FF]" />
-                <span>+ Counter Menu QR/NFC</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  onQuickCreatePreset({
-                    tagCode: 'TABLE-DISC',
-                    label: 'Table Ordering Disc (QR + NFC)',
-                    targetType: 'dining_table',
-                  })
-                }
-                className="min-h-11 rounded-xl text-xs cursor-pointer gap-1.5"
-              >
-                <QrCode className="w-3.5 h-3.5 text-[#6236FF]" />
-                <span>+ Table QR/NFC</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  onQuickCreatePreset({
-                    tagCode: 'WAITLIST-STAND',
-                    label: 'Entrance Walk-In Waitlist Stand',
-                    targetType: 'waitlist_join',
-                  })
-                }
-                className="min-h-11 rounded-xl text-xs cursor-pointer gap-1.5"
-              >
-                <Users className="w-3.5 h-3.5 text-[#6236FF]" />
-                <span>+ Waitlist QR/NFC</span>
-              </Button>
+      {/* Quick Presets + Collapsible 1-to-1 Mechanism Explainer */}
+      <section className="manager-panel p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageTags && onQuickCreatePreset && (
+              <>
+                <span className="text-xs font-bold text-muted-foreground me-1">Quick Tag Presets:</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    onQuickCreatePreset({
+                      tagCode: 'MENU-COUNTER',
+                      label: 'Counter Menu Stand',
+                      targetType: 'venue_menu',
+                    })
+                  }
+                  className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs"
+                >
+                  <UtensilsCrossed className="w-3.5 h-3.5 text-[#6236FF]" />
+                  <span>+ Counter Menu QR</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    onQuickCreatePreset({
+                      tagCode: 'TABLE-01',
+                      label: 'Dining Table QR/NFC',
+                      targetType: 'dining_table',
+                    })
+                  }
+                  className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-[#6236FF]" />
+                  <span>+ Table QR/NFC</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    onQuickCreatePreset({
+                      tagCode: 'WAITLIST-DOOR',
+                      label: 'Entrance Waitlist Stand',
+                      targetType: 'waitlist_join',
+                    })
+                  }
+                  className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#6236FF]" />
+                  <span>+ Waitlist QR</span>
+                </Button>
+              </>
+            )}
+            {canManageTags && onBulkCoasters && (
               <Button
                 type="button"
                 size="sm"
                 onClick={onBulkCoasters}
-                className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white text-xs font-semibold cursor-pointer gap-1.5"
+                data-testid="button-seed-nfc-coasters"
+                className="min-h-10 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5 text-xs font-semibold"
               >
-                <Wifi className="w-3.5 h-3.5 rotate-90" />
+                <Wifi className="w-3.5 h-3.5" />
                 <span>+ 5 NFC Pager Coasters</span>
               </Button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setHowItWorksOpen(v => !v)}
+            aria-expanded={howItWorksOpen}
+            className="min-h-10 px-3 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Info className="w-3.5 h-3.5 text-[#6236FF]" aria-hidden="true" />
+            <span>How 1-to-1 ringing works</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${howItWorksOpen ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        {howItWorksOpen && (
+          <div className="grid md:grid-cols-3 gap-3 pt-3 border-t border-border">
+            <div className="rounded-2xl border border-border bg-muted/40 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="w-7 h-7 rounded-lg bg-[#6236FF] text-white font-mono font-bold text-xs grid place-items-center">
+                  1
+                </span>
+                <QrCode className="w-4 h-4 text-[#6236FF]" aria-hidden="true" />
+              </div>
+              <strong className="block text-sm font-bold">Guest Scans QR or Taps NFC</strong>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Guests order from a Table/Menu QR, scan their ticket QR on the Counter Screen, or tap a reusable NFC
+                coaster (such as COASTER-01) — zero app download.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-muted/40 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="w-7 h-7 rounded-lg bg-[#6236FF] text-white font-mono font-bold text-xs grid place-items-center">
+                  2
+                </span>
+                <Smartphone className="w-4 h-4 text-[#6236FF]" aria-hidden="true" />
+              </div>
+              <strong className="block text-sm font-bold">1-to-1 Ticket Locks to Their Phone</strong>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Each order gets an isolated secret pass link. The Counter Screen clears immediately after scan so the
+                next guest never sees the same ticket.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#17132E] bg-[#C8FF42] text-[#17132E] p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="w-7 h-7 rounded-lg bg-[#17132E] text-[#C8FF42] font-mono font-bold text-xs grid place-items-center">
+                  3
+                </span>
+                <BellRing className="w-4 h-4 text-[#17132E]" aria-hidden="true" />
+              </div>
+              <strong className="block text-sm font-extrabold">Only That Guest&apos;s Phone Rings</strong>
+              <p className="text-xs text-[#17132E]/85 leading-relaxed font-medium">
+                When staff tap Ready, only that guest&apos;s phone chimes and vibrates. Staff tablets and counter
+                screens stay 100% silent.
+              </p>
+            </div>
+            <div className="md:col-span-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
+              <span>Each virtual pager uses an unguessable per-order secret token with zero cross-guest audio bleed.</span>
             </div>
           </div>
         )}

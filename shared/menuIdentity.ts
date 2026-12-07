@@ -54,11 +54,9 @@ export function permanentMenuUrl(restaurantId: string, customDomain?: string | n
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(restaurantId)) {
     throw new Error('A saved restaurant is required for its menu QR.');
   }
-  const cleanDomain = (customDomain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  if (cleanDomain && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(cleanDomain)) {
-    return `https://${cleanDomain}/menu/${restaurantId}`;
-  }
-  return `${PUBLIC_MENU_ORIGIN}/menu/${restaurantId}`;
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const base = publicExperienceOrigin(currentOrigin, customDomain);
+  return `${base}/menu/${restaurantId}`;
 }
 
 export function publicExperienceOrigin(currentOrigin?: string, customDomain?: string | null): string {
@@ -75,6 +73,9 @@ export function publicExperienceOrigin(currentOrigin?: string, customDomain?: st
   }
   if (PUBLIC_MENU_ORIGIN && !PUBLIC_MENU_ORIGIN.includes('.example.workers.dev')) {
     return PUBLIC_MENU_ORIGIN;
+  }
+  if (/^https?:\/\/[^/]*-staff\./i.test(normalizedCurrent)) {
+    return normalizedCurrent.replace(/-staff\./i, '-menu.');
   }
   return normalizedCurrent || PUBLIC_MENU_ORIGIN;
 }

@@ -22,6 +22,7 @@ import { CategoryVectorIcon } from '@/components/menu/CategoryVectorIcon';
 import { matchesMenuSearch, menuSearchIndex, menuSearchQuery } from '@/lib/menuSearch';
 import { menuModifierGroupsSchema, type MenuItem, type PriceVariant, type MenuModifierGroup } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
+import { formatPercent } from '@/lib/formatOps';
 import ModifierEditor from '@/components/menu/ModifierEditor';
 import { MenuCsvImportDialog } from '@/components/menu/MenuCsvImportDialog';
 import { PromoCodesStudioDialog } from '@/components/hospitality/PromoCodesStudioDialog';
@@ -474,7 +475,7 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
                                   <span className="block" key={v.id}>
                                     {v.label}{' '}
                                     <b>{managerMoney(Number(v.price) * (1 - Number(v.discount || 0) / 100), cafe.currency)}</b>
-                                    {Number(v.discount) > 0 && <small> · {v.discount}% off</small>}
+                                    {Number(v.discount) > 0 && <small> · {formatPercent(v.discount)} off</small>}
                                   </span>
                                 ))}
                               </div>
@@ -484,7 +485,7 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
                                 {Number(item.discount) > 0 && (
                                   <>
                                     <del>{managerMoney(item.price, cafe.currency)}</del>
-                                    <span className="manager-chip">{item.discount}% off</span>
+                                    <span className="manager-chip">{formatPercent(item.discount)} off</span>
                                   </>
                                 )}
                               </>
@@ -492,7 +493,7 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
                           </div>
                           <div className="flex flex-wrap gap-1.5 mt-2.5 mb-2">
                             {item.prepTimeMins ? <span className="manager-chip">~{item.prepTimeMins}m prep</span> : null}
-                            {item.specialDate && (
+                            {item.specialDate && item.specialDate >= today && (
                               <span className="manager-chip !bg-[#EFEAFF] !text-[#4B1FE0] dark:!bg-[#6236FF]/20 dark:!text-[#D4C7FF] !border-[#6236FF]/25">
                                 {item.specialDate === today ? 'Today’s special' : `Special · ${item.specialDate}`}
                               </span>
