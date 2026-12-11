@@ -8,12 +8,14 @@ import {
   ExternalLink,
   Grid2x2,
   Image as ImageIcon,
+  Laptop,
   LayoutGrid,
   List,
   Monitor,
   Printer,
   Rows3,
   Save,
+  Smartphone,
   Sparkles,
   Tv,
   Upload,
@@ -26,6 +28,8 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
+import { ScaledViewportStage } from '@/components/menu/ScaledViewportStage';
+import { LiveMenuDevicePreview } from '@/components/menu/LiveMenuDevicePreview';
 import { TvMenuBoardSurface } from '@/pages/tv-menu-board';
 import {
   buildPrintableMenuDocument,
@@ -61,10 +65,11 @@ import {
 } from '@shared/menuShowcase';
 
 const TV_SIMULATOR_PRESETS = [
-  { id: 'landscape_16_9', label: '16:9 Landscape TV', width: 1920, height: 1080, aspectClass: 'aspect-video' },
-  { id: 'portrait_9_16', label: '9:16 Portrait Totem', width: 1080, height: 1920, aspectClass: 'aspect-[9/16] max-w-[340px] mx-auto' },
-  { id: 'ultrawide_21_9', label: '21:9 Ultrawide Bar', width: 2560, height: 1080, aspectClass: 'aspect-[21/9]' },
-  { id: 'square_4_3', label: '4:3 Counter Tablet', width: 1024, height: 768, aspectClass: 'aspect-[4/3] max-w-[580px] mx-auto' },
+  { id: 'landscape_16_9', label: '16:9 TV', width: 1920, height: 1080, maxH: 540 },
+  { id: 'portrait_9_16', label: '9:16 Totem', width: 1080, height: 1920, maxH: 560 },
+  { id: 'ultrawide_21_9', label: '21:9 Bar', width: 2560, height: 1080, maxH: 440 },
+  { id: 'square_4_3', label: '4:3 Tablet', width: 1024, height: 768, maxH: 520 },
+  { id: 'mobile_9_16', label: 'Mobile', width: 390, height: 844, maxH: 560 },
 ] as const;
 
 export default function AdminMenuStudioPage() {
@@ -78,6 +83,7 @@ export default function AdminMenuStudioPage() {
 
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [tvPreviewPreset, setTvPreviewPreset] = useState<(typeof TV_SIMULATOR_PRESETS)[number]['id']>('landscape_16_9');
+  const [printPreviewDevice, setPrintPreviewDevice] = useState<'laptop' | 'mobile'>('laptop');
   const [tvWallScreens, setTvWallScreens] = useState<number>(1);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const hiddenQrRef = useRef<HTMLDivElement>(null);
@@ -329,6 +335,21 @@ export default function AdminMenuStudioPage() {
         {/* TAB 1: LIVE MENU PRESENTATION, COVER VIDEO/THUMB & PAGE BACKGROUND  */}
         {/* ════════════════════════════════════════════════════════════════════ */}
         <TabsContent value="live" className="space-y-5 mt-0">
+          {/* Interactive Mobile & Laptop Live Preview Screen */}
+          <LiveMenuDevicePreview
+            cafe={simulatedCafe as any}
+            categories={categories}
+            items={items}
+            layoutStyle={menuLayoutStyle}
+            allowGuestLayoutSwitch={allowGuestLayoutSwitch}
+            animationStyle={menuAnimationStyle}
+            coverDisplayMode={coverDisplayMode}
+            coverPosterUrl={coverPosterUrl}
+            backgroundImageUrl={menuBackgroundImageUrl}
+            backgroundOpacity={menuBackgroundOpacity}
+            defaultDevice="both"
+          />
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Layout & Animation Selector */}
             <section className="manager-panel p-5 sm:p-6 space-y-5">
@@ -600,17 +621,29 @@ export default function AdminMenuStudioPage() {
               </div>
             </div>
 
-            <div className="rounded-3xl bg-[#0F0C20] p-3 sm:p-5 border border-[#2C2452]">
-              <div className={`w-full ${activeSimPreset.aspectClass} rounded-2xl overflow-hidden shadow-2xl border border-white/10`}>
-                <TvMenuBoardSurface
-                  data={{ restaurant: simulatedCafe as any, categories, items, variants }}
-                  configOverride={tvCfg}
-                  boardIndex={1}
-                  boardCount={tvWallScreens}
-                  viewportOverride={{ width: activeSimPreset.width, height: activeSimPreset.height }}
-                  isEmbeddedPreview
-                />
+            <div className="rounded-3xl bg-[#0F0C20] p-3 sm:p-5 border border-[#2C2452] overflow-hidden">
+              <div className="flex items-center justify-between gap-2 pb-3 text-[11px] text-white/65 font-mono">
+                <span>
+                  {activeSimPreset.label} · {activeSimPreset.width} × {activeSimPreset.height}px
+                </span>
+                <span>Auto-scaled WYSIWYG</span>
               </div>
+              <ScaledViewportStage
+                logicalWidth={activeSimPreset.width}
+                logicalHeight={activeSimPreset.height}
+                maxHeightPx={activeSimPreset.maxH}
+              >
+                <div className="w-full h-full rounded-2xl overflow-hidden shadow-2xl border border-white/15">
+                  <TvMenuBoardSurface
+                    data={{ restaurant: simulatedCafe as any, categories, items, variants }}
+                    configOverride={tvCfg}
+                    boardIndex={1}
+                    boardCount={tvWallScreens}
+                    viewportOverride={{ width: activeSimPreset.width, height: activeSimPreset.height }}
+                    isEmbeddedPreview
+                  />
+                </div>
+              </ScaledViewportStage>
             </div>
 
             {/* Multi-TV Launch Links */}
@@ -1287,6 +1320,28 @@ export default function AdminMenuStudioPage() {
                   </Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-xl border p-0.5 bg-muted/40">
+                    <button
+                      type="button"
+                      onClick={() => setPrintPreviewDevice('mobile')}
+                      className={`min-h-9 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                        printPreviewDevice === 'mobile' ? 'bg-[#6236FF] text-white' : 'text-muted-foreground'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>Mobile</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrintPreviewDevice('laptop')}
+                      className={`min-h-9 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                        printPreviewDevice === 'laptop' ? 'bg-[#6236FF] text-white' : 'text-muted-foreground'
+                      }`}
+                    >
+                      <Laptop className="w-3.5 h-3.5" />
+                      <span>Laptop</span>
+                    </button>
+                  </div>
                   <Button
                     type="button"
                     variant="outline"
@@ -1310,14 +1365,36 @@ export default function AdminMenuStudioPage() {
                 </div>
               </div>
 
-              <div className="rounded-3xl border bg-[#E5E2F2] dark:bg-[#17132E] p-2 sm:p-3 overflow-hidden shadow-inner">
-                {printableDoc && (
-                  <iframe
-                    title="Print Menu Live Preview"
-                    srcDoc={printableDoc.html}
-                    className="w-full h-[760px] rounded-2xl bg-white border-0"
-                  />
-                )}
+              <div className="rounded-3xl border bg-[#E5E2F2] dark:bg-[#17132E] p-3 sm:p-4 overflow-hidden shadow-inner">
+                {printableDoc && (() => {
+                  const logicalSheetW = Math.max(420, Math.round(printableDoc.widthMm * 3.78) + 84);
+                  const logicalSheetH = Math.max(540, Math.round(printableDoc.heightMm * 3.78) + 84);
+                  const frameMaxH = printPreviewDevice === 'mobile' ? 560 : 720;
+                  return (
+                    <div
+                      className={
+                        printPreviewDevice === 'mobile'
+                          ? 'max-w-[360px] mx-auto rounded-[28px] bg-[#17132E] p-2.5 border border-[#2C2452] shadow-xl'
+                          : 'w-full'
+                      }
+                    >
+                      {printPreviewDevice === 'mobile' && (
+                        <div className="w-20 h-3.5 rounded-full bg-black/80 mx-auto mb-2" aria-hidden="true" />
+                      )}
+                      <ScaledViewportStage
+                        logicalWidth={logicalSheetW}
+                        logicalHeight={logicalSheetH}
+                        maxHeightPx={frameMaxH}
+                      >
+                        <iframe
+                          title="Print Menu Live Preview"
+                          srcDoc={printableDoc.html}
+                          className="w-full h-full rounded-2xl bg-white border-0"
+                        />
+                      </ScaledViewportStage>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>

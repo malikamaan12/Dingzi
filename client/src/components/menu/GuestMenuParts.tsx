@@ -75,10 +75,15 @@ export function MenuCover({
   const hoursDisplay = localizedEntityText(language, cafe.openingHours || '', cafe.openingHoursAr);
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(motion);
+  const [mediaFailed, setMediaFailed] = useState(false);
 
   useEffect(() => {
     setPlaying(motion);
   }, [motion]);
+
+  useEffect(() => {
+    setMediaFailed(false);
+  }, [cafe.coverMediaUrl, coverPosterUrl]);
 
   useEffect(() => {
     if (!video.current) return;
@@ -86,10 +91,15 @@ export function MenuCover({
     else video.current.pause();
   }, [playing, cafe.coverMediaUrl]);
 
-  const effectiveMediaUrl = cafe.coverMediaUrl || coverPosterUrl || '';
-  if (coverDisplayMode === 'minimal' || !effectiveMediaUrl) return null;
+  if (coverDisplayMode === 'minimal') return null;
 
-  const isVideo = Boolean(cafe.coverMediaUrl && cafe.coverMediaType === 'video');
+  const effectiveMediaUrl = cafe.coverMediaUrl || coverPosterUrl || '';
+  const isVideo = Boolean(cafe.coverMediaUrl && cafe.coverMediaType === 'video' && !mediaFailed);
+  const hasImage = Boolean(!isVideo && effectiveMediaUrl && !mediaFailed);
+  const accentHex =
+    cafe.brandAccentHex && /^#[0-9a-fA-F]{6}$/.test(cafe.brandAccentHex)
+      ? cafe.brandAccentHex
+      : '#6236FF';
 
   if (coverDisplayMode === 'thumbnail_banner') {
     return (
@@ -104,13 +114,24 @@ export function MenuCover({
               playsInline
               loop
               preload="metadata"
+              onError={() => setMediaFailed(true)}
               aria-label={t('{name} welcome video', { name: cafeDisplayName })}
             />
-          ) : (
+          ) : hasImage ? (
             <img
               src={coverPosterUrl || effectiveMediaUrl}
+              onError={() => setMediaFailed(true)}
               alt={t('{name} atmosphere', { name: cafeDisplayName })}
             />
+          ) : cafe.logoUrl ? (
+            <img src={cafe.logoUrl} alt={cafeDisplayName} />
+          ) : (
+            <div
+              style={{ background: `linear-gradient(135deg, #17132E, ${accentHex})` }}
+              className="w-full h-full grid place-items-center text-white font-display font-extrabold text-xl"
+            >
+              {(cafeDisplayName || 'D').slice(0, 2).toUpperCase()}
+            </div>
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
@@ -134,20 +155,79 @@ export function MenuCover({
     );
   }
 
+  // Full Editorial Hero Cover (Video + Poster, Image/GIF, or Branded Gradient Fallback if no file uploaded yet)
+  if (!isVideo && !hasImage) {
+    return (
+      <div
+        className="guest-menu-cover guest-cover-hero-card"
+        data-testid="guest-cover-hero"
+        style={{ background: `linear-gradient(135deg, #17132E 0%, ${accentHex} 100%)` }}
+      >
+        <div className="guest-cover-hero-overlay">
+          <div className="guest-cover-hero-meta">
+            <span className="guest-cover-hero-eyebrow">
+              {language === 'ar' ? 'القائمة المباشرة' : 'LIVE DIGITAL MENU'}
+            </span>
+            <h2 className="guest-cover-hero-title">{cafeDisplayName}</h2>
+            {(cuisineDisplay || hoursDisplay) && (
+              <p className="guest-cover-hero-sub">
+                {[cuisineDisplay, hoursDisplay].filter(Boolean).join(' · ')}
+              </p>
+            )}
+          </div>
+          {cafe.logoUrl && (
+            <img
+              src={cafe.logoUrl}
+              alt=""
+              className="!static !w-14 !h-14 rounded-2xl object-cover border-2 border-white/30 bg-white shrink-0"
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="guest-menu-cover guest-cover-video-wrap" data-testid="guest-cover-hero">
+    <div className="guest-menu-cover guest-cover-hero-card" data-testid="guest-cover-hero">
       {isVideo ? (
-        <>
-          <video
-            ref={video}
-            src={cafe.coverMediaUrl!}
-            poster={coverPosterUrl || undefined}
-            muted
-            playsInline
-            loop
-            preload="metadata"
-            aria-label={t('{name} welcome video', { name: cafeDisplayName })}
-          />
+        <video
+          ref={video}
+          src={cafe.coverMediaUrl!}
+          poster={coverPosterUrl || undefined}
+          muted
+          playsInline
+          loop
+          preload="metadata"
+          onError={() => setMediaFailed(true)}
+          aria-label={t('{name} welcome video', { name: cafeDisplayName })}
+        />
+      ) : (
+        <img
+          src={effectiveMediaUrl}
+          onError={() => setMediaFailed(true)}
+          alt={t('{name} atmosphere', { name: cafeDisplayName })}
+        />
+      )}
+      <div className="guest-cover-hero-scrim" aria-hidden="true" />
+      <div className="guest-cover-hero-overlay">
+        <div className="guest-cover-hero-meta">
+          <span className="guest-cover-hero-eyebrow">
+            {isVideo
+              ? language === 'ar'
+                ? 'عرض فيديو مباشر'
+                : 'LIVE ATMOSPHERE'
+              : language === 'ar'
+                ? 'مرحباً بكم'
+                : 'WELCOME'}
+          </span>
+          <h2 className="guest-cover-hero-title">{cafeDisplayName}</h2>
+          {(cuisineDisplay || hoursDisplay) && (
+            <p className="guest-cover-hero-sub">
+              {[cuisineDisplay, hoursDisplay].filter(Boolean).join(' · ')}
+            </p>
+          )}
+        </div>
+        {isVideo && (
           <button
             type="button"
             className="guest-cover-play-pill"
@@ -157,10 +237,8 @@ export function MenuCover({
             {playing ? <Pause size={14} /> : <Play size={14} />}
             <span>{playing ? (language === 'ar' ? 'إيقاف' : 'Pause') : language === 'ar' ? 'تشغيل' : 'Play'}</span>
           </button>
-        </>
-      ) : (
-        <img src={effectiveMediaUrl} alt={t('{name} atmosphere', { name: cafeDisplayName })} />
-      )}
+        )}
+      </div>
     </div>
   );
 }

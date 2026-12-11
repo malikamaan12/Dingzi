@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query';
 import {
   Check,
   Clock,
-  Coffee,
   ExternalLink,
   Globe,
   MapPin,
@@ -26,14 +25,12 @@ import {
   updateManagerMenu,
   refreshCafe,
   uploadMedia,
-  managerMoney,
 } from '@/lib/managerMenu';
 import { cafeThemes } from '@/lib/cafeTheme';
-import { liveCafeStyle } from '@/lib/menuPalette';
-import { CategoryVectorIcon } from '@/components/menu/CategoryVectorIcon';
 import { VenueConfigStudio } from '@/components/hospitality/VenueConfigStudio';
+import { LiveMenuDevicePreview } from '@/components/menu/LiveMenuDevicePreview';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
-import { SUPPORTED_CURRENCIES, resolveVenueConfig, type VenueConfig } from '@shared/venueConfig';
+import { SUPPORTED_CURRENCIES, type VenueConfig } from '@shared/venueConfig';
 import type { Restaurant } from '@shared/schema';
 import UnsavedChanges from '@/components/unsaved-changes';
 
@@ -650,62 +647,39 @@ export default function AdminRestaurant() {
           </Tabs>
         </fieldset>
 
-        {/* Live Guest Phone Preview */}
-        <aside className="manager-preview-wrapper">
-          <div className="flex justify-between text-sm mb-3">
-            <span className="font-semibold">Live Guest Preview</span>
+        {/* Live Guest Mobile & Laptop Preview */}
+        <aside className="manager-preview-wrapper space-y-3">
+          <div className="flex justify-between text-sm">
+            <span className="font-semibold">Live Guest Preview (Mobile &amp; Laptop)</span>
             <span className="text-muted-foreground">{dirty ? 'Unsaved changes' : 'Published'}</span>
           </div>
-          <div className="manager-preview" style={liveCafeStyle(draft.theme, previewHex)}>
-            {draft.coverMediaUrl && draft.coverMediaType !== 'video' && (
-              <img className="manager-preview-cover" src={draft.coverMediaUrl} alt="" />
-            )}
-            <div className="manager-preview-top">
-              {draft.logoUrl ? (
-                <img src={draft.logoUrl} alt="" />
-              ) : (
-                <span>
-                  <Coffee className="w-8 h-8 text-primary" />
-                </span>
-              )}
-              <small>{resolveVenueConfig(draft.venueConfig).menuEyebrow}</small>
-              <h2>{draft.name || 'Your restaurant'}</h2>
-              <p>{draft.cuisineType || 'Fresh flavors. Seamless hospitality.'}</p>
-            </div>
-            <div className="manager-preview-pills">
-              {(query.data?.categories || []).slice(0, 3).map(c => (
-                <span key={c.id}>{c.title}</span>
-              ))}
-            </div>
-            <div className="p-5 space-y-3">
-              {(query.data?.items || []).slice(0, 3).map(i => (
-                <div className="manager-preview-item" key={i.id}>
-                  <span>
-                    <CategoryVectorIcon
-                      title={query.data?.categories.find(c => c.id === i.categoryId)?.title || ''}
-                      size={22}
-                      className="text-primary"
-                    />
-                  </span>
-                  <div>
-                    <b>{i.name}</b>
-                    <small>{managerMoney(i.price, draft.currency)}</small>
-                  </div>
-                </div>
-              ))}
-              <a
-                className="manager-preview-button block text-center"
-                href={cafe ? (cafe.slug ? `/v/${cafe.slug}` : `/menu/${cafe.id}`) : undefined}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Explore Live Menu →
-              </a>
-            </div>
-          </div>
+          <LiveMenuDevicePreview
+            cafe={{
+              id: cafe?.id || 'preview',
+              name: draft.name || 'Your restaurant',
+              nameAr: draft.nameAr || null,
+              slug: draft.slug || null,
+              theme: draft.theme,
+              brandAccentHex: previewHex,
+              currency: draft.currency,
+              logoUrl: draft.logoUrl || null,
+              coverMediaUrl: draft.coverMediaUrl || null,
+              coverMediaType: draft.coverMediaType,
+              cuisineType: draft.cuisineType || null,
+              cuisineTypeAr: draft.cuisineTypeAr || null,
+              openingHours: draft.openingHours || null,
+              openingHoursAr: draft.openingHoursAr || null,
+              venueConfig: draft.venueConfig,
+            }}
+            categories={query.data?.categories || []}
+            items={query.data?.items || []}
+            defaultDevice="mobile"
+            allowBothMode={false}
+            compact
+          />
           {cafe && (
             <a
-              className="min-h-11 text-sm flex items-center gap-2 mt-3 justify-center text-primary font-semibold hover:underline"
+              className="min-h-11 text-sm flex items-center gap-2 justify-center text-primary font-semibold hover:underline"
               target="_blank"
               rel="noreferrer"
               href={cafe.slug ? `/v/${cafe.slug}` : `/menu/${cafe.id}`}

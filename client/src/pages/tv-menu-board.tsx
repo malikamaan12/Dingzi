@@ -34,6 +34,7 @@ import {
   type TvDensityMode,
   type TvLanguageMode,
   type TvOrientationMode,
+  type TvSectionInput,
   type TvTheme,
 } from '@shared/menuShowcase';
 import type { Category, MenuItem, PriceVariant, PublicCafe, PublicMenuData } from '@shared/schema';
@@ -72,10 +73,10 @@ function getTvThemeTokens(theme: TvTheme, brandAccentHex?: string | null): TvThe
     case 'warm_espresso':
       return {
         bg: '#1A130F',
-        surface: 'rgba(42, 31, 24, 0.88)',
-        surfaceBorder: 'rgba(232, 184, 109, 0.22)',
+        surface: 'rgba(42, 31, 24, 0.90)',
+        surfaceBorder: 'rgba(232, 184, 109, 0.24)',
         text: '#FAF4EB',
-        muted: '#C8B9A6',
+        muted: '#D1C2AE',
         accent: '#E8B86D',
         priceColor: '#F3CA83',
         badgeBg: 'rgba(232, 184, 109, 0.16)',
@@ -85,13 +86,13 @@ function getTvThemeTokens(theme: TvTheme, brandAccentHex?: string | null): TvThe
     case 'brand_signature':
       return {
         bg: '#120F24',
-        surface: 'rgba(25, 20, 48, 0.88)',
+        surface: 'rgba(28, 22, 54, 0.90)',
         surfaceBorder: `${accent}55`,
         text: '#FFFFFF',
-        muted: '#CFC9EA',
+        muted: '#D5D0EE',
         accent,
         priceColor: '#C8FF42',
-        badgeBg: `${accent}30`,
+        badgeBg: `${accent}35`,
         badgeText: '#FFFFFF',
         scrim: 'rgba(18, 15, 36, 0.82)',
       };
@@ -99,31 +100,65 @@ function getTvThemeTokens(theme: TvTheme, brandAccentHex?: string | null): TvThe
     default:
       return {
         bg: '#17132E',
-        surface: 'rgba(36, 30, 66, 0.88)',
+        surface: 'rgba(36, 30, 66, 0.92)',
         surfaceBorder: 'rgba(255, 255, 255, 0.12)',
         text: '#FFFFFF',
-        muted: '#BFB8DC',
+        muted: '#C6BFE2',
         accent: '#6236FF',
         priceColor: '#C8FF42',
-        badgeBg: 'rgba(200, 255, 66, 0.15)',
+        badgeBg: 'rgba(200, 255, 66, 0.16)',
         badgeText: '#C8FF42',
         scrim: 'rgba(23, 19, 46, 0.84)',
       };
   }
 }
 
-export interface TvMenuBoardPreviewProps {
-  embeddedData?: {
-    restaurant: PublicCafe;
-    categories: Category[];
-    items: MenuItem[];
-    variants: PriceVariant[];
-  };
-  configOverride?: Partial<ResolvedTvDisplayConfig>;
-  boardIndex?: number;
-  boardCount?: number;
-  viewportOverride?: { width: number; height: number };
-  isEmbeddedPreview?: boolean;
+/**
+ * Packs a slide's category sections evenly across `columnCount` vertical columns
+ * so no single category overflows vertically while adjacent columns sit empty.
+ */
+function distributeSectionsAcrossColumns<TItem>(
+  sections: TvSectionInput<TItem>[],
+  columnCount: number,
+  maxRowsPerCol: number,
+): TvSectionInput<TItem>[][] {
+  const cols = Math.max(1, Math.min(4, columnCount));
+  const buckets: TvSectionInput<TItem>[][] = Array.from({ length: cols }, () => []);
+  const weights: number[] = Array.from({ length: cols }, () => 0);
+
+  // Calculate balanced target weight per column so columns end evenly
+  const totalWeight = sections.reduce((sum, s) => sum + s.items.length + 1.4, 0);
+  const colBudget = Math.max(maxRowsPerCol, Math.ceil(totalWeight / cols));
+
+  let colIdx = 0;
+
+  for (const sec of sections) {
+    let offset = 0;
+    while (offset < sec.items.length) {
+      // Advance column if current column is nearly full and another column exists
+      if (colIdx < cols - 1 && weights[colIdx] > 0 && colBudget - weights[colIdx] < 2.4) {
+        colIdx++;
+      }
+      const remaining = colIdx < cols - 1 ? Math.max(2, Math.floor(colBudget - weights[colIdx] - 1.2)) : sec.items.length - offset;
+      const take = Math.min(sec.items.length - offset, remaining);
+      const slice = sec.items.slice(offset, offset + take);
+
+      buckets[colIdx].push({
+        categoryId: sec.categoryId,
+        title: offset > 0 && !sec.title.includes('(cont.)') ? `${sec.title} (cont.)` : sec.title,
+        titleAr: sec.titleAr,
+        items: slice,
+      });
+      weights[colIdx] += slice.length + 1.4;
+      offset += slice.length;
+
+      if (colIdx < cols - 1 && weights[colIdx] >= colBudget) {
+        colIdx++;
+      }
+    }
+  }
+
+  return buckets;
 }
 
 export function TvMenuBoardSurface({
@@ -165,26 +200,16 @@ export function TvMenuBoardSurface({
     [venueCfg.tvDisplay, configOverride],
   );
 
-  // Track real viewport / container dimensions cleanly for ANY screen proportion
   useEffect(() => {
     if (viewportOverride) {
       setViewport(viewportOverride);
       return;
     }
-    const update = () => {
-      if (containerRef.current && isEmbeddedPreview) {
-        setViewport({
-          width: containerRef.current.clientWidth || 1280,
-          height: containerRef.current.clientHeight || 720,
-        });
-      } else {
-        setViewport({ width: window.innerWidth, height: window.innerHeight });
-      }
-    };
+    const update = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, [viewportOverride, isEmbeddedPreview]);
+  }, [viewportOverride]);
 
   useEffect(() => {
     const t = window.setInterval(() => setClockNow(new Date()), 30_000);
@@ -198,9 +223,13 @@ export function TvMenuBoardSurface({
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, [isEmbeddedPreview]);
 
-  // Auto-hide cursor & floating HUD controls on idle kiosk TVs
+  const isMobileHandheld = !isEmbeddedPreview && viewport.width < 640;
+
   useEffect(() => {
-    if (isEmbeddedPreview) return;
+    if (isEmbeddedPreview || isMobileHandheld) {
+      setHudVisible(true);
+      return;
+    }
     let timer = window.setTimeout(() => setHudVisible(false), 4500);
     const wake = () => {
       setHudVisible(true);
@@ -216,9 +245,9 @@ export function TvMenuBoardSurface({
       window.removeEventListener('touchstart', wake);
       window.removeEventListener('keydown', wake);
     };
-  }, [isEmbeddedPreview]);
+  }, [isEmbeddedPreview, isMobileHandheld]);
 
-  const metrics = useMemo(
+  const baseMetrics = useMemo(
     () =>
       computeAdaptiveTvGrid({
         viewportWidth: viewport.width,
@@ -230,6 +259,18 @@ export function TvMenuBoardSurface({
       }),
     [viewport.width, viewport.height, tvCfg.orientation, tvCfg.density, tvCfg.columnsOverride, tvCfg.showPhotos],
   );
+
+  // Pixel-accurate vertical row budget so items NEVER clip below the bottom edge
+  const effectiveColumns: 1 | 2 | 3 | 4 =
+    viewport.width < 520 ? 1 : baseMetrics.columns;
+
+  const usableBodyPx = Math.max(360, viewport.height - 178);
+  const estimatedRowPx =
+    (tvCfg.showPhotos ? 74 : 56) +
+    (tvCfg.showDescriptions ? 20 : 0) +
+    (tvCfg.density === 'spacious' ? 14 : tvCfg.density === 'dense' ? -10 : 0);
+  const safeRowsPerCol = Math.max(4, Math.floor(usableBodyPx / Math.max(44, estimatedRowPx)));
+  const safeItemsPerSlide = Math.max(4, effectiveColumns * safeRowsPerCol - effectiveColumns);
 
   const variantsByItem = useMemo(() => {
     const map = new Map<string, PriceVariant[]>();
@@ -266,16 +307,20 @@ export function TvMenuBoardSurface({
       partitionTvSlides(activeSections, {
         boardIndex,
         boardCount,
-        itemsPerSlide: metrics.itemsPerSlide,
+        itemsPerSlide: safeItemsPerSlide,
       }),
-    [activeSections, boardIndex, boardCount, metrics.itemsPerSlide],
+    [activeSections, boardIndex, boardCount, safeItemsPerSlide],
   );
 
   const totalSlides = Math.max(1, slides.length);
   const safeSlideIdx = slideIndex % totalSlides;
   const currentSections = slides[safeSlideIdx] || [];
 
-  // Timed auto-rotation across slides
+  const columnBuckets = useMemo(
+    () => distributeSectionsAcrossColumns(currentSections, effectiveColumns, safeRowsPerCol),
+    [currentSections, effectiveColumns, safeRowsPerCol],
+  );
+
   useEffect(() => {
     if (paused || totalSlides <= 1 || tvCfg.autoRotateSecs <= 0) return;
     const id = window.setInterval(() => {
@@ -284,7 +329,6 @@ export function TvMenuBoardSurface({
     return () => window.clearInterval(id);
   }, [paused, totalSlides, tvCfg.autoRotateSecs]);
 
-  // Keyboard navigation for remote controls / counter keyboards
   useEffect(() => {
     if (isEmbeddedPreview) return;
     const onKey = (e: KeyboardEvent) => {
@@ -356,22 +400,24 @@ export function TvMenuBoardSurface({
     }
   };
 
-  const compactScale = isEmbeddedPreview ? 0.72 : metrics.fontScale;
+  const isPortraitLike = viewport.height > viewport.width;
+  const isCompactPhone = viewport.width <= 460;
 
   return (
     <div
       ref={containerRef}
       dir={isRtlOnly ? 'rtl' : 'ltr'}
       data-testid="tv-menu-board"
-      data-aspect={metrics.effectiveAspect}
-      data-columns={metrics.columns}
+      data-aspect={baseMetrics.effectiveAspect}
+      data-columns={effectiveColumns}
       style={{
         backgroundColor: tokens.bg,
         color: tokens.text,
-        fontSize: `${Math.round(16 * compactScale)}px`,
       }}
       className={`relative w-full ${
-        isEmbeddedPreview ? 'h-full rounded-2xl overflow-hidden' : 'min-h-dvh h-dvh overflow-hidden'
+        isMobileHandheld
+          ? 'min-h-dvh pb-20'
+          : 'h-full min-h-full overflow-hidden'
       } flex flex-col select-none`}
     >
       {/* Optional Custom Background Image + High-Contrast Scrim */}
@@ -396,78 +442,84 @@ export function TvMenuBoardSurface({
       {/* Top Signage Header */}
       <header
         style={{ borderColor: tokens.surfaceBorder }}
-        className="relative z-10 flex items-center justify-between gap-4 px-5 sm:px-8 py-3.5 sm:py-4 border-b shrink-0"
+        className={`relative z-10 flex items-center justify-between gap-4 border-b shrink-0 ${
+          isCompactPhone ? 'px-4 py-3' : 'px-7 py-4'
+        }`}
       >
         <div className="flex items-center gap-3.5 min-w-0">
           {data.restaurant.logoUrl ? (
             <img
               src={data.restaurant.logoUrl}
               alt={data.restaurant.name}
-              className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl object-cover border border-white/15 shrink-0"
+              className={`${isCompactPhone ? 'w-10 h-10 rounded-xl' : 'w-14 h-14 rounded-2xl'} object-cover border border-white/15 shrink-0`}
             />
           ) : (
             <div
               style={{ backgroundColor: tokens.accent }}
-              className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl grid place-items-center text-white shrink-0"
+              className={`${isCompactPhone ? 'w-10 h-10 rounded-xl' : 'w-14 h-14 rounded-2xl'} grid place-items-center text-white shrink-0`}
             >
-              <Coffee className="w-6 h-6" />
+              <Coffee className={isCompactPhone ? 'w-5 h-5' : 'w-7 h-7'} />
             </div>
           )}
           <div className="min-w-0">
             <div className="flex items-baseline gap-3 flex-wrap">
-              <h1 className="font-display font-extrabold tracking-tight text-xl sm:text-3xl leading-tight truncate">
+              <h1
+                className={`font-display font-extrabold tracking-tight leading-tight truncate ${
+                  isCompactPhone ? 'text-lg' : 'text-3xl'
+                }`}
+              >
                 {isRtlOnly
                   ? tvCfg.headlineOverrideAr || data.restaurant.nameAr || data.restaurant.name
                   : tvCfg.headlineOverride || data.restaurant.name}
               </h1>
-              {langMode === 'bilingual' && (tvCfg.headlineOverrideAr || data.restaurant.nameAr) && (
-                <span dir="rtl" style={{ color: tokens.muted }} className="font-bold text-base sm:text-xl truncate">
+              {langMode === 'bilingual' && (tvCfg.headlineOverrideAr || data.restaurant.nameAr) && !isCompactPhone && (
+                <span dir="rtl" style={{ color: tokens.muted }} className="font-bold text-xl truncate">
                   {tvCfg.headlineOverrideAr || data.restaurant.nameAr}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-3 text-xs sm:text-sm" style={{ color: tokens.muted }}>
+            <div className="flex items-center gap-2.5 text-xs mt-0.5 flex-wrap" style={{ color: tokens.muted }}>
               {data.restaurant.openingHours && <span>{data.restaurant.openingHours}</span>}
               {boardCount > 1 && (
                 <span
                   style={{ backgroundColor: tokens.badgeBg, color: tokens.badgeText }}
                   className="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold"
                 >
-                  Screen {boardIndex} / {boardCount}
+                  Screen {boardIndex}/{boardCount}
                 </span>
               )}
               {totalSlides > 1 && (
-                <span className="font-mono text-xs">
-                  Board {safeSlideIdx + 1} / {totalSlides}
+                <span className="font-mono text-xs font-semibold">
+                  Board {safeSlideIdx + 1}/{totalSlides}
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-          {specialItem && metrics.effectiveAspect !== 'portrait' && (
+        <div className="flex items-center gap-4 shrink-0">
+          {specialItem && !isPortraitLike && !isCompactPhone && (
             <div
               style={{ backgroundColor: tokens.badgeBg, color: tokens.badgeText, borderColor: tokens.surfaceBorder }}
-              className="hidden lg:flex items-center gap-2 px-3.5 py-2 rounded-2xl border text-xs sm:text-sm font-bold"
+              className="flex items-center gap-2 px-3.5 py-2 rounded-2xl border text-sm font-bold"
             >
               <Flame className="w-4 h-4 shrink-0" />
-              <span className="truncate max-w-[220px]">
-                Special: {specialItem.name} · {formatItemPrice(specialItem)}
+              <span className="truncate max-w-[260px]">
+                {specialItem.name} · {formatItemPrice(specialItem)}
               </span>
             </div>
           )}
 
-          {tvCfg.showClock && (
-            <div className="hidden sm:flex items-center gap-1.5 font-mono font-bold text-base sm:text-xl">
+          {tvCfg.showClock && !isCompactPhone && (
+            <div className="flex items-center gap-1.5 font-mono font-bold text-xl">
               <Clock className="w-4 h-4 opacity-70" />
               <span>{formattedClock}</span>
             </div>
           )}
 
-          {tvCfg.showQrCorner && (
-            <div className="hidden md:flex items-center gap-2.5 rounded-2xl bg-white text-[#17132E] px-2.5 py-1.5 shadow-sm">
-              <LocalQrBox url={menuQrUrl} size={isEmbeddedPreview ? 46 : 62} />
+          {tvCfg.showQrCorner && !isCompactPhone && (
+            <div className="flex items-center gap-2.5 rounded-2xl bg-white text-[#17132E] px-2.5 py-1.5 shadow-sm">
+              <LocalQrBox url={menuQrUrl} size={isPortraitLike ? 52 : 60} />
               <div className="text-[11px] leading-tight pe-1">
                 <strong className="block font-extrabold">Scan Menu</strong>
                 <span className="text-[#57507A] block" dir="rtl">
@@ -479,15 +531,15 @@ export function TvMenuBoardSurface({
         </div>
       </header>
 
-      {/* Adaptive Multi-Column Menu Board Body */}
+      {/* Balanced Multi-Column Menu Board Body (Zero Bottom Clipping, Zero Empty Columns) */}
       <main
-        key={`${safeSlideIdx}-${metrics.columns}`}
-        className={`relative z-10 flex-1 min-h-0 overflow-hidden px-5 sm:px-8 py-4 sm:py-5 ${
-          tvCfg.animateTransitions ? 'animate-in fade-in duration-500' : ''
-        }`}
+        key={`${safeSlideIdx}-${effectiveColumns}`}
+        className={`relative z-10 flex-1 min-h-0 ${isMobileHandheld ? '' : 'overflow-hidden'} ${
+          isCompactPhone ? 'px-3.5 py-3.5' : 'px-7 py-5'
+        } ${tvCfg.animateTransitions ? 'animate-in fade-in duration-500' : ''}`}
       >
         {currentSections.length === 0 ? (
-          <div className="h-full grid place-items-center text-center opacity-75">
+          <div className="h-full min-h-[260px] grid place-items-center text-center opacity-75">
             <div className="space-y-2">
               <Tv className="w-10 h-10 mx-auto opacity-60" />
               <p className="font-display font-bold text-lg">No active menu items assigned to this TV screen.</p>
@@ -496,98 +548,124 @@ export function TvMenuBoardSurface({
         ) : (
           <div
             style={{
-              gridTemplateColumns: `repeat(${metrics.columns}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${effectiveColumns}, minmax(0, 1fr))`,
             }}
-            className="grid gap-4 sm:gap-6 h-full content-start auto-rows-min"
+            className={`grid ${isCompactPhone ? 'gap-3' : 'gap-5'} ${isMobileHandheld ? '' : 'h-full'} items-start`}
           >
-            {currentSections.map(section => (
-              <section
-                key={`${section.categoryId}-${section.title}`}
-                style={{
-                  backgroundColor: tokens.surface,
-                  borderColor: tokens.surfaceBorder,
-                }}
-                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-5 flex flex-col gap-3 min-w-0 overflow-hidden"
-              >
-                <div
-                  style={{ borderColor: tokens.surfaceBorder }}
-                  className="flex items-baseline justify-between gap-2 pb-2.5 border-b"
-                >
-                  <h2
-                    style={{ color: tokens.accent }}
-                    className="font-display font-extrabold tracking-tight text-lg sm:text-xl truncate"
+            {columnBuckets.map((colSections, colIndex) => (
+              <div key={colIndex} className="flex flex-col gap-4 min-w-0">
+                {colSections.map((section, sIdx) => (
+                  <section
+                    key={`${section.categoryId}-${sIdx}`}
+                    style={{
+                      backgroundColor: tokens.surface,
+                      borderColor: tokens.surfaceBorder,
+                    }}
+                    className={`${isCompactPhone ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} border flex flex-col gap-2.5 min-w-0`}
                   >
-                    {isRtlOnly ? section.titleAr || section.title : section.title}
-                  </h2>
-                  {langMode === 'bilingual' && section.titleAr && (
-                    <span dir="rtl" style={{ color: tokens.muted }} className="text-sm sm:text-base font-bold shrink-0">
-                      {section.titleAr}
-                    </span>
-                  )}
-                </div>
-
-                <ul className="space-y-2.5">
-                  {section.items.map(item => (
-                    <li key={item.id} className="flex items-center gap-3 min-w-0">
-                      {tvCfg.showPhotos && item.imageUrl && (
-                        <img
-                          src={item.imageUrl}
-                          alt=""
-                          className="w-11 h-11 sm:w-13 sm:h-13 rounded-xl object-cover border border-white/10 shrink-0"
-                        />
+                    <div
+                      style={{ borderColor: tokens.surfaceBorder }}
+                      className="flex items-baseline justify-between gap-2 pb-2 border-b"
+                    >
+                      <h2
+                        style={{ color: tokens.accent }}
+                        className={`font-display font-extrabold tracking-tight truncate ${
+                          isCompactPhone ? 'text-base' : tvCfg.density === 'spacious' ? 'text-2xl' : 'text-xl'
+                        }`}
+                      >
+                        {isRtlOnly ? section.titleAr || section.title : section.title}
+                      </h2>
+                      {langMode === 'bilingual' && section.titleAr && (
+                        <span dir="rtl" style={{ color: tokens.muted }} className="text-sm font-bold shrink-0">
+                          {section.titleAr}
+                        </span>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
-                            <strong className="font-bold text-sm sm:text-base leading-snug truncate">
-                              {isRtlOnly ? item.nameAr || item.name : item.name}
-                            </strong>
-                            {langMode === 'bilingual' && item.nameAr && (
-                              <span dir="rtl" style={{ color: tokens.muted }} className="text-xs sm:text-sm font-medium truncate">
-                                {item.nameAr}
-                              </span>
-                            )}
-                            {item.specialDate === today && (
+                    </div>
+
+                    <ul className="divide-y divide-white/8">
+                      {section.items.map(item => (
+                        <li
+                          key={item.id}
+                          style={{ borderColor: tokens.surfaceBorder }}
+                          className={`flex items-center gap-3 min-w-0 ${
+                            tvCfg.density === 'dense' ? 'py-1.5' : 'py-2.5'
+                          }`}
+                        >
+                          {tvCfg.showPhotos && item.imageUrl && (
+                            <img
+                              src={item.imageUrl}
+                              alt=""
+                              className={`${
+                                isCompactPhone || tvCfg.density === 'dense' ? 'w-11 h-11' : 'w-13 h-13'
+                              } rounded-xl object-cover border border-white/10 shrink-0`}
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
+                                <strong
+                                  className={`font-bold leading-snug ${
+                                    isCompactPhone
+                                      ? 'text-sm'
+                                      : tvCfg.density === 'spacious'
+                                        ? 'text-lg'
+                                        : 'text-base'
+                                  }`}
+                                >
+                                  {isRtlOnly ? item.nameAr || item.name : item.name}
+                                </strong>
+                                {langMode === 'bilingual' && item.nameAr && (
+                                  <span dir="rtl" style={{ color: tokens.muted }} className="text-xs font-medium">
+                                    {item.nameAr}
+                                  </span>
+                                )}
+                                {item.specialDate === today && (
+                                  <span
+                                    style={{ backgroundColor: tokens.badgeBg, color: tokens.badgeText }}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase"
+                                  >
+                                    <Flame className="w-2.5 h-2.5" />
+                                    Special
+                                  </span>
+                                )}
+                              </div>
                               <span
-                                style={{ backgroundColor: tokens.badgeBg, color: tokens.badgeText }}
-                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase"
+                                style={{ color: tokens.priceColor }}
+                                className={`font-mono font-extrabold whitespace-nowrap shrink-0 ${
+                                  isCompactPhone ? 'text-sm' : tvCfg.density === 'spacious' ? 'text-lg' : 'text-base'
+                                }`}
                               >
-                                <Flame className="w-2.5 h-2.5" />
-                                Special
+                                <bdi dir="ltr">{formatItemPrice(item)}</bdi>
                               </span>
+                            </div>
+                            {tvCfg.showDescriptions && (item.description || item.descriptionAr) && (
+                              <p
+                                style={{ color: tokens.muted }}
+                                className="text-xs line-clamp-1 mt-0.5 leading-snug"
+                              >
+                                {isRtlOnly
+                                  ? item.descriptionAr || item.description
+                                  : item.description || item.descriptionAr}
+                              </p>
                             )}
                           </div>
-                          <span
-                            style={{ color: tokens.priceColor }}
-                            className="font-mono font-extrabold text-sm sm:text-base whitespace-nowrap shrink-0"
-                          >
-                            <bdi dir="ltr">{formatItemPrice(item)}</bdi>
-                          </span>
-                        </div>
-                        {tvCfg.showDescriptions && (item.description || item.descriptionAr) && (
-                          <p
-                            style={{ color: tokens.muted }}
-                            className="text-[11px] sm:text-xs line-clamp-1 mt-0.5 leading-snug"
-                          >
-                            {isRtlOnly
-                              ? item.descriptionAr || item.description
-                              : item.description || item.descriptionAr}
-                          </p>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
             ))}
           </div>
         )}
       </main>
 
-      {/* Bottom Ticker + Auto-Rotate Slide Progress + Subtle Brand Stamp */}
+      {/* Bottom Ticker + Auto-Rotate Slide Progress + Brand Stamp */}
       <footer
         style={{ borderColor: tokens.surfaceBorder }}
-        className="relative z-10 px-5 sm:px-8 py-2.5 border-t flex items-center justify-between gap-4 text-xs shrink-0"
+        className={`relative z-10 border-t flex items-center justify-between gap-4 text-xs shrink-0 ${
+          isCompactPhone ? 'px-4 py-2.5' : 'px-7 py-3'
+        }`}
       >
         <div className="flex items-center gap-2.5 min-w-0" style={{ color: tokens.muted }}>
           <DingziMark size={18} />
@@ -631,41 +709,43 @@ export function TvMenuBoardSurface({
         </div>
       </footer>
 
-      {/* Auto-Hiding TV Operator HUD Controls */}
+      {/* Operator HUD Controls (Auto-hides on TV, always accessible on Mobile) */}
       {!isEmbeddedPreview && (
         <div
-          className={`fixed bottom-14 end-5 z-30 flex items-center gap-1.5 rounded-2xl bg-[#17132E]/90 text-white border border-white/15 p-1.5 backdrop-blur-md shadow-xl transition-opacity duration-300 ${
+          className={`fixed ${isMobileHandheld ? 'bottom-3 inset-x-3 justify-between' : 'bottom-14 end-5'} z-30 flex items-center gap-1.5 rounded-2xl bg-[#17132E]/92 text-white border border-white/15 p-1.5 backdrop-blur-md shadow-xl transition-opacity duration-300 ${
             hudVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
         >
-          {totalSlides > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setSlideIndex(s => (s - 1 + totalSlides) % totalSlides)}
-                aria-label="Previous board"
-                className="h-10 w-10 rounded-xl hover:bg-white/10 grid place-items-center cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaused(p => !p)}
-                aria-label={paused ? 'Resume auto-rotation' : 'Pause auto-rotation'}
-                className="h-10 w-10 rounded-xl hover:bg-white/10 grid place-items-center cursor-pointer"
-              >
-                {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSlideIndex(s => (s + 1) % totalSlides)}
-                aria-label="Next board"
-                className="h-10 w-10 rounded-xl hover:bg-white/10 grid place-items-center cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </>
-          )}
+          <div className="flex items-center gap-1">
+            {totalSlides > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSlideIndex(s => (s - 1 + totalSlides) % totalSlides)}
+                  aria-label="Previous board"
+                  className="h-10 w-10 rounded-xl hover:bg-white/10 grid place-items-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaused(p => !p)}
+                  aria-label={paused ? 'Resume auto-rotation' : 'Pause auto-rotation'}
+                  className="h-10 w-10 rounded-xl hover:bg-white/10 grid place-items-center cursor-pointer"
+                >
+                  {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlideIndex(s => (s + 1) % totalSlides)}
+                  aria-label="Next board"
+                  className="h-10 w-10 rounded-xl hover:bg-white/10 grid place-items-center cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
+          </div>
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -744,7 +824,6 @@ export default function TvMenuBoardPage() {
     },
   );
 
-  // Sync poll frequency cleanly with realtime socket health
   useEffect(() => {
     const ms = smartPollInterval(streamConnected, 15_000, { connectedMs: 90_000 });
     if (!ms) return;
@@ -780,12 +859,14 @@ export default function TvMenuBoardPage() {
   }
 
   return (
-    <TvMenuBoardSurface
-      data={menuQuery.data}
-      configOverride={configOverride}
-      boardIndex={boardIndex}
-      boardCount={boardCount}
-      streamConnected={streamConnected}
-    />
+    <div className="w-full h-dvh">
+      <TvMenuBoardSurface
+        data={menuQuery.data}
+        configOverride={configOverride}
+        boardIndex={boardIndex}
+        boardCount={boardCount}
+        streamConnected={streamConnected}
+      />
+    </div>
   );
 }
