@@ -32,7 +32,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/useAuth';
 import { useManagerMenu } from '@/lib/managerMenu';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
@@ -150,14 +150,14 @@ export default function AdminDashboard() {
     },
   });
 
+  const { connected: streamConnected } = useRealtimeStream(cafe?.id ? '/api/hospitality/stream' : null, () => {
+    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/dashboard'] });
+  });
+
   const dashQuery = useQuery<DashboardSnapshot>({
     queryKey: ['/api/hospitality/dashboard'],
     enabled: Boolean(cafe?.id),
-    refetchInterval: 8000,
-  });
-
-  useRealtimeStream(cafe?.id ? '/api/hospitality/stream' : null, () => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/dashboard'] });
+    refetchInterval: smartPollInterval(streamConnected, 15_000, { connectedMs: 90_000 }),
   });
 
   const publicBase = publicExperienceOrigin(typeof window !== 'undefined' ? window.location.origin : '');

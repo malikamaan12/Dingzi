@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
 import { DingziWordmark } from '@/components/staff-brand';
 import { localizedEntityText, MenuLanguageProvider, MenuLanguageSwitch, useMenuLanguage } from '@/lib/menuLanguage';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { queryClient } from '@/lib/queryClient';
 import { publicExperienceOrigin, smartTagUrl } from '@shared/menuIdentity';
 import type { PagerTicket, Restaurant, SmartTag } from '@shared/schema';
@@ -95,7 +95,7 @@ function ClearQrScreenInner() {
       if (!res.ok) throw new Error('Display screen unavailable');
       return res.json();
     },
-    refetchInterval: 6_000,
+    refetchInterval: 15_000,
   });
 
   // Authenticated Staff Counter Display Queries (/admin/counter-display)
@@ -103,49 +103,58 @@ function ClearQrScreenInner() {
     enabled: isLiveStaffDisplay,
     queryKey: ['/api/restaurant'],
   });
+
+  // Live Counter Handoff Listener (only in /admin/counter-display)
+  const { connected: staffStreamConnected } = useRealtimeStream(
+    isLiveStaffDisplay && staffCafeQuery.data?.id ? '/api/hospitality/stream' : null,
+    event => {
+      const t = event.type || '';
+      if (t === 'stream.reconnected' || t.startsWith('pager.') || t.startsWith('order.') || t.startsWith('coaster.')) {
+        void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+      }
+      if (t === 'stream.reconnected' || t.startsWith('coaster.') || t === 'pager.created' || t === 'pager.updated') {
+        void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
+      }
+
+      if (event.type === 'pager.created' && event.data?.ticket && !event.data?.coaster) {
+        setClaimedNotice(null);
+        setSpotlightTicket({
+          id: event.data.ticket.id,
+          ticketCode: event.data.ticket.ticketCode,
+          trackingToken: event.data.ticket.trackingToken,
+          customerName: event.data.ticket.customerName,
+        });
+      } else if (event.type === 'order.created' && event.data?.pager) {
+        setClaimedNotice(null);
+        setSpotlightTicket({
+          id: event.data.pager.id,
+          ticketCode: event.data.pager.ticketCode,
+          trackingToken: event.data.pager.trackingToken,
+          customerName: event.data.order?.customerName || event.data.pager.customerName,
+        });
+      } else if (event.type === 'pager.claimed') {
+        if (
+          spotlightTicket &&
+          (event.data?.ticketId === spotlightTicket.id || event.data?.ticketCode === spotlightTicket.ticketCode)
+        ) {
+          const code = spotlightTicket.ticketCode;
+          setSpotlightTicket(null);
+          setClaimedNotice(code);
+          window.setTimeout(() => setClaimedNotice(prev => (prev === code ? null : prev)), 3500);
+        }
+      }
+    },
+  );
+
   const staffTagsQuery = useQuery<{ tags: SmartTag[]; activeTickets: PagerTicket[] }>({
     enabled: isLiveStaffDisplay && Boolean(staffCafeQuery.data?.id),
     queryKey: ['/api/hospitality/smart-tags'],
-    refetchInterval: 5_000,
+    refetchInterval: smartPollInterval(staffStreamConnected, 10_000, { connectedMs: 90_000 }),
   });
   const staffPagersQuery = useQuery<{ tickets: PagerTicket[] }>({
     enabled: isLiveStaffDisplay && Boolean(staffCafeQuery.data?.id),
     queryKey: ['/api/hospitality/pagers'],
-    refetchInterval: 5_000,
-  });
-
-  // Live Counter Handoff Listener (only in /admin/counter-display)
-  useRealtimeStream(isLiveStaffDisplay && staffCafeQuery.data?.id ? '/api/hospitality/stream' : null, event => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
-
-    if (event.type === 'pager.created' && event.data?.ticket && !event.data?.coaster) {
-      setClaimedNotice(null);
-      setSpotlightTicket({
-        id: event.data.ticket.id,
-        ticketCode: event.data.ticket.ticketCode,
-        trackingToken: event.data.ticket.trackingToken,
-        customerName: event.data.ticket.customerName,
-      });
-    } else if (event.type === 'order.created' && event.data?.pager) {
-      setClaimedNotice(null);
-      setSpotlightTicket({
-        id: event.data.pager.id,
-        ticketCode: event.data.pager.ticketCode,
-        trackingToken: event.data.pager.trackingToken,
-        customerName: event.data.order?.customerName || event.data.pager.customerName,
-      });
-    } else if (event.type === 'pager.claimed') {
-      if (
-        spotlightTicket &&
-        (event.data?.ticketId === spotlightTicket.id || event.data?.ticketCode === spotlightTicket.ticketCode)
-      ) {
-        const code = spotlightTicket.ticketCode;
-        setSpotlightTicket(null);
-        setClaimedNotice(code);
-        window.setTimeout(() => setClaimedNotice(prev => (prev === code ? null : prev)), 3500);
-      }
-    }
+    refetchInterval: smartPollInterval(staffStreamConnected, 8_000, { connectedMs: 60_000 }),
   });
 
   const restaurant = isLiveStaffDisplay ? staffCafeQuery.data : publicQuery.data?.restaurant;

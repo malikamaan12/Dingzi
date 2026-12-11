@@ -33,7 +33,7 @@ import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { printWelcomeHandoffSheet } from '@/lib/printWelcomeHandoffSheet';
 import { printSaasTaxInvoice } from '@/components/super-admin/SaasBillingPanel';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import type { StarterMenuTemplateId } from '@shared/venueConfig';
 import type { OrderingMode, SaasInvoice, Tenant } from '@shared/schema';
 import { formatPrepAverage, orderingModeLabel } from '@/lib/formatOps';
@@ -107,9 +107,13 @@ export default function AdminPortfolioPage() {
     smartTagsCreated: number;
   } | null>(null);
 
+  const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', () => {
+    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/tenant-analytics'] });
+  });
+
   const portfolioQuery = useQuery<TenantAnalyticsResponse>({
     queryKey: ['/api/hospitality/tenant-analytics'],
-    refetchInterval: 8_000,
+    refetchInterval: smartPollInterval(streamConnected, 20_000, { connectedMs: 90_000 }),
   });
 
   const saasBillingQuery = useQuery<{
@@ -118,10 +122,6 @@ export default function AdminPortfolioPage() {
     invoices: SaasInvoice[];
   }>({
     queryKey: ['/api/hospitality/saas-billing'],
-  });
-
-  useRealtimeStream('/api/hospitality/stream', () => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/tenant-analytics'] });
   });
 
   const switchBranchMutation = useMutation({

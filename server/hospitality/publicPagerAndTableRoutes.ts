@@ -7,6 +7,7 @@ import { rateLimit } from '../httpSecurity';
 import { publishRealtimeEvent } from '../realtimeHub';
 import { deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
+import { mergeFallbackPhoneIntoNotes, normalizeE164Phone } from '../guestMessaging';
 import { withTenantRlsTransaction } from '../rlsContext';
 import { createPaymentCheckoutSession, verifyGatewaySignature } from '../payments/gateways';
 import { aggregatorClicks, diningTables, diningZones, guestOrders, pagerTickets, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries } from '@shared/schema';
@@ -239,12 +240,18 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       const token = z.string().uuid().parse(req.params.token);
       const body = z
         .object({
-          mode: z.enum(['audio_keepalive', 'web_push', 'native_push']).default('audio_keepalive'),
+          mode: z.enum(['audio_keepalive', 'web_push', 'native_push', 'sms_whatsapp']).default('audio_keepalive'),
+          fallbackPhone: z.string().trim().max(40).optional().nullable(),
         })
         .strict()
         .parse(req.body || {});
       const [existing] = await db.select().from(pagerTickets).where(eq(pagerTickets.trackingToken, token));
       if (!existing) return res.status(404).json({ message: 'Pager ticket not found' });
+
+      const normalizedPhone = body.fallbackPhone ? normalizeE164Phone(body.fallbackPhone) : null;
+      if (body.fallbackPhone && !normalizedPhone) {
+        return res.status(400).json({ message: 'Enter a valid mobile number (e.g. +974 5512 3456).' });
+      }
 
       const now = new Date();
       const [updated] = await db
@@ -252,6 +259,7 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         .set({
           deviceClaimedAt: existing.deviceClaimedAt || now,
           pushArmed: body.mode !== 'audio_keepalive' ? true : existing.pushArmed,
+          ...(normalizedPhone ? { notes: mergeFallbackPhoneIntoNotes(existing.notes, normalizedPhone) } : {}),
         })
         .where(eq(pagerTickets.id, existing.id))
         .returning();

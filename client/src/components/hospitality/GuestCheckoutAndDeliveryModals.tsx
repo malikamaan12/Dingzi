@@ -71,6 +71,8 @@ export function GuestCheckoutAndDeliveryModals({
   setPlate,
   orderNotes,
   setOrderNotes,
+  orderPin,
+  setOrderPin,
   promoInput,
   setPromoInput,
   appliedPromoCode,
@@ -121,6 +123,8 @@ export function GuestCheckoutAndDeliveryModals({
   setPlate: (value: string) => void;
   orderNotes: string;
   setOrderNotes: (value: string) => void;
+  orderPin: string;
+  setOrderPin: (value: string) => void;
   promoInput: string;
   setPromoInput: (value: string) => void;
   appliedPromoCode: string | null;
@@ -391,15 +395,35 @@ export function GuestCheckoutAndDeliveryModals({
                   />
                 </div>
                 <div>
-                  <Label className="text-xs">{t('Phone (Optional)')}</Label>
+                  <Label className="text-xs">
+                    {venueCfg.requirePhoneForPayAtVenue && restaurant.orderingMode !== 'full_online_checkout'
+                      ? `${t('Phone')} *`
+                      : t('Phone (Optional)')}
+                  </Label>
                   <Input
                     type="tel"
                     value={custPhone}
                     onChange={e => setCustPhone(e.target.value)}
+                    required={Boolean(venueCfg.requirePhoneForPayAtVenue && restaurant.orderingMode !== 'full_online_checkout')}
                     className="h-11 rounded-xl"
                   />
                 </div>
               </div>
+
+              {venueCfg.requireOrderPin && (
+                <div>
+                  <Label className="text-xs">
+                    {language === 'ar' ? 'رمز الطلب اليومي (من الطاولة أو الكاونتر) *' : 'Venue Ordering PIN (shown at table / counter) *'}
+                  </Label>
+                  <Input
+                    value={orderPin}
+                    onChange={e => setOrderPin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))}
+                    placeholder="e.g. 4820"
+                    required
+                    className="h-11 rounded-xl font-mono uppercase mt-1"
+                  />
+                </div>
+              )}
 
               {channel === 'dine_in' && (
                 <div>

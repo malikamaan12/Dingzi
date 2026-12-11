@@ -19,7 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest, queryClient } from '@/lib/queryClient';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import PermanentMenuQR from '@/components/permanent-menu-qr';
 import { QrMechanismExplainer } from '@/components/qr-nfc/QrMechanismExplainer';
 import { NfcEncodeDialog, type NfcEncodeTarget } from '@/components/qr-nfc/NfcEncodeDialog';
@@ -71,6 +71,13 @@ export default function AdminQRCode() {
 
   const query = useQuery<Restaurant>({ queryKey: ['/api/restaurant'], enabled: isAuthenticated });
 
+  const { connected: streamConnected } = useRealtimeStream(query.data?.id ? '/api/hospitality/stream' : null, ev => {
+    const t = ev.type || '';
+    if (t === 'stream.reconnected' || t.startsWith('coaster.') || t === 'pager.created' || t === 'pager.updated') {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
+    }
+  });
+
   const tagsQuery = useQuery<{
     tags: SmartTag[];
     tables: DiningTable[];
@@ -86,11 +93,7 @@ export default function AdminQRCode() {
   }>({
     queryKey: ['/api/hospitality/smart-tags'],
     enabled: isAuthenticated && Boolean(query.data?.id),
-    refetchInterval: 6000,
-  });
-
-  useRealtimeStream(query.data?.id ? '/api/hospitality/stream' : null, () => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
+    refetchInterval: smartPollInterval(streamConnected, 12_000, { connectedMs: 90_000 }),
   });
 
   const createTag = useMutation({

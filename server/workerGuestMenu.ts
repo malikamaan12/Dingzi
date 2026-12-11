@@ -8,7 +8,7 @@ WITH cafe AS (
     r.address, r.address_ar AS "addressAr", r.phone,
     r.opening_hours AS "openingHours", r.opening_hours_ar AS "openingHoursAr",
     r.open_time AS "openTime", r.close_time AS "closeTime",
-    r.venue_config AS "venueConfig",
+    (COALESCE(r.venue_config, '{}'::jsonb) - 'dailyOrderPin' - 'posOutboundWebhookUrl' - 'kitchenPrinterUrl') AS "venueConfig",
     r.ordering_mode AS "orderingMode", r.payment_gateway AS "paymentGateway",
     r.google_maps_review_url AS "googleMapsReviewUrl", r.reservations_enabled AS "reservationsEnabled",
     r.waitlist_enabled AS "waitlistEnabled", r.drive_thru_enabled AS "driveThruEnabled",

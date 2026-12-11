@@ -23,7 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useManagerMenu } from '@/lib/managerMenu';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { useToast } from '@/hooks/use-toast';
 import { BrandedReceiptSheet } from '@/components/hospitality/BrandedReceiptSheet';
 import { PromoCodesStudioDialog } from '@/components/hospitality/PromoCodesStudioDialog';
@@ -52,6 +52,7 @@ export default function AdminOrdersPage() {
   const [refundTargetOrder, setRefundTargetOrder] = useState<GuestOrder | null>(null);
   const [refundAmountInput, setRefundAmountInput] = useState('');
   const [refundReasonInput, setRefundReasonInput] = useState('Customer requested adjustment');
+  const [refundManualConfirmed, setRefundManualConfirmed] = useState(false);
   const [zReportOpen, setZReportOpen] = useState(false);
   const [promosStudioOpen, setPromosStudioOpen] = useState(false);
   const [handoffTicket, setHandoffTicket] = useState<IssuedPagerHandoff | null>(null);
@@ -66,9 +67,16 @@ export default function AdminOrdersPage() {
   const [posPromoCode, setPosPromoCode] = useState('');
   const [posLines, setPosLines] = useState<Record<string, number>>({});
 
+  const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
+    const t = ev.type || '';
+    if (t === 'stream.reconnected' || t.startsWith('order.') || t === 'table.tab_settled' || t.startsWith('pager.')) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
+    }
+  });
+
   const ordersQuery = useQuery<{ orders: GuestOrder[]; tickets: PagerTicket[]; currency: string }>({
     queryKey: ['/api/hospitality/orders'],
-    refetchInterval: 8000,
+    refetchInterval: smartPollInterval(streamConnected, 10_000, { connectedMs: 60_000 }),
   });
 
   const promosQuery = useQuery<{ promos: PromoCode[] }>({
@@ -82,10 +90,6 @@ export default function AdminOrdersPage() {
   });
 
   const publicBase = publicExperienceOrigin(typeof window !== 'undefined' ? window.location.origin : '');
-
-  useRealtimeStream('/api/hospitality/stream', () => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
-  });
 
   const paymentMutation = useMutation({
     mutationFn: async ({ id, paymentStatus }: { id: string; paymentStatus: 'paid' | 'refunded' | 'failed' }) => {
@@ -101,19 +105,37 @@ export default function AdminOrdersPage() {
   });
 
   const refundOrderMutation = useMutation({
-    mutationFn: async ({ id, refundAmount, reason }: { id: string; refundAmount: string; reason: string }) => {
+    mutationFn: async ({
+      id,
+      refundAmount,
+      reason,
+      manualPortalConfirmed,
+    }: {
+      id: string;
+      refundAmount: string;
+      reason: string;
+      manualPortalConfirmed?: boolean;
+    }) => {
       const res = await apiRequest('POST', `/api/hospitality/orders/${id}/refund`, {
         refundAmount,
         reason,
+        ...(manualPortalConfirmed ? { manualPortalConfirmed: true } : {}),
       });
       return res.json();
     },
     onSuccess: data => {
       setRefundTargetOrder(null);
+      setRefundManualConfirmed(false);
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/z-report'] });
+      const gwNote =
+        data?.gatewayRefundStatus === 'gateway_settled'
+          ? ' · Card reversed via gateway'
+          : data?.gatewayRefundStatus === 'manual_portal_confirmed'
+            ? ' · Portal reversal confirmed'
+            : '';
       toast({
-        title: `Refund recorded on ${data?.order?.orderNumber || 'order'}`,
+        title: `Refund recorded on ${data?.order?.orderNumber || 'order'}${gwNote}`,
         description: `Refunded total: ${data?.order?.refundedAmount || '0.00'} ${data?.order?.currency || 'QAR'}`,
       });
     },
@@ -552,7 +574,15 @@ export default function AdminOrdersPage() {
       </div>
 
       {/* Brand-Adaptive Printable Receipt & Kitchen Prep Chit Modal */}
-      <Dialog open={Boolean(refundTargetOrder)} onOpenChange={open => !open && setRefundTargetOrder(null)}>
+      <Dialog
+        open={Boolean(refundTargetOrder)}
+        onOpenChange={open => {
+          if (!open) {
+            setRefundTargetOrder(null);
+            setRefundManualConfirmed(false);
+          }
+        }}
+      >
         <DialogContent className="max-w-md rounded-3xl">
           {refundTargetOrder && (
             <>
@@ -572,6 +602,7 @@ export default function AdminOrdersPage() {
                     id: refundTargetOrder.id,
                     refundAmount: refundAmountInput.trim(),
                     reason: refundReasonInput.trim(),
+                    manualPortalConfirmed: refundManualConfirmed,
                   });
                 }}
                 className="space-y-4 text-sm"
@@ -613,6 +644,22 @@ export default function AdminOrdersPage() {
                     className="min-h-11"
                   />
                 </div>
+                {(refundTargetOrder.paymentProvider === 'skipcash' ||
+                  refundTargetOrder.paymentProvider === 'sadad') && (
+                  <label className="flex items-start gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={refundManualConfirmed}
+                      onChange={e => setRefundManualConfirmed(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+                    />
+                    <span>
+                      <strong>Gateway Card Reversal:</strong> SkipCash live refunds dispatch automatically when API keys
+                      are configured. Check this box only if you already reversed the charge inside your{' '}
+                      {refundTargetOrder.paymentProvider.toUpperCase()} merchant portal.
+                    </span>
+                  </label>
+                )}
                 <div className="flex justify-end gap-2 pt-1">
                   <Button
                     type="button"

@@ -19,7 +19,7 @@ import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useAuth } from '@/hooks/useAuth';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { useToast } from '@/hooks/use-toast';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { NfcEncodeDialog, type NfcEncodeTarget } from '@/components/qr-nfc/NfcEncodeDialog';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
 
@@ -51,6 +51,13 @@ export default function AdminTablesPage() {
     return () => window.clearInterval(id);
   }, []);
 
+  const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
+    const t = ev.type || '';
+    if (t === 'stream.reconnected' || t.startsWith('reservation.') || t.startsWith('waitlist.') || t.startsWith('table.')) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/floor'] });
+    }
+  });
+
   const floorQuery = useQuery<{
     zones: any[];
     tables: any[];
@@ -58,11 +65,7 @@ export default function AdminTablesPage() {
     waitlist: any[];
   }>({
     queryKey: ['/api/hospitality/floor'],
-    refetchInterval: 6000,
-  });
-
-  useRealtimeStream('/api/hospitality/stream', () => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/floor'] });
+    refetchInterval: smartPollInterval(streamConnected, 10_000, { connectedMs: 60_000 }),
   });
 
   const addZone = useMutation({

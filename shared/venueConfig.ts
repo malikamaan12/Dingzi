@@ -125,6 +125,20 @@ export const venueConfigSchema = z
     kitchenAutoPrintEnabled: z.boolean().optional(),
     kitchenPrinterMode: z.enum(KITCHEN_PRINTER_MODES).optional(),
     kitchenPrinterUrl: z.string().trim().max(240).optional(),
+
+    // Anti-Spam Ordering Guard, Overnight Housekeeping, KDS Stations & Outbound POS Sync
+    autoCloseTicketHours: z.number().int().min(2).max(72).optional(),
+    requireOrderPin: z.boolean().optional(),
+    dailyOrderPin: z
+      .string()
+      .trim()
+      .max(12)
+      .regex(/^[A-Za-z0-9]*$/, 'Order PIN may contain letters and numbers only')
+      .optional(),
+    requirePhoneForPayAtVenue: z.boolean().optional(),
+    maxActiveUnpaidOrdersPerIp: z.number().int().min(1).max(30).optional(),
+    posOutboundWebhookUrl: z.string().trim().max(400).optional(),
+    categoryStations: z.record(z.string().max(64), z.string().trim().max(40)).optional(),
   })
   .strict();
 
@@ -177,6 +191,13 @@ export interface ResolvedVenueConfig {
   kitchenAutoPrintEnabled: boolean;
   kitchenPrinterMode: KitchenPrinterMode;
   kitchenPrinterUrl: string;
+  autoCloseTicketHours: number;
+  requireOrderPin: boolean;
+  dailyOrderPin: string;
+  requirePhoneForPayAtVenue: boolean;
+  maxActiveUnpaidOrdersPerIp: number;
+  posOutboundWebhookUrl: string;
+  categoryStations: Record<string, string>;
 }
 
 export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
@@ -226,6 +247,13 @@ export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
   kitchenAutoPrintEnabled: false,
   kitchenPrinterMode: 'browser_slip',
   kitchenPrinterUrl: '',
+  autoCloseTicketHours: 14,
+  requireOrderPin: false,
+  dailyOrderPin: '',
+  requirePhoneForPayAtVenue: false,
+  maxActiveUnpaidOrdersPerIp: 6,
+  posOutboundWebhookUrl: '',
+  categoryStations: {},
 };
 
 export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfig {
@@ -237,6 +265,7 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
       vehicleColors: [...DEFAULT_VENUE_CONFIG.vehicleColors],
       vehicleTypes: [...DEFAULT_VENUE_CONFIG.vehicleTypes],
       customTranslations: {},
+      categoryStations: {},
     };
   }
   return {
@@ -290,6 +319,15 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
     kitchenAutoPrintEnabled: raw.kitchenAutoPrintEnabled ?? DEFAULT_VENUE_CONFIG.kitchenAutoPrintEnabled,
     kitchenPrinterMode: raw.kitchenPrinterMode ?? DEFAULT_VENUE_CONFIG.kitchenPrinterMode,
     kitchenPrinterUrl: raw.kitchenPrinterUrl ?? DEFAULT_VENUE_CONFIG.kitchenPrinterUrl,
+    autoCloseTicketHours: raw.autoCloseTicketHours ?? DEFAULT_VENUE_CONFIG.autoCloseTicketHours,
+    requireOrderPin: raw.requireOrderPin ?? DEFAULT_VENUE_CONFIG.requireOrderPin,
+    dailyOrderPin: (raw.dailyOrderPin || '').trim().toUpperCase(),
+    requirePhoneForPayAtVenue:
+      raw.requirePhoneForPayAtVenue ?? DEFAULT_VENUE_CONFIG.requirePhoneForPayAtVenue,
+    maxActiveUnpaidOrdersPerIp:
+      raw.maxActiveUnpaidOrdersPerIp ?? DEFAULT_VENUE_CONFIG.maxActiveUnpaidOrdersPerIp,
+    posOutboundWebhookUrl: (raw.posOutboundWebhookUrl || '').trim(),
+    categoryStations: raw.categoryStations ? { ...raw.categoryStations } : {},
   };
 }
 

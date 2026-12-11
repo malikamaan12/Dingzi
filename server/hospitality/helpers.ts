@@ -256,6 +256,10 @@ export function toPublicCafe(restaurant: Restaurant): PublicCafe {
     defaultTurnDurationMins,
     reservationDepositAmount,
   } = restaurant;
+  const sanitizedVenueConfig = venueConfig ? { ...venueConfig } : {};
+  delete (sanitizedVenueConfig as Record<string, unknown>).dailyOrderPin;
+  delete (sanitizedVenueConfig as Record<string, unknown>).posOutboundWebhookUrl;
+  delete (sanitizedVenueConfig as Record<string, unknown>).kitchenPrinterUrl;
   return {
     id,
     name,
@@ -278,7 +282,7 @@ export function toPublicCafe(restaurant: Restaurant): PublicCafe {
     openingHoursAr: openingHoursAr ?? null,
     openTime,
     closeTime,
-    venueConfig: venueConfig || {},
+    venueConfig: sanitizedVenueConfig,
     orderingMode,
     paymentGateway,
     googleMapsReviewUrl,

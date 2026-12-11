@@ -8,6 +8,7 @@ import { isAuthenticated, isSuperAdmin } from '../localAuth';
 import { getManagedCafe } from '../accessControl';
 import { rateLimit } from '../httpSecurity';
 import { publishRealtimeEvent, type RealtimeChannelScope } from '../realtimeHub';
+import { workerRequests } from '../workerContext';
 import { verifyPosWebhookAuth } from '../payments/gateways';
 import {
   aggregatorLinks,
@@ -686,13 +687,28 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
           ? req.query.domain
           : cafe.customDomain || '';
       const domain = cleanCustomDomainInput(candidateRaw);
+      const workerEnv = workerRequests.getStore()?.env;
+      const cfCustomTarget =
+        (workerEnv?.CF_CUSTOM_DOMAIN_TARGET || process.env.CF_CUSTOM_DOMAIN_TARGET || '').trim();
+      const cfApiToken = (workerEnv?.CF_API_TOKEN || process.env.CF_API_TOKEN || '').trim();
+      const cfZoneId = (workerEnv?.CF_ZONE_ID || process.env.CF_ZONE_ID || '').trim();
+      const platformRootConfigured = Boolean(cfCustomTarget && !/\.workers\.dev$/i.test(cfCustomTarget));
+      const resolvedCnameTarget = platformRootConfigured
+        ? cfCustomTarget
+        : 'dingzi-menu.amaanmalik12.workers.dev';
+      const domainSetupWarning = platformRootConfigured
+        ? null
+        : 'Platform currently runs on *.workers.dev. Attach a custom root domain with Cloudflare for SaaS (CF_CUSTOM_DOMAIN_TARGET, CF_API_TOKEN, CF_ZONE_ID) before pointing café CNAME records, since Cloudflare blocks external CNAMEs to *.workers.dev (Error 1014).';
+
       if (!domain) {
         return res.json({
           domain: null,
           available: true,
           savedOnBranch: false,
           liveHttpsReachable: false,
-          cnameTarget: 'dingzi-menu.amaanmalik12.workers.dev',
+          platformRootConfigured,
+          warning: domainSetupWarning,
+          cnameTarget: resolvedCnameTarget,
         });
       }
       if (isBlockedPrivateDomain(domain)) {
@@ -709,6 +725,31 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
           ),
         )
         .limit(1);
+
+      let cloudflareSslStatus: string | null = null;
+      if (!conflict && platformRootConfigured && cfApiToken && cfZoneId && (cafe.customDomain || '').trim().toLowerCase() === domain) {
+        try {
+          const cfRes = await fetch(
+            `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(cfZoneId)}/custom_hostnames`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${cfApiToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                hostname: domain,
+                ssl: { method: 'http', type: 'dv', settings: { min_tls_version: '1.2' } },
+              }),
+              signal: AbortSignal.timeout(5_000),
+            },
+          );
+          const cfJson: any = await cfRes.json().catch(() => null);
+          cloudflareSslStatus = cfJson?.result?.ssl?.status || (cfRes.status === 409 ? 'already_registered' : null);
+        } catch {
+          cloudflareSslStatus = null;
+        }
+      }
 
       let liveHttpsReachable = false;
       if (/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(domain)) {
@@ -734,7 +775,10 @@ export function mountPosDomainsAndSaasRoutes(app: Express) {
         available: !conflict,
         savedOnBranch: (cafe.customDomain || '').trim().toLowerCase() === domain,
         liveHttpsReachable,
-        cnameTarget: 'dingzi-menu.amaanmalik12.workers.dev',
+        platformRootConfigured,
+        cloudflareSslStatus,
+        warning: domainSetupWarning,
+        cnameTarget: resolvedCnameTarget,
       });
     } catch (e) {
       next(e);

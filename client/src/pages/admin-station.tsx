@@ -12,9 +12,12 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  Trash2,
   Usb,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { DingziMark } from '@/components/staff-brand';
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
@@ -36,6 +39,7 @@ import { apiRequest, queryClient } from '@/lib/queryClient';
 import {
   buildChitFromTicketAndOrder,
   connectWebSerialPrinter,
+  detectPrinterBridgeWarning,
   disconnectWebSerialPrinter,
   hasAutoPrintedTicket,
   isWebSerialConnected,
@@ -49,7 +53,7 @@ import {
   type LocalPrinterSettings,
 } from '@/lib/silentKitchenPrinter';
 import { useAuth } from '@/hooks/useAuth';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import type { GuestOrder, PagerTicket, ServiceBay } from '@shared/schema';
 import { resolveVenueConfig, type KitchenPrinterMode } from '@shared/venueConfig';
 import { humanizeEnum } from '@/lib/formatOps';
@@ -60,11 +64,13 @@ export default function AdminStationPage() {
   const menuQuery = useManagerMenu();
   const cafe = menuQuery.data?.restaurant;
   const menuItems = menuQuery.data?.items || [];
+  const menuCategories = menuQuery.data?.categories || [];
   const canSaveBranchSettings = user?.role === 'super_admin' || user?.staffRole === 'tenant_owner' || user?.staffRole === 'branch_manager';
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [stockSearch, setStockSearch] = useState('');
+  const [stationFilter, setStationFilter] = useState<string>('all');
   const [lastBumped, setLastBumped] = useState<{ id: string; code: string; expiresAt: number } | null>(null);
   const [printerModalOpen, setPrinterModalOpen] = useState(false);
   const [serialReady, setSerialReady] = useState(() => isWebSerialConnected());
@@ -104,19 +110,20 @@ export default function AdminStationPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const pagersQuery = useQuery<{ tickets: PagerTicket[]; orders?: GuestOrder[]; bays: ServiceBay[] }>({
-    queryKey: ['/api/hospitality/pagers'],
-    refetchInterval: 4_000,
-  });
-
-  const ordersQuery = useQuery<{ orders: GuestOrder[] }>({
-    queryKey: ['/api/hospitality/orders'],
-    refetchInterval: 6_000,
-  });
-
-  useRealtimeStream('/api/hospitality/stream', ev => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
+  const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
+    const t = ev.type || '';
+    if (
+      t === 'stream.reconnected' ||
+      t.startsWith('pager.') ||
+      t.startsWith('order.') ||
+      t.startsWith('curbside.') ||
+      t.startsWith('coaster.')
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+    }
+    if (t === 'stream.reconnected' || t.startsWith('order.') || t === 'table.tab_settled') {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
+    }
     if (
       soundEnabled &&
       (ev.type === 'pager.created' ||
@@ -149,6 +156,16 @@ export default function AdminStationPage() {
           });
       }
     }
+  });
+
+  const pagersQuery = useQuery<{ tickets: PagerTicket[]; orders?: GuestOrder[]; bays: ServiceBay[] }>({
+    queryKey: ['/api/hospitality/pagers'],
+    refetchInterval: smartPollInterval(streamConnected, 8_000, { connectedMs: 60_000 }),
+  });
+
+  const ordersQuery = useQuery<{ orders: GuestOrder[] }>({
+    queryKey: ['/api/hospitality/orders'],
+    refetchInterval: smartPollInterval(streamConnected, 10_000, { connectedMs: 60_000 }),
   });
 
   const ordersById = useMemo(() => {
@@ -215,9 +232,73 @@ export default function AdminStationPage() {
     },
   });
 
+  const clearStaleMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest('POST', '/api/hospitality/pagers/clear-stale', { staleHours: 12 });
+      return res.json();
+    },
+    onSuccess: data => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
+      const closed = data?.summary?.closedStaleTickets ?? 0;
+      const coasters = data?.summary?.releasedCoasters ?? 0;
+      toast({
+        title: closed > 0 ? `Cleared ${closed} stale ticket(s)` : 'No stale tickets (>12h)',
+        description: coasters > 0 ? `Released ${coasters} reusable coaster(s).` : undefined,
+      });
+    },
+    onError: (e: Error) => toast({ title: 'Could not clear stale tickets', description: e.message, variant: 'destructive' }),
+  });
+
+  const itemStationMap = useMemo(() => {
+    const cfg = resolveVenueConfig(cafe?.venueConfig);
+    const catById = new Map(menuCategories.map(c => [c.id, c]));
+    const map = new Map<string, string>();
+    for (const item of menuItems) {
+      const cat = catById.get(item.categoryId);
+      const explicit = cfg.categoryStations[item.categoryId];
+      if (explicit) {
+        map.set(item.id, explicit);
+        continue;
+      }
+      const grp = (cat?.menuGroup || 'auto').toLowerCase();
+      if (grp === 'drinks') map.set(item.id, 'Bar / Drinks');
+      else if (grp === 'sweets') map.set(item.id, 'Bakery & Sweets');
+      else if (grp === 'food' || grp === 'snacks') map.set(item.id, 'Hot Kitchen');
+      else map.set(item.id, 'General Prep');
+    }
+    return map;
+  }, [cafe?.venueConfig, menuCategories, menuItems]);
+
+  const availableStations = useMemo(() => {
+    const set = new Set<string>();
+    itemStationMap.forEach(st => set.add(st));
+    return ['all', ...Array.from(set)];
+  }, [itemStationMap]);
+
   const tickets = pagersQuery.data?.tickets || [];
-  const prepTickets = tickets.filter(t => t.status === 'waiting' || t.status === 'preparing');
-  const readyTickets = tickets.filter(t => t.status === 'ready');
+  const staleTicketCount = useMemo(
+    () =>
+      tickets.filter(
+        t =>
+          ['waiting', 'preparing', 'ready'].includes(t.status) &&
+          nowMs - new Date(t.queuedAt).getTime() >= 12 * 60 * 60 * 1000,
+      ).length,
+    [tickets, nowMs],
+  );
+
+  const ticketMatchesStation = (ticket: PagerTicket) => {
+    if (stationFilter === 'all') return true;
+    const ord = ticket.orderId ? ordersById.get(ticket.orderId) : undefined;
+    const lines = Array.isArray(ord?.lineItems) ? ord.lineItems : [];
+    if (lines.length === 0) return stationFilter === 'General Prep';
+    return lines.some(line => (itemStationMap.get(line.menuItemId) || 'General Prep') === stationFilter);
+  };
+
+  const prepTickets = tickets.filter(
+    t => (t.status === 'waiting' || t.status === 'preparing') && ticketMatchesStation(t),
+  );
+  const readyTickets = tickets.filter(t => t.status === 'ready' && ticketMatchesStation(t));
   const arrivedCars = tickets.filter(
     t => ['waiting', 'preparing', 'ready'].includes(t.status) && t.etaStatus === 'arrived',
   );
@@ -254,13 +335,35 @@ export default function AdminStationPage() {
             <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight leading-tight">
               Active Prep Board ({prepTickets.length}) · On Pass ({readyTickets.length})
             </h1>
-            <p className="text-xs text-white/65 mt-0.5 truncate">
-              {cafe?.name ? `${cafe.name} · ` : ''}Barista prep &amp; runner station
+            <p className="text-xs text-white/65 mt-0.5 truncate flex items-center gap-2">
+              <span>{cafe?.name ? `${cafe.name} · ` : ''}Barista prep &amp; runner station</span>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  streamConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {streamConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                <span>{streamConnected ? 'Live' : 'Reconnecting'}</span>
+              </span>
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {staleTicketCount > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={clearStaleMutation.isPending}
+              onClick={() => clearStaleMutation.mutate()}
+              data-testid="button-clear-stale-tickets"
+              className="min-h-10 rounded-xl border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 font-semibold cursor-pointer gap-1.5 text-xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Overdue ({staleTicketCount})</span>
+            </Button>
+          )}
           {showUndo && (
             <Button
               type="button"
@@ -320,6 +423,42 @@ export default function AdminStationPage() {
           </Button>
         </div>
       </header>
+
+      {!streamConnected && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100 flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2 font-medium">
+            <WifiOff className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+            <span>Live branch stream disconnected — auto-polling every 8s and re-syncing automatically when Wi-Fi restores.</span>
+          </span>
+        </div>
+      )}
+
+      {availableStations.length > 2 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Kitchen prep station filter">
+          {availableStations.map(st => {
+            const active = stationFilter === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStationFilter(st)}
+                className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#6236FF] text-white'
+                    : 'bg-[#241E42] text-white/75 hover:bg-[#312959] hover:text-white border border-white/10'
+                }`}
+              >
+                {st === 'all' ? 'All Stations' : st}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <LiveTableServiceBanner darkSurface />
 
@@ -746,18 +885,30 @@ export default function AdminStationPage() {
 
             {printerSettings.mode === 'http_epos' && (
               <div className="space-y-1.5">
-                <Label className="text-xs">LAN Printer / Epson ePOS Endpoint URL</Label>
+                <Label className="text-xs">LAN Printer / Local Print Bridge URL</Label>
                 <Input
                   value={printerSettings.printerUrl}
                   onChange={e => updatePrinterSettings({ printerUrl: e.target.value })}
-                  placeholder="https://printer-relay.local/cgi-bin/epos/service.cgi?devid=local_printer"
+                  placeholder="http://127.0.0.1:9191/print"
                   className="min-h-11 font-mono text-xs"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Supports Epson TM-m30 / TM-T88 ePOS XML (`epos/service.cgi`) or any local HTTPS print relay with CORS enabled accepting `escPosBase64` (browsers block plain HTTP LAN calls from HTTPS pages).
+                  Run <code className="font-mono">node scripts/dingzi-print-bridge.mjs --printer 192.168.1.50:9100</code> on a counter PC and point here to <code className="font-mono">http://127.0.0.1:9191/print</code> for silent ESC/POS printing over HTTPS with zero Mixed Content blocks.
                 </p>
               </div>
             )}
+
+            {(() => {
+              const warning = detectPrinterBridgeWarning(printerSettings.mode, printerSettings.printerUrl);
+              return warning ? (
+                <div
+                  role="status"
+                  className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 leading-relaxed"
+                >
+                  {warning}
+                </div>
+              ) : null;
+            })()}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
               <Button

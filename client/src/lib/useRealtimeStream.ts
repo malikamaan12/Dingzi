@@ -15,6 +15,7 @@ interface SharedRealtimeChannel {
   listeners: Set<EventListener>;
   statusListeners: Set<StatusListener>;
   connected: boolean;
+  hadConnectedOnce: boolean;
   es: EventSource | null;
   ws: WebSocket | null;
   wsEndpointPath: string | null;
@@ -24,6 +25,20 @@ interface SharedRealtimeChannel {
   reconnectAttempt: number;
   disposed: boolean;
   cleanupDomListeners: (() => void) | null;
+}
+
+/**
+ * Returns a gentle safety-sync polling interval when WebSocket/SSE is connected,
+ * fast fallback polling when disconnected, or `false` once a ticket/session is terminal.
+ */
+export function smartPollInterval(
+  connected: boolean,
+  fallbackMs: number,
+  options?: { connectedMs?: number | false; stopped?: boolean },
+): number | false {
+  if (options?.stopped) return false;
+  if (connected) return options?.connectedMs !== undefined ? options.connectedMs : 60_000;
+  return fallbackMs;
 }
 
 let cachedWorkersWsMode = false;
@@ -90,6 +105,7 @@ function getOrCreateChannel(sseUrl: string): SharedRealtimeChannel {
     listeners: new Set(),
     statusListeners: new Set(),
     connected: false,
+    hadConnectedOnce: false,
     es: null,
     ws: null,
     wsEndpointPath: null,
@@ -135,8 +151,18 @@ function getOrCreateChannel(sseUrl: string): SharedRealtimeChannel {
       ch.ws = socket;
 
       socket.onopen = () => {
+        const wasReconnect = ch.hadConnectedOnce;
+        ch.hadConnectedOnce = true;
         ch.reconnectAttempt = 0;
         setChannelConnected(ch, true);
+        if (wasReconnect) {
+          broadcastToChannel(ch, {
+            type: 'stream.reconnected',
+            branchId: '',
+            at: new Date().toISOString(),
+            data: null,
+          });
+        }
       };
 
       socket.onmessage = event => {
@@ -213,7 +239,19 @@ function getOrCreateChannel(sseUrl: string): SharedRealtimeChannel {
   } else {
     try {
       ch.es = new EventSource(sseUrl, { withCredentials: sseUrl.startsWith('/api/hospitality/') });
-      ch.es.onopen = () => setChannelConnected(ch, true);
+      ch.es.onopen = () => {
+        const wasReconnect = ch.hadConnectedOnce;
+        ch.hadConnectedOnce = true;
+        setChannelConnected(ch, true);
+        if (wasReconnect) {
+          broadcastToChannel(ch, {
+            type: 'stream.reconnected',
+            branchId: '',
+            at: new Date().toISOString(),
+            data: null,
+          });
+        }
+      };
       ch.es.onmessage = event => {
         try {
           const parsed = JSON.parse(event.data) as IncomingRealtimeEvent;

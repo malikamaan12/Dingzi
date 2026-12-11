@@ -15,6 +15,22 @@ export interface WorkerEnvironment {
   SUPABASE_SERVICE_ROLE_KEY: string;
   STORAGE_BUCKET: string;
   PASSWORD_SERVICE_SECRET: string;
+  PUBLIC_MENU_ORIGIN?: string;
+  MANAGEMENT_ORIGIN?: string;
+  FCM_SERVICE_ACCOUNT_JSON?: string;
+  APNS_KEY_P8?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_BUNDLE_ID?: string;
+  APNS_SANDBOX?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  WHATSAPP_ACCESS_TOKEN?: string;
+  TWILIO_ACCOUNT_SID?: string;
+  TWILIO_AUTH_TOKEN?: string;
+  TWILIO_FROM_NUMBER?: string;
+  CF_API_TOKEN?: string;
+  CF_ZONE_ID?: string;
+  CF_CUSTOM_DOMAIN_TARGET?: string;
 }
 export interface WorkerRequestContext {
   db: NodePgDatabase<typeof schema>;

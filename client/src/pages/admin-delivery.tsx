@@ -30,6 +30,7 @@ import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useManagerMenu, updateManagerMenu } from '@/lib/managerMenu';
 import { useToast } from '@/hooks/use-toast';
 import type { OrderingMode, PaymentGateway } from '@shared/schema';
+import { resolveVenueConfig } from '@shared/venueConfig';
 
 export default function AdminDeliveryAndCommercePage() {
   const { toast } = useToast();
@@ -61,6 +62,11 @@ export default function AdminDeliveryAndCommercePage() {
   const [sadadSecret, setSadadSecret] = useState('');
   const [sadadCheckoutUrl, setSadadCheckoutUrl] = useState('');
   const [posProvider, setPosProvider] = useState<'generic' | 'foodics' | 'square' | 'odoo'>('generic');
+  const [posOutboundWebhookUrl, setPosOutboundWebhookUrl] = useState('');
+  const [requireOrderPin, setRequireOrderPin] = useState(false);
+  const [dailyOrderPin, setDailyOrderPin] = useState('');
+  const [requirePhoneForPayAtVenue, setRequirePhoneForPayAtVenue] = useState(false);
+  const [autoCloseTicketHours, setAutoCloseTicketHours] = useState(14);
   const [revealedPosSecret, setRevealedPosSecret] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -92,6 +98,12 @@ export default function AdminDeliveryAndCommercePage() {
     setReservationDepositAmount(String(cafe.reservationDepositAmount || '0'));
     setOpenTime(cafe.openTime || '08:00');
     setCloseTime(cafe.closeTime || '23:00');
+    const vcfg = resolveVenueConfig(cafe.venueConfig);
+    setPosOutboundWebhookUrl(vcfg.posOutboundWebhookUrl || '');
+    setRequireOrderPin(vcfg.requireOrderPin);
+    setDailyOrderPin(vcfg.dailyOrderPin || '');
+    setRequirePhoneForPayAtVenue(vcfg.requirePhoneForPayAtVenue);
+    setAutoCloseTicketHours(vcfg.autoCloseTicketHours || 14);
   }, [cafe]);
 
   const paymentConfigQuery = useQuery<{
@@ -187,6 +199,9 @@ export default function AdminDeliveryAndCommercePage() {
         available: boolean;
         savedOnBranch: boolean;
         liveHttpsReachable: boolean;
+        platformRootConfigured?: boolean;
+        cloudflareSslStatus?: string | null;
+        warning?: string | null;
         cnameTarget: string;
       }>;
     },
@@ -216,6 +231,14 @@ export default function AdminDeliveryAndCommercePage() {
         slotIntervalMins: Number(slotIntervalMins) || 30,
         defaultTurnDurationMins: Number(defaultTurnDurationMins) || 90,
         reservationDepositAmount: String(Number(reservationDepositAmount || 0).toFixed(2)),
+        venueConfig: {
+          ...(cafe.venueConfig || {}),
+          posOutboundWebhookUrl: posOutboundWebhookUrl.trim(),
+          requireOrderPin,
+          dailyOrderPin: dailyOrderPin.trim().toUpperCase(),
+          requirePhoneForPayAtVenue,
+          autoCloseTicketHours: Math.max(2, Math.min(72, Number(autoCloseTicketHours) || 14)),
+        },
       });
       return res.json();
     },
@@ -387,13 +410,22 @@ export default function AdminDeliveryAndCommercePage() {
                   </Button>
                 </div>
                 {domainCheckMutation.data?.domain && (
-                  <p className="text-[11px] mt-1 text-muted-foreground" role="status">
-                    {!domainCheckMutation.data.available
-                      ? 'Claimed by another venue.'
-                      : domainCheckMutation.data.liveHttpsReachable
-                        ? 'HTTPS active & reachable.'
-                        : `Available — point CNAME to ${domainCheckMutation.data.cnameTarget}`}
-                  </p>
+                  <div className="space-y-1 mt-1" role="status">
+                    <p className="text-[11px] text-muted-foreground">
+                      {!domainCheckMutation.data.available
+                        ? 'Claimed by another venue.'
+                        : domainCheckMutation.data.liveHttpsReachable
+                          ? 'HTTPS active & reachable.'
+                          : domainCheckMutation.data.platformRootConfigured
+                            ? `Available — point CNAME to ${domainCheckMutation.data.cnameTarget}`
+                            : 'Available in database — requires Cloudflare for SaaS custom root domain to issue SSL.'}
+                    </p>
+                    {domainCheckMutation.data.warning && (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                        {domainCheckMutation.data.warning}
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
               <div className="lg:col-span-2 space-y-1.5">
@@ -489,6 +521,46 @@ export default function AdminDeliveryAndCommercePage() {
                 <span>Pager Wait Mini-Game</span>
                 <Switch checked={pagerMiniGameEnabled} onCheckedChange={setPagerMiniGameEnabled} />
               </label>
+            </div>
+
+            <div className="rounded-2xl border bg-muted/25 p-4 space-y-3">
+              <div>
+                <strong className="text-sm block">Anti-Spam Guard &amp; Overnight Ticket Auto-Close</strong>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Protect Mode B (Pay at Venue) from remote fake orders and automatically archive stale tickets after closing.
+                </p>
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <label className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-card cursor-pointer min-h-11">
+                  <span className="text-xs font-semibold">Require Daily Order PIN</span>
+                  <Switch checked={requireOrderPin} onCheckedChange={setRequireOrderPin} />
+                </label>
+                <div className="space-y-1">
+                  <Label className="text-xs">Daily Table / Counter PIN</Label>
+                  <Input
+                    value={dailyOrderPin}
+                    onChange={e => setDailyOrderPin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))}
+                    placeholder="e.g. 4820"
+                    disabled={!requireOrderPin}
+                    className="min-h-11 font-mono text-xs"
+                  />
+                </div>
+                <label className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-card cursor-pointer min-h-11">
+                  <span className="text-xs font-semibold">Require Phone (Pay at Venue)</span>
+                  <Switch checked={requirePhoneForPayAtVenue} onCheckedChange={setRequirePhoneForPayAtVenue} />
+                </label>
+                <div className="space-y-1">
+                  <Label className="text-xs">Auto-Close Stale Tickets (hrs)</Label>
+                  <Input
+                    type="number"
+                    min={2}
+                    max={72}
+                    value={autoCloseTicketHours}
+                    onChange={e => setAutoCloseTicketHours(Number(e.target.value) || 14)}
+                    className="min-h-11 font-mono text-xs"
+                  />
+                </div>
+              </div>
             </div>
           </form>
         </TabsContent>
@@ -742,6 +814,32 @@ export default function AdminDeliveryAndCommercePage() {
             <span>Idempotent by invoice number</span>
           </div>
         )}
+
+        <div className="pt-3 border-t space-y-2">
+          <Label className="text-xs font-semibold block">
+            Outbound POS Push Webhook URL (Two-Way Sync: dingzi -&gt; Foodics / Odoo / Square / Middleware)
+          </Label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input
+              value={posOutboundWebhookUrl}
+              onChange={e => setPosOutboundWebhookUrl(e.target.value)}
+              placeholder="https://pos-bridge.yourcafe.qa/webhooks/dingzi"
+              className="min-h-11 font-mono text-xs flex-1"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saveCommerce.isPending}
+              onClick={() => saveCommerce.mutate()}
+              className="min-h-11 px-4 cursor-pointer shrink-0"
+            >
+              {saveCommerce.isPending ? 'Saving…' : 'Save Outbound URL'}
+            </Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Whenever guests place or pay for an order in dingzi (or staff issues a refund), dingzi sends an HMAC-SHA256 signed JSON POST (<code className="font-mono">X-Dingzi-Signature</code>, <code className="font-mono">X-Dingzi-Event</code>) to this HTTPS endpoint.
+          </p>
+        </div>
       </section>
         </TabsContent>
 

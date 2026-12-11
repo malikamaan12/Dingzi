@@ -10,6 +10,7 @@ import { publishRealtimeEvent } from '../realtimeHub';
 import { withTenantRlsTransaction } from '../rlsContext';
 import {
   decryptGatewaySecret,
+  dispatchLiveGatewayRefund,
   encryptGatewaySecret,
   generatePosWebhookSecret,
   maskGatewayValue,
@@ -29,7 +30,8 @@ import {
 } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
 import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
-import { branchLocalDate, nextDailyOrderNumber, nextDailyPagerCode } from './helpers';
+import { branchLocalDate, loadBranchGatewaySecrets, nextDailyOrderNumber, nextDailyPagerCode } from './helpers';
+import { enqueueOutboundPosSync } from './outboundPosSync';
 
 export function mountOrdersTeamAndTenantRoutes(app: Express) {
   app.get('/api/hospitality/orders', isAuthenticated, async (req: any, res, next) => {
@@ -314,9 +316,59 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         .object({
           refundAmount: z.union([z.number(), z.string()]).optional(),
           reason: z.string().trim().min(2).max(300),
+          manualPortalConfirmed: z.boolean().optional(),
         })
         .strict()
         .parse(req.body);
+
+      const branchSecrets = await loadBranchGatewaySecrets(cafe.id);
+      const [preOrder] = await db
+        .select()
+        .from(guestOrders)
+        .where(and(eq(guestOrders.id, orderId), eq(guestOrders.restaurantId, cafe.id)));
+      if (!preOrder) return res.status(404).json({ message: 'Order not found in this branch' });
+
+      const preTotalCents = Math.round(Number(preOrder.total || 0) * 100);
+      const preAlreadyCents = Math.round(Number(preOrder.refundedAmount || 0) * 100);
+      const preRemainingCents = Math.max(0, preTotalCents - preAlreadyCents);
+      const preRequestedCents =
+        body.refundAmount !== undefined && String(body.refundAmount).trim() !== ''
+          ? Math.round(Number(body.refundAmount) * 100)
+          : preRemainingCents;
+
+      let gatewayRefundStatus: string = 'ledger_only';
+      if (
+        preOrder.paymentStatus === 'paid' &&
+        preOrder.paidAt &&
+        preRemainingCents > 0 &&
+        Number.isFinite(preRequestedCents) &&
+        preRequestedCents > 0 &&
+        preRequestedCents <= preRemainingCents
+      ) {
+        const gwResult = await dispatchLiveGatewayRefund({
+          provider: preOrder.paymentProvider,
+          paymentReference: preOrder.paymentReference,
+          refundAmount: (preRequestedCents / 100).toFixed(2),
+          reason: body.reason,
+          branchSecrets,
+        });
+        gatewayRefundStatus = gwResult.status;
+        if (
+          (gwResult.status === 'gateway_failed' || gwResult.status === 'manual_portal_required') &&
+          !body.manualPortalConfirmed
+        ) {
+          return res.status(gwResult.status === 'gateway_failed' ? 502 : 409).json({
+            message:
+              gwResult.message ||
+              'Live gateway refund did not settle automatically. Complete the reversal in your merchant portal, then confirm.',
+            requiresManualPortalConfirmation: true,
+            gatewayRefundStatus: gwResult.status,
+          });
+        }
+        if (body.manualPortalConfirmed && gwResult.status !== 'gateway_settled') {
+          gatewayRefundStatus = 'manual_portal_confirmed';
+        }
+      }
 
       const outcome = await db.transaction(async tx => {
         const [existing] = await tx
@@ -435,7 +487,8 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         });
       }
 
-      res.json({ order: outcome.order });
+      enqueueOutboundPosSync(cafe, 'order.refunded', outcome.order);
+      res.json({ order: outcome.order, gatewayRefundStatus });
     } catch (e: any) {
       if (e?.status) return res.status(e.status).json({ message: e.message });
       next(e);

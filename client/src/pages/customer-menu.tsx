@@ -133,8 +133,8 @@ function CustomerMenuContent() {
     enabled: !!id,
     queryKey: ['/api/menu/public', id],
     queryFn: ({ signal }) => getMenuData('/api/menu/public/' + id, signal),
-    staleTime: 2500,
-    refetchInterval: 5000,
+    staleTime: 25_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
     retry: (attempt, error) =>
       attempt < 1 && (!(error instanceof MenuLoadError) || error.status === 0 || error.status === 429 || error.status >= 500),

@@ -6,13 +6,20 @@ import { storage } from '../storage';
 import { isAuthenticated } from '../localAuth';
 import { getManagedCafe } from '../accessControl';
 import { publishRealtimeEvent } from '../realtimeHub';
-import { deferRequestTask } from '../workerContext';
+import { deferBackgroundTask, deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
+import {
+  buildWhatsappDeepLink,
+  dispatchGuestReadyFallbackMessage,
+  extractFallbackPhoneFromNotes,
+} from '../guestMessaging';
+import { publicExperienceOrigin } from '@shared/menuIdentity';
 import { withTenantRlsTransaction } from '../rlsContext';
 import { isSafeHttpUrl } from '@shared/safeUrl';
 import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
 import { branchLocalDate, busyTableIdsForWindow, findTableAllocation, nextDailyPagerCode, nextWaitlistCode } from './helpers';
+import { clearStaleBranchOperations } from './housekeeping';
 
 export function mountStaffPagerAndFloorRoutes(app: Express) {
   app.get('/api/hospitality/pagers', isAuthenticated, async (req: any, res, next) => {
@@ -416,7 +423,30 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
             urgent: true,
           }),
         );
-        return res.json({ ticket: buzzed });
+        let guestPhone = extractFallbackPhoneFromNotes(buzzed.notes);
+        if (!guestPhone && buzzed.orderId) {
+          const [ord] = await db
+            .select({ customerPhone: guestOrders.customerPhone })
+            .from(guestOrders)
+            .where(eq(guestOrders.id, buzzed.orderId));
+          guestPhone = ord?.customerPhone || null;
+        }
+        const trackingUrl = `${publicExperienceOrigin()}/pager/${buzzed.trackingToken}`;
+        const waFallbackText = `${cafe.name}: Reminder! Order ${buzzed.ticketCode} is READY at the pickup counter. ${trackingUrl}`;
+        const whatsappFallbackUrl = buildWhatsappDeepLink(guestPhone, waFallbackText);
+        if (guestPhone) {
+          deferBackgroundTask(
+            dispatchGuestReadyFallbackMessage({
+              phone: guestPhone,
+              cafeName: cafe.name,
+              ticketCode: buzzed.ticketCode,
+              subtitle: `Reminder (#${buzzed.buzzCount}): Your order is waiting at the pickup counter.`,
+              trackingUrl,
+              kind: 'pager',
+            }),
+          );
+        }
+        return res.json({ ticket: buzzed, whatsappFallbackUrl });
       }
 
       const patch: Partial<typeof pagerTickets.$inferInsert> = { status: action };
@@ -459,6 +489,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
         branchId: cafe.id,
         data: { ticket: updated },
       });
+      let whatsappFallbackUrl: string | null = null;
       if (action === 'ready') {
         deferRequestTask(
           dispatchPushAlertToScopes([`pager:${updated.trackingToken}`], {
@@ -470,9 +501,53 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
             urgent: true,
           }),
         );
+        let guestPhone = extractFallbackPhoneFromNotes(updated.notes);
+        if (!guestPhone && updated.orderId) {
+          const [ord] = await db
+            .select({ customerPhone: guestOrders.customerPhone })
+            .from(guestOrders)
+            .where(eq(guestOrders.id, updated.orderId));
+          guestPhone = ord?.customerPhone || null;
+        }
+        const trackingUrl = `${publicExperienceOrigin()}/pager/${updated.trackingToken}`;
+        whatsappFallbackUrl = buildWhatsappDeepLink(
+          guestPhone,
+          `${cafe.name}: Order ${updated.ticketCode} is READY! ${cfg.pagerReadySubtitle} ${trackingUrl}`,
+        );
+        if (guestPhone) {
+          deferBackgroundTask(
+            dispatchGuestReadyFallbackMessage({
+              phone: guestPhone,
+              cafeName: cafe.name,
+              ticketCode: updated.ticketCode,
+              subtitle: cfg.pagerReadySubtitle,
+              trackingUrl,
+              kind: 'pager',
+            }),
+          );
+        }
       }
 
-      res.json({ ticket: updated });
+      res.json({ ticket: updated, whatsappFallbackUrl });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // 1-Tap Overnight / Stale Operations Cleanup (closes old tickets, releases stuck coasters, expires old holds)
+  app.post('/api/hospitality/pagers/clear-stale', isAuthenticated, async (req: any, res, next) => {
+    try {
+      const cafe = await getManagedCafe(req);
+      if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const cfg = resolveVenueConfig(cafe.venueConfig);
+      const body = z
+        .object({
+          staleHours: z.number().int().min(1).max(72).optional(),
+        })
+        .strict()
+        .parse(req.body || {});
+      const summary = await clearStaleBranchOperations(cafe.id, body.staleHours ?? cfg.autoCloseTicketHours);
+      res.json({ ok: true, summary });
     } catch (e) {
       next(e);
     }
@@ -749,20 +824,39 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
         branchId: cafe.id,
         data: { entry: updated },
       });
+      let whatsappFallbackUrl: string | null = null;
       if (action === 'ready' || action === 'rebuzz') {
+        const wlSub = cfg.waitlistReadySubtitle.replace('{mins}', String(cfg.waitlistHoldMins));
         deferRequestTask(
           dispatchPushAlertToScopes([`waitlist:${updated.trackingToken}`], {
             title: `${cafe.name} · Your Table is Ready (${updated.ticketCode})!`,
-            body: cfg.waitlistReadySubtitle.replace('{mins}', String(cfg.waitlistHoldMins)),
+            body: wlSub,
             tag: `waitlist-${updated.ticketCode}`,
             url: `/waitlist/${updated.trackingToken}`,
             ticketCode: updated.ticketCode,
             urgent: true,
           }),
         );
+        const trackingUrl = `${publicExperienceOrigin()}/waitlist/${updated.trackingToken}`;
+        whatsappFallbackUrl = buildWhatsappDeepLink(
+          updated.guestPhone,
+          `${cafe.name}: Your table (${updated.ticketCode}) is READY! ${wlSub} ${trackingUrl}`,
+        );
+        if (updated.guestPhone) {
+          deferBackgroundTask(
+            dispatchGuestReadyFallbackMessage({
+              phone: updated.guestPhone,
+              cafeName: cafe.name,
+              ticketCode: updated.ticketCode,
+              subtitle: wlSub,
+              trackingUrl,
+              kind: 'waitlist',
+            }),
+          );
+        }
       }
 
-      res.json({ entry: updated });
+      res.json({ entry: updated, whatsappFallbackUrl });
     } catch (e) {
       next(e);
     }

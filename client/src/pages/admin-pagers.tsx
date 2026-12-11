@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Square,
   Star,
+  Trash2,
   Wifi,
   X,
   Zap,
@@ -30,7 +31,7 @@ import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { useToast } from '@/hooks/use-toast';
 import { playStaffArrivalChime } from '@/lib/pagerAudio';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
 import { subscribeStaffLockScreenPush } from '@/lib/mobileBridge';
@@ -63,16 +64,25 @@ export default function AdminPagersPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const queueQuery = useQuery<{ tickets: any[]; orders: any[]; bays: any[]; coasters?: any[] }>({
-    queryKey: ['/api/hospitality/pagers'],
-    refetchInterval: 5000,
-  });
-
-  useRealtimeStream('/api/hospitality/stream', ev => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+  const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
+    const t = ev.type || '';
+    if (
+      t === 'stream.reconnected' ||
+      t.startsWith('pager.') ||
+      t.startsWith('order.') ||
+      t.startsWith('curbside.') ||
+      t.startsWith('coaster.')
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+    }
     if (ev.type === 'order.created' || ev.type === 'order.paid' || ev.type === 'curbside.arrived') {
       playStaffArrivalChime();
     }
+  });
+
+  const queueQuery = useQuery<{ tickets: any[]; orders: any[]; bays: any[]; coasters?: any[] }>({
+    queryKey: ['/api/hospitality/pagers'],
+    refetchInterval: smartPollInterval(streamConnected, 8_000, { connectedMs: 60_000 }),
   });
 
   const issueMutation = useMutation({
@@ -141,7 +151,13 @@ export default function AdminPagersPage() {
       }
 
       if (vars.action === 'ready' || vars.action === 'rebuzz') {
-        toast({ title: 'Guest buzzed!', description: 'Instant audio & vibration sent to guest phone.' });
+        const waUrl = typeof data?.whatsappFallbackUrl === 'string' ? data.whatsappFallbackUrl : null;
+        toast({
+          title: 'Guest buzzed!',
+          description: waUrl
+            ? 'Push & audio sent. Guest mobile on file — WhatsApp/SMS backup triggered.'
+            : 'Instant audio & vibration sent to guest phone.',
+        });
       } else if (vars.action === 'recall') {
         setLastBump(prev => (prev?.id === vars.id ? null : prev));
         toast({
@@ -231,7 +247,28 @@ export default function AdminPagersPage() {
     },
   });
 
+  const clearStaleMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest('POST', '/api/hospitality/pagers/clear-stale', { staleHours: 12 });
+      return res.json();
+    },
+    onSuccess: data => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
+      const closed = data?.summary?.closedStaleTickets ?? 0;
+      const coasters = data?.summary?.releasedCoasters ?? 0;
+      toast({
+        title: closed > 0 ? `Cleared ${closed} stale ticket(s)` : 'No overdue tickets (>12h)',
+        description: coasters > 0 ? `Released ${coasters} reusable coaster(s).` : undefined,
+      });
+    },
+    onError: (e: Error) => toast({ title: 'Could not clear stale tickets', description: e.message, variant: 'destructive' }),
+  });
+
   const tickets = queueQuery.data?.tickets || [];
+  const staleTicketCount = tickets.filter(
+    t => ['waiting', 'preparing', 'ready'].includes(t.status) && now - new Date(t.queuedAt).getTime() >= 12 * 60 * 60 * 1000,
+  ).length;
   const coasters = queueQuery.data?.coasters || [];
   const ordersById = new Map((queueQuery.data?.orders || []).map(o => [o.id, o]));
   const baysById = new Map((queueQuery.data?.bays || []).map(b => [b.id, b]));
@@ -304,6 +341,19 @@ export default function AdminPagersPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm shrink-0" role="status" aria-atomic="true">
+          {staleTicketCount > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={clearStaleMutation.isPending}
+              onClick={() => clearStaleMutation.mutate()}
+              className="min-h-10 rounded-xl cursor-pointer gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-300"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Overdue ({staleTicketCount})</span>
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"

@@ -26,7 +26,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { apiRequest, queryClient } from '@/lib/queryClient';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { formatEffectiveRoleTitle, resolveStaffCapabilities } from '@shared/rbac';
 import { resolveVenueConfig } from '@shared/venueConfig';
 import type {
@@ -87,15 +87,35 @@ export default function AdminFrontDeskPage() {
     return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   });
 
+  const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
+    const t = ev.type || '';
+    if (t === 'stream.reconnected' || t.startsWith('pager.') || t.startsWith('curbside.') || t.startsWith('coaster.')) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+    }
+    if (caps.canSettlePos && (t === 'stream.reconnected' || t.startsWith('order.') || t === 'table.tab_settled')) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
+    }
+    if (
+      caps.canManageTables &&
+      (t === 'stream.reconnected' || t.startsWith('reservation.') || t.startsWith('waitlist.') || t.startsWith('table.'))
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/floor'] });
+    }
+    if (t === 'stream.reconnected' || t.startsWith('coaster.') || t === 'pager.created' || t === 'pager.updated') {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
+    }
+  });
+
   const pagersQuery = useQuery<{ tickets: PagerTicket[]; bays: ServiceBay[] }>({
     queryKey: ['/api/hospitality/pagers'],
-    refetchInterval: 5_000,
+    refetchInterval: smartPollInterval(streamConnected, 8_000, { connectedMs: 60_000 }),
   });
 
   const ordersQuery = useQuery<{ orders: GuestOrder[]; tickets: PagerTicket[]; currency: string }>({
     queryKey: ['/api/hospitality/orders'],
     enabled: caps.canSettlePos,
-    refetchInterval: 6_000,
+    refetchInterval: smartPollInterval(streamConnected, 10_000, { connectedMs: 60_000 }),
   });
 
   const floorQuery = useQuery<{
@@ -106,19 +126,12 @@ export default function AdminFrontDeskPage() {
   }>({
     queryKey: ['/api/hospitality/floor'],
     enabled: caps.canManageTables,
-    refetchInterval: 6_000,
+    refetchInterval: smartPollInterval(streamConnected, 10_000, { connectedMs: 60_000 }),
   });
 
   const tagsQuery = useQuery<{ tags: SmartTag[] }>({
     queryKey: ['/api/hospitality/smart-tags'],
-    refetchInterval: 8_000,
-  });
-
-  useRealtimeStream('/api/hospitality/stream', () => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
-    if (caps.canSettlePos) void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
-    if (caps.canManageTables) void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/floor'] });
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
+    refetchInterval: smartPollInterval(streamConnected, 12_000, { connectedMs: 90_000 }),
   });
 
   const idleCoasters = useMemo(

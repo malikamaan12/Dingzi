@@ -46,7 +46,7 @@ import {
 import { dismissGuestPass, readGuestProfile, saveGuestPass, saveGuestProfile } from '@/lib/guestSession';
 import { PwaInstallBanner } from '@/components/mobile/PwaInstallBanner';
 import { DingziMark } from '@/components/staff-brand';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 
 function BeanCatcherMiniGame() {
   const [score, setScore] = useState(0);
@@ -151,6 +151,32 @@ function VirtualPagerContent() {
     return () => window.clearInterval(id);
   }, []);
 
+  const [streamStopped, setStreamStopped] = useState(false);
+  const [streamConnected, setStreamConnected] = useState(false);
+  const [fallbackPhoneInput, setFallbackPhoneInput] = useState(() => readGuestProfile().phone || '');
+  const [fallbackPhoneSaved, setFallbackPhoneSaved] = useState(false);
+  const [fallbackPhoneError, setFallbackPhoneError] = useState('');
+
+  const saveFallbackPhoneMutation = useMutation({
+    mutationFn: async (phone: string) => {
+      const res = await apiRequest('POST', `/api/public/pager/${token}/arm`, {
+        mode: 'sms_whatsapp',
+        fallbackPhone: phone,
+      });
+      return res.json();
+    },
+    onSuccess: (_data, phone) => {
+      setFallbackPhoneSaved(true);
+      setFallbackPhoneError('');
+      saveGuestProfile({ phone });
+      void queryClient.invalidateQueries({ queryKey: ['/api/public/pager', token] });
+    },
+    onError: (e: Error) => {
+      setFallbackPhoneSaved(false);
+      setFallbackPhoneError(e.message || 'Invalid mobile number');
+    },
+  });
+
   const pagerQuery = useQuery<any>({
     enabled: Boolean(token),
     queryKey: ['/api/public/pager', token],
@@ -162,8 +188,12 @@ function VirtualPagerContent() {
       if (shouldClaim) setClaimedOnce(true);
       return res.json();
     },
-    refetchInterval: 3500,
-    refetchIntervalInBackground: true,
+    refetchInterval: q => {
+      const st = q.state.data?.ticket?.status;
+      if (st && ['collected', 'cancelled', 'no_show'].includes(st)) return false;
+      return smartPollInterval(streamConnected, 8_000, { connectedMs: 45_000 });
+    },
+    refetchIntervalInBackground: !streamStopped && !streamConnected,
   });
 
   const data = pagerQuery.data;
@@ -223,23 +253,35 @@ function VirtualPagerContent() {
     };
   }, [token, ticket?.ticketCode, ticket?.status, restaurant?.name, isSilentPreview, audioArmed]);
 
-  useRealtimeStream(token ? `/api/public/stream/pager/${token}` : null, event => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/public/pager', token] });
-    if (isSilentPreview) return;
-    if (event.type === 'pager.acknowledged') {
-      stopContinuousRinger(
-        restaurant && ticket ? { cafeName: restaurant.name, ticketCode: ticket.ticketCode } : undefined,
-      );
-      return;
-    }
-    if (event.type === 'pager.buzzed' || event.data?.ticket?.status === 'ready') {
-      startContinuousRinger({
-        cafeName: restaurant?.name || 'Café',
-        ticketCode: ticket?.ticketCode || event.data?.ticket?.ticketCode || 'READY',
-        subtitle: readySubtitle,
-      });
-    }
-  });
+  useEffect(() => {
+    if (!ticket?.status) return;
+    setStreamStopped(['collected', 'cancelled', 'no_show'].includes(ticket.status));
+  }, [ticket?.status]);
+
+  const { connected: liveWsConnected } = useRealtimeStream(
+    token && !streamStopped ? `/api/public/stream/pager/${token}` : null,
+    event => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/public/pager', token] });
+      if (isSilentPreview) return;
+      if (event.type === 'pager.acknowledged') {
+        stopContinuousRinger(
+          restaurant && ticket ? { cafeName: restaurant.name, ticketCode: ticket.ticketCode } : undefined,
+        );
+        return;
+      }
+      if (event.type === 'pager.buzzed' || event.data?.ticket?.status === 'ready') {
+        startContinuousRinger({
+          cafeName: restaurant?.name || 'Café',
+          ticketCode: ticket?.ticketCode || event.data?.ticket?.ticketCode || 'READY',
+          subtitle: readySubtitle,
+        });
+      }
+    },
+  );
+
+  useEffect(() => {
+    setStreamConnected(liveWsConnected);
+  }, [liveWsConnected]);
 
   const prevStatusKey = `${ticket?.status || ''}:${ticket?.buzzCount || 0}`;
   const [seenKey, setSeenKey] = useState('');
@@ -618,6 +660,74 @@ function VirtualPagerContent() {
                   : pushNote || t('Lock-Screen Speaker Keep-Alive active — safe to lock your phone.')
                 : t('Tap once before locking your phone so your speaker & vibration ring when ready.')}
             </p>
+          )}
+          {!isCollected && !isSilentPreview && (
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (!fallbackPhoneInput.trim()) return;
+                saveFallbackPhoneMutation.mutate(fallbackPhoneInput.trim());
+              }}
+              className={`mt-3 pt-3 border-t border-current/10 text-start space-y-1.5`}
+            >
+              <label
+                htmlFor="pager-fallback-phone"
+                className={`block text-[11px] font-semibold ${isReady ? 'text-white/85' : 'text-[#57507A]'}`}
+              >
+                {language === 'ar'
+                  ? 'تنبيه احتياطي عبر واتساب / SMS (موصى به لمستخدمي iPhone Safari)'
+                  : 'WhatsApp / SMS Ready Backup (recommended on iPhone Safari)'}
+              </label>
+              <div className="flex flex-col min-[420px]:flex-row gap-2">
+                <Input
+                  id="pager-fallback-phone"
+                  type="tel"
+                  inputMode="tel"
+                  value={fallbackPhoneInput}
+                  onChange={e => {
+                    setFallbackPhoneInput(e.target.value);
+                    setFallbackPhoneSaved(false);
+                    setFallbackPhoneError('');
+                  }}
+                  placeholder="+974 5512 3456"
+                  className={`min-h-11 text-sm rounded-xl ${
+                    isReady
+                      ? 'bg-[#241E42] border-white/20 text-white placeholder:text-white/45'
+                      : 'bg-white border-[#E5E2F2] text-[#17132E]'
+                  }`}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={!fallbackPhoneInput.trim() || saveFallbackPhoneMutation.isPending}
+                  className={`min-h-11 px-4 rounded-xl font-semibold cursor-pointer shrink-0 ${
+                    isReady
+                      ? 'border-white/25 bg-[#241E42] text-white hover:bg-[#312959]'
+                      : 'border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] hover:bg-[#EFEAFF]'
+                  }`}
+                >
+                  {fallbackPhoneSaved
+                    ? language === 'ar'
+                      ? 'تم الحفظ'
+                      : 'Saved'
+                    : language === 'ar'
+                      ? 'حفظ الرقم'
+                      : 'Save Backup'}
+                </Button>
+              </div>
+              {fallbackPhoneError && (
+                <p className="text-[11px] font-medium text-rose-500" role="alert">
+                  {fallbackPhoneError}
+                </p>
+              )}
+              {fallbackPhoneSaved && (
+                <p className={`text-[11px] font-medium ${isReady ? 'text-[#C8FF42]' : 'text-emerald-700'}`} role="status">
+                  {language === 'ar'
+                    ? 'تم تفعيل تنبيه واتساب / SMS الاحتياطي لطلبك.'
+                    : 'WhatsApp / SMS backup armed for when your order is ready.'}
+                </p>
+              )}
+            </form>
           )}
         </section>
 

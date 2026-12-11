@@ -10,19 +10,21 @@ import { publicMediaId, cachedPublicMedia, streamPublicMedia } from './workerPub
 import { publicMenuRequestAllowed, blockedPublicMenuRequest } from './publicMenuBoundary';
 import { secureWorkerResponse } from './securityHeaders';
 import { guestMenuId, serveGuestMenu } from './workerGuestMenu';
+import { runRawSqlHousekeeping } from './hospitality/housekeeping';
 export { BranchRealtimeDO } from './durable-objects/branch-hub';
 
 types.setTypeParser(1114, value => new Date(value + 'Z'));
 let application: Promise<void> | undefined;
 let lastCleanup = 0;
 async function cleanExpired(client: Client) {
-  // The free account has no spare cron slots. Small batches during API traffic
-  // keep expired records bounded; a quiet café needs no background invocation.
-  if (Date.now() - lastCleanup < 6 * 60 * 60 * 1000) return;
+  // Runs throttled every 15 minutes during API traffic so expired sessions, abandoned
+  // online checkouts, stuck coasters, and overnight overdue tickets self-clean even without crons.
+  if (Date.now() - lastCleanup < 15 * 60 * 1000) return;
   lastCleanup = Date.now();
   try {
     await client.query('DELETE FROM rate_limit_buckets WHERE id IN (SELECT id FROM rate_limit_buckets WHERE reset_at < now() LIMIT 500)');
     await client.query('DELETE FROM sessions WHERE sid IN (SELECT sid FROM sessions WHERE expire < now() LIMIT 500)');
+    await runRawSqlHousekeeping(client);
   } catch (error: any) {
     lastCleanup = 0;
     console.error('Expiry cleanup failed', { type: error?.name, code: error?.code });
@@ -239,17 +241,23 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
 }
 export default {
   async fetch(request: Request, env: WorkerEnvironment, ctx: ExecutionContext): Promise<Response> {
-    try { return secureWorkerResponse(request, await handleRequest(request, env, ctx)); }
+    const surface = env.APPLICATION_SURFACE === 'management' ? 'management' : 'public';
+    try { return secureWorkerResponse(request, await handleRequest(request, env, ctx), surface); }
     catch (error: any) {
       console.error('Worker request failed', { type: error?.name, code: error?.code });
-      return secureWorkerResponse(request, Response.json({ message: 'Service temporarily unavailable. Please try again.' }, { status: 503 }));
+      return secureWorkerResponse(request, Response.json({ message: 'Service temporarily unavailable. Please try again.' }, { status: 503 }), surface);
     }
   },
   async scheduled(_event: ScheduledController, env: WorkerEnvironment, ctx: ExecutionContext) {
     if (!configured(env)) return;
     ctx.waitUntil((async () => {
       const client = new Client({ connectionString: env.HYPERDRIVE.connectionString, connectionTimeoutMillis: 10000 });
-      try { await client.connect(); await client.query('DELETE FROM rate_limit_buckets WHERE reset_at < now()'); await client.query('DELETE FROM sessions WHERE expire < now()'); }
+      try {
+        await client.connect();
+        await client.query('DELETE FROM rate_limit_buckets WHERE reset_at < now()');
+        await client.query('DELETE FROM sessions WHERE expire < now()');
+        await runRawSqlHousekeeping(client);
+      }
       finally { await client.end(); }
     })());
   },

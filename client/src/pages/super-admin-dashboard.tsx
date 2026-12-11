@@ -630,12 +630,12 @@ export default function SuperAdminDashboard() {
 
   const portfolioQuery = useQuery<PortfolioAnalyticsResponse>({
     queryKey: ['/api/super-admin/portfolio-analytics'],
-    refetchInterval: 10_000,
+    refetchInterval: 45_000,
   });
 
   const applicationsQuery = useQuery<OnboardingApplicationsResponse>({
     queryKey: ['/api/super-admin/onboarding/applications'],
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
   });
 
   const reactivateMutation = useMutation({

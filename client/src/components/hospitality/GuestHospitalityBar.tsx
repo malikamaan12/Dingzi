@@ -130,6 +130,7 @@ export default function GuestHospitalityBar({
   const [vehType, setVehType] = useState<string>(savedProfile.vehicleType || venueCfg.vehicleTypes[0] || 'SUV');
   const [plate, setPlate] = useState(savedProfile.licensePlate);
   const [orderNotes, setOrderNotes] = useState('');
+  const [orderPin, setOrderPin] = useState('');
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{
     code: string;
@@ -443,6 +444,7 @@ export default function GuestHospitalityBar({
         licensePlate: channel === 'curbside' || channel === 'drive_thru' ? plate.trim() || null : null,
         notes: orderNotes.trim() || null,
         promoCode: activePromoEval.eligible && appliedPromo ? appliedPromo.code : null,
+        ...(orderPin.trim() ? { orderPin: orderPin.trim().toUpperCase() } : {}),
         items: cart.map(item => ({
           menuItemId: item.menuItemId,
           quantity: item.quantity,
@@ -818,6 +820,8 @@ export default function GuestHospitalityBar({
         setPlate={setPlate}
         orderNotes={orderNotes}
         setOrderNotes={setOrderNotes}
+        orderPin={orderPin}
+        setOrderPin={setOrderPin}
         promoInput={promoInput}
         setPromoInput={setPromoInput}
         appliedPromoCode={activePromoEval.eligible && appliedPromo ? appliedPromo.code : null}

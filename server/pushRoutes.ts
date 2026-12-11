@@ -8,7 +8,12 @@ import { getManagedCafe } from './accessControl';
 import { rateLimit } from './httpSecurity';
 import { pagerTickets, pushSubscriptions, waitlistEntries } from '@shared/schema';
 import { publishRealtimeEvent } from './realtimeHub';
-import { dispatchPushAlertToScopes, getOrCreateVapidKeys, isAllowedPushEndpoint } from './pushService';
+import {
+  dispatchPushAlertToScopes,
+  getOrCreateVapidKeys,
+  getPushTransportStatus,
+  isAllowedPushEndpoint,
+} from './pushService';
 
 const subscriptionInputSchema = z
   .object({
@@ -221,6 +226,7 @@ export function mountPushRoutes(app: Express) {
         guestDevices,
         nativeDevices,
         totalSubscriptions: rows.length,
+        transports: getPushTransportStatus(),
       });
     } catch (e) {
       next(e);

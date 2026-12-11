@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, asc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
@@ -7,10 +7,17 @@ import { storage } from '../storage';
 import { isAuthenticated } from '../localAuth';
 import { getManagedCafe } from '../accessControl';
 import { rateLimit } from '../httpSecurity';
+import { consumeQuota } from '../distributedRateLimit';
 import { attachSseStream, publishRealtimeEvent } from '../realtimeHub';
 import { deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
-import { createPaymentCheckoutSession, verifyGatewaySignature } from '../payments/gateways';
+import { enqueueOutboundPosSync } from './outboundPosSync';
+import {
+  createPaymentCheckoutSession,
+  verifyGatewaySignature,
+  verifySadadNativeWebhookChecksum,
+  verifySkipcashNativeWebhookSignature,
+} from '../payments/gateways';
 import { customizationTotal, missingModifierGroups, reconcileModifierSelections, selectedModifierOptions, type MenuModifierSelections } from '@shared/menuCustomization';
 import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, promoCodes, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
@@ -376,6 +383,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       licensePlate: z.string().trim().max(32).optional().nullable(),
       notes: z.string().trim().max(500).optional().nullable(),
       promoCode: z.string().trim().max(40).optional().nullable(),
+      orderPin: z.string().trim().max(12).optional().nullable(),
       idempotencyKey: z.string().trim().min(8).max(120).optional(),
       items: z
         .array(
@@ -451,6 +459,43 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       );
 
       const cfg = resolveVenueConfig(activeRestaurant.venueConfig);
+      const isPayAtVenueOrder = activeRestaurant.orderingMode !== 'full_online_checkout';
+
+      // Mode B / Anti-Spam Venue Verification Guards
+      if (cfg.requireOrderPin && cfg.dailyOrderPin) {
+        const expectedDigest = createHash('sha256').update(cfg.dailyOrderPin.toUpperCase()).digest();
+        const providedDigest = createHash('sha256')
+          .update(String(payload.orderPin || '').trim().toUpperCase())
+          .digest();
+        if (!payload.orderPin?.trim() || !timingSafeEqual(expectedDigest, providedDigest)) {
+          return res.status(403).json({
+            message: "Enter today's venue ordering PIN displayed at the table or counter.",
+            requiresOrderPin: true,
+          });
+        }
+      }
+      if (isPayAtVenueOrder && cfg.requirePhoneForPayAtVenue && !payload.customerPhone?.trim()) {
+        return res.status(400).json({
+          message: 'Enter your mobile number to verify your pay-at-venue order and receive a Ready alert.',
+        });
+      }
+      if (isPayAtVenueOrder) {
+        const quota = await consumeQuota(
+          'mode_b_unpaid_burst',
+          `${req.ip || 'anon'}:${activeRestaurant.id}`,
+          cfg.maxActiveUnpaidOrdersPerIp,
+          15 * 60 * 1000,
+        );
+        if (!quota.allowed) {
+          return res
+            .status(429)
+            .set('Retry-After', String(quota.retryAfterSec))
+            .json({
+              message: 'Order burst limit reached for pay-at-venue orders. Please settle at the counter or wait a few minutes.',
+            });
+        }
+      }
+
       let totalCents = 0;
       let maxPrepMins = cfg.defaultPrepMins;
       const computedLines: OrderLineItem[] = [];
@@ -633,6 +678,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         branchId: activeRestaurant.id,
         data: { order: created.order, pager: created.pager },
       });
+      enqueueOutboundPosSync(activeRestaurant, 'order.created', created.order, created.pager);
       deferRequestTask(
         dispatchPushAlertToScopes([`staff:${activeRestaurant.id}`], {
           title: `${activeRestaurant.name} · New Order ${created.order.orderNumber}`,
@@ -746,6 +792,8 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           branchId: order.restaurantId,
           data: { order: result.order, pager: result.pager },
         });
+        const branchForSync = await storage.getRestaurantById(order.restaurantId);
+        if (branchForSync) enqueueOutboundPosSync(branchForSync, 'order.paid', result.order, result.pager);
       }
       res.json({ ...result, order: toPublicOrderSummary(result.order) });
     } catch (e: any) {
@@ -756,46 +804,233 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
     }
   });
 
-  app.post('/api/webhooks/payments/:provider', async (req, res, next) => {
+  app.post('/api/webhooks/payments/:provider', async (req: any, res, next) => {
     try {
       const provider = z.enum(['skipcash', 'sadad']).parse(req.params.provider);
-      const signature = req.get('X-Gateway-Signature') || '';
-      const body = z
-        .object({
-          orderId: z.string().uuid().optional(),
-          reservationId: z.string().uuid().optional(),
-          paymentReference: z.string().min(4).max(120),
-          amount: z.string(),
-          currency: z.string(),
-          status: z.enum(['paid', 'failed']),
-        })
-        .strict()
-        .refine(v => Boolean(v.orderId) !== Boolean(v.reservationId), 'Specify exactly one of orderId or reservationId')
-        .parse(req.body);
+      const rawBodyObj = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const rawPayload = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(rawBodyObj);
 
-      const targetId = (body.orderId || body.reservationId)!;
+      // Detect native SkipCash IPN (`PaymentId` + `StatusId`) or native Sadad IPN (`transactionStatus` + `checksumhash`)
+      const isNativeSkipcash =
+        provider === 'skipcash' &&
+        (rawBodyObj.PaymentId !== undefined || rawBodyObj.StatusId !== undefined);
+      const isNativeSadad =
+        provider === 'sadad' &&
+        (rawBodyObj.transactionStatus !== undefined || rawBodyObj.checksumhash !== undefined);
+
+      let body: {
+        orderId?: string;
+        reservationId?: string;
+        paymentReference: string;
+        amount: string;
+        currency: string;
+        status: 'paid' | 'failed';
+      };
+      let nativeVerified = false;
       let restaurantIdForSecret: string | undefined;
-      if (body.orderId) {
-        const [o] = await db
-          .select({ restaurantId: guestOrders.restaurantId })
-          .from(guestOrders)
-          .where(eq(guestOrders.id, body.orderId));
-        restaurantIdForSecret = o?.restaurantId;
-      } else if (body.reservationId) {
-        const [r] = await db
-          .select({ restaurantId: tableReservations.restaurantId })
-          .from(tableReservations)
-          .where(eq(tableReservations.id, body.reservationId));
-        restaurantIdForSecret = r?.restaurantId;
+
+      if (isNativeSkipcash) {
+        const paymentId = String(rawBodyObj.PaymentId || rawBodyObj.TransactionId || '').trim();
+        const transactionId = String(rawBodyObj.TransactionId || '').trim();
+        const statusId = Number(rawBodyObj.StatusId);
+        const custom1 = String(rawBodyObj.Custom1 || '').trim();
+        const amountStr = Number(rawBodyObj.Amount ?? 0).toFixed(2);
+        if (!paymentId) return res.status(400).json({ message: 'Missing SkipCash PaymentId' });
+
+        let targetOrderId: string | undefined;
+        let targetReservationId: string | undefined;
+        let targetCurrency = 'QAR';
+
+        const customMatch = custom1.match(/^(order|reservation):([a-f0-9-]{36})$/i);
+        if (customMatch) {
+          if (customMatch[1].toLowerCase() === 'order') targetOrderId = customMatch[2];
+          else targetReservationId = customMatch[2];
+        }
+
+        if (targetOrderId) {
+          const [o] = await db
+            .select({ id: guestOrders.id, restaurantId: guestOrders.restaurantId, currency: guestOrders.currency })
+            .from(guestOrders)
+            .where(eq(guestOrders.id, targetOrderId));
+          if (o) {
+            restaurantIdForSecret = o.restaurantId;
+            targetCurrency = o.currency;
+          }
+        } else if (targetReservationId) {
+          const [r] = await db
+            .select({ id: tableReservations.id, restaurantId: tableReservations.restaurantId })
+            .from(tableReservations)
+            .where(eq(tableReservations.id, targetReservationId));
+          if (r) restaurantIdForSecret = r.restaurantId;
+        } else {
+          const refCandidates = [paymentId, transactionId].filter(Boolean);
+          const [o] = await db
+            .select({ id: guestOrders.id, restaurantId: guestOrders.restaurantId, currency: guestOrders.currency })
+            .from(guestOrders)
+            .where(inArray(guestOrders.paymentReference, refCandidates))
+            .limit(1);
+          if (o) {
+            targetOrderId = o.id;
+            restaurantIdForSecret = o.restaurantId;
+            targetCurrency = o.currency;
+          } else {
+            const [r] = await db
+              .select({ id: tableReservations.id, restaurantId: tableReservations.restaurantId })
+              .from(tableReservations)
+              .where(inArray(tableReservations.paymentReference, refCandidates))
+              .limit(1);
+            if (r) {
+              targetReservationId = r.id;
+              restaurantIdForSecret = r.restaurantId;
+            }
+          }
+        }
+
+        if (!restaurantIdForSecret || (!targetOrderId && !targetReservationId)) {
+          return res.status(404).json({ message: 'Payment target not found' });
+        }
+
+        const branchSecrets = await loadBranchGatewaySecrets(restaurantIdForSecret);
+        const secret = branchSecrets?.skipcashSecret || process.env.SKIPCASH_WEBHOOK_SECRET || '';
+        const headerSig = req.get('Authorization') || req.get('X-Signature') || req.get('X-Gateway-Signature') || '';
+        if (!verifySkipcashNativeWebhookSignature(rawBodyObj, rawPayload, headerSig, secret)) {
+          return res.status(401).json({ message: 'Invalid SkipCash webhook signature' });
+        }
+        nativeVerified = true;
+
+        // SkipCash StatusId: 0=New, 1=Pending, 2=Paid, 3=Canceled, 4=Failed, 5=Rejected
+        if (statusId === 0 || statusId === 1) {
+          return res.json({ received: true, status: 'pending' });
+        }
+        const mappedStatus: 'paid' | 'failed' = statusId === 2 ? 'paid' : 'failed';
+        body = {
+          orderId: targetOrderId,
+          reservationId: targetReservationId,
+          paymentReference: paymentId,
+          amount: amountStr,
+          currency: targetCurrency,
+          status: mappedStatus,
+        };
+      } else if (isNativeSadad) {
+        const websiteRefNo = String(rawBodyObj.websiteRefNo || '').trim();
+        const invoiceNumber = String(rawBodyObj.invoiceNumber || rawBodyObj.transactionNumber || '').trim();
+        const txnStatus = Number(rawBodyObj.transactionStatus);
+        const amountStr = Number(rawBodyObj.txnAmount ?? 0).toFixed(2);
+        if (!invoiceNumber) return res.status(400).json({ message: 'Missing Sadad invoiceNumber' });
+
+        let targetOrderId: string | undefined;
+        let targetReservationId: string | undefined;
+        let targetCurrency = 'QAR';
+
+        const refMatch = websiteRefNo.match(/^(order|reservation):([a-f0-9-]{36})$/i);
+        if (refMatch) {
+          if (refMatch[1].toLowerCase() === 'order') targetOrderId = refMatch[2];
+          else targetReservationId = refMatch[2];
+        }
+
+        if (targetOrderId) {
+          const [o] = await db
+            .select({ id: guestOrders.id, restaurantId: guestOrders.restaurantId, currency: guestOrders.currency })
+            .from(guestOrders)
+            .where(eq(guestOrders.id, targetOrderId));
+          if (o) {
+            restaurantIdForSecret = o.restaurantId;
+            targetCurrency = o.currency;
+          }
+        } else if (targetReservationId) {
+          const [r] = await db
+            .select({ id: tableReservations.id, restaurantId: tableReservations.restaurantId })
+            .from(tableReservations)
+            .where(eq(tableReservations.id, targetReservationId));
+          if (r) restaurantIdForSecret = r.restaurantId;
+        } else {
+          const refCandidates = [websiteRefNo, invoiceNumber].filter(Boolean);
+          const [o] = await db
+            .select({ id: guestOrders.id, restaurantId: guestOrders.restaurantId, currency: guestOrders.currency })
+            .from(guestOrders)
+            .where(inArray(guestOrders.paymentReference, refCandidates))
+            .limit(1);
+          if (o) {
+            targetOrderId = o.id;
+            restaurantIdForSecret = o.restaurantId;
+            targetCurrency = o.currency;
+          } else {
+            const [r] = await db
+              .select({ id: tableReservations.id, restaurantId: tableReservations.restaurantId })
+              .from(tableReservations)
+              .where(inArray(tableReservations.paymentReference, refCandidates))
+              .limit(1);
+            if (r) {
+              targetReservationId = r.id;
+              restaurantIdForSecret = r.restaurantId;
+            }
+          }
+        }
+
+        if (!restaurantIdForSecret || (!targetOrderId && !targetReservationId)) {
+          return res.status(404).json({ message: 'Payment target not found' });
+        }
+
+        const branchSecrets = await loadBranchGatewaySecrets(restaurantIdForSecret);
+        const secret = branchSecrets?.sadadSecret || process.env.SADAD_WEBHOOK_SECRET || '';
+        if (!verifySadadNativeWebhookChecksum(rawBodyObj, secret)) {
+          return res.status(401).json({ message: 'Invalid Sadad webhook checksumhash' });
+        }
+        nativeVerified = true;
+
+        // Sadad transactionStatus: 1=In Progress, 2=Failed, 3=Success
+        if (txnStatus === 1) {
+          return res.json({ received: true, status: 'pending' });
+        }
+        const mappedStatus: 'paid' | 'failed' = txnStatus === 3 ? 'paid' : 'failed';
+        body = {
+          orderId: targetOrderId,
+          reservationId: targetReservationId,
+          paymentReference: invoiceNumber,
+          amount: amountStr,
+          currency: targetCurrency,
+          status: mappedStatus,
+        };
+      } else {
+        const signature = req.get('X-Gateway-Signature') || '';
+        body = z
+          .object({
+            orderId: z.string().uuid().optional(),
+            reservationId: z.string().uuid().optional(),
+            paymentReference: z.string().min(4).max(120),
+            amount: z.string(),
+            currency: z.string(),
+            status: z.enum(['paid', 'failed']),
+          })
+          .strict()
+          .refine(v => Boolean(v.orderId) !== Boolean(v.reservationId), 'Specify exactly one of orderId or reservationId')
+          .parse(req.body);
+
+        const targetId = (body.orderId || body.reservationId)!;
+        if (body.orderId) {
+          const [o] = await db
+            .select({ restaurantId: guestOrders.restaurantId })
+            .from(guestOrders)
+            .where(eq(guestOrders.id, body.orderId));
+          restaurantIdForSecret = o?.restaurantId;
+        } else if (body.reservationId) {
+          const [r] = await db
+            .select({ restaurantId: tableReservations.restaurantId })
+            .from(tableReservations)
+            .where(eq(tableReservations.id, body.reservationId));
+          restaurantIdForSecret = r?.restaurantId;
+        }
+        if (!restaurantIdForSecret) {
+          return res.status(404).json({ message: 'Payment target not found' });
+        }
+        const branchSecrets = await loadBranchGatewaySecrets(restaurantIdForSecret);
+        const canonical = `${targetId}:${body.paymentReference}:${body.amount}:${body.currency}:${body.status}`;
+        if (!verifyGatewaySignature(provider, canonical, signature, branchSecrets)) {
+          return res.status(401).json({ message: 'Invalid webhook signature' });
+        }
       }
-      if (!restaurantIdForSecret) {
-        return res.status(404).json({ message: 'Payment target not found' });
-      }
-      const branchSecrets = await loadBranchGatewaySecrets(restaurantIdForSecret);
-      const canonical = `${targetId}:${body.paymentReference}:${body.amount}:${body.currency}:${body.status}`;
-      if (!verifyGatewaySignature(provider, canonical, signature, branchSecrets)) {
-        return res.status(401).json({ message: 'Invalid webhook signature' });
-      }
+
+      const skipReferenceMatch = nativeVerified;
 
       if (body.reservationId) {
         const outcome = await db.transaction(async tx => {
@@ -813,7 +1048,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           if (existingRes.paymentProvider && existingRes.paymentProvider !== provider) {
             throw Object.assign(new Error('Webhook provider does not match reservation gateway.'), { status: 400 });
           }
-          if (existingRes.paymentReference && existingRes.paymentReference !== body.paymentReference) {
+          if (!skipReferenceMatch && existingRes.paymentReference && existingRes.paymentReference !== body.paymentReference) {
             throw Object.assign(new Error('Webhook paymentReference does not match reservation.'), { status: 400 });
           }
           const expectedCents = Math.round(Number(existingRes.depositAmount || 0) * 100);
@@ -934,7 +1169,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         if (order.paymentProvider && order.paymentProvider !== provider) {
           throw Object.assign(new Error('Webhook provider does not match order gateway.'), { status: 400 });
         }
-        if (order.paymentReference && order.paymentReference !== body.paymentReference) {
+        if (!skipReferenceMatch && order.paymentReference && order.paymentReference !== body.paymentReference) {
           throw Object.assign(new Error('Webhook paymentReference does not match order.'), { status: 400 });
         }
         const expectedCents = Math.round(Number(order.total) * 100);
@@ -977,6 +1212,8 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           branchId: result.order.restaurantId,
           data: { order: result.order, pager: result.pager },
         });
+        const branchForSync = await storage.getRestaurantById(result.order.restaurantId);
+        if (branchForSync) enqueueOutboundPosSync(branchForSync, 'order.paid', result.order, result.pager);
       }
       res.json({ received: true, status: 'paid', trackingToken: result.pager?.trackingToken });
     } catch (e: any) {

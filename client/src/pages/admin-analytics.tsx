@@ -52,7 +52,7 @@ export default function AdminAnalyticsPage() {
     hourlyBuckets: { hour: number; tickets: number; orders: number; avgPrepMins?: number }[];
   }>({
     queryKey: ['/api/hospitality/analytics'],
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
   });
 
   if (query.isLoading) return <p role="status">Loading branch analytics…</p>;

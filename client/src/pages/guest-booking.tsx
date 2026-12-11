@@ -44,7 +44,11 @@ function GuestBookingContent() {
       if (!res.ok) throw new Error('Reservation not found');
       return res.json();
     },
-    refetchInterval: 15_000,
+    refetchInterval: q => {
+      const status = q.state.data?.reservation?.status;
+      if (status && ['cancelled', 'completed', 'no_show'].includes(status)) return false;
+      return 30_000;
+    },
   });
 
   const cancelMutation = useMutation({

@@ -11,7 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { playStaffArrivalChime } from '@/lib/pagerAudio';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { formatWaitMinutes } from '@/lib/formatOps';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
 import { NfcEncodeDialog } from '@/components/qr-nfc/NfcEncodeDialog';
@@ -61,13 +61,11 @@ export default function AdminDriveThruPage() {
     return () => window.clearInterval(t);
   }, []);
 
-  const query = useQuery<{ bays: any[]; activeVehicles: any[] }>({
-    queryKey: ['/api/hospitality/bays'],
-    refetchInterval: 5000,
-  });
-
-  useRealtimeStream('/api/hospitality/stream', ev => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/bays'] });
+  const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
+    const t = ev.type || '';
+    if (t === 'stream.reconnected' || t.startsWith('curbside.') || t.startsWith('pager.') || t.startsWith('order.')) {
+      void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/bays'] });
+    }
     if (ev.type === 'curbside.arrived') {
       playStaffArrivalChime();
       toast({
@@ -75,6 +73,11 @@ export default function AdminDriveThruPage() {
         description: `${ev.data?.ticket?.vehicleColor || ''} ${ev.data?.ticket?.vehicleType || ''} (${ev.data?.ticket?.licensePlate || ''})`,
       });
     }
+  });
+
+  const query = useQuery<{ bays: any[]; activeVehicles: any[] }>({
+    queryKey: ['/api/hospitality/bays'],
+    refetchInterval: smartPollInterval(streamConnected, 8_000, { connectedMs: 60_000 }),
   });
 
   const addBay = useMutation({

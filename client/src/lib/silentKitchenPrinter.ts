@@ -102,27 +102,97 @@ export function saveLocalPrinterSettings(next: LocalPrinterSettings): void {
   }
 }
 
+const PRINTED_TTL_MS = 24 * 60 * 60 * 1000;
+const inMemoryPrintedIds = new Set<string>();
+let printBroadcastChannel: BroadcastChannel | null = null;
+
+function ensurePrintChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
+  if (!printBroadcastChannel) {
+    printBroadcastChannel = new BroadcastChannel('dingzi_print_lock_v1');
+    printBroadcastChannel.onmessage = event => {
+      if (event.data?.type === 'printed' && typeof event.data.ticketId === 'string') {
+        inMemoryPrintedIds.add(event.data.ticketId);
+      }
+    };
+  }
+  return printBroadcastChannel;
+}
+
+function readPrintedMap(): Record<string, number> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY_PRINTED) || '{}');
+    if (Array.isArray(raw)) {
+      const now = Date.now();
+      return Object.fromEntries(raw.map((id: string) => [id, now]));
+    }
+    if (raw && typeof raw === 'object') {
+      const cutoff = Date.now() - PRINTED_TTL_MS;
+      const clean: Record<string, number> = {};
+      for (const [k, ts] of Object.entries(raw)) {
+        if (typeof ts === 'number' && ts > cutoff) clean[k] = ts;
+      }
+      return clean;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
 export function hasAutoPrintedTicket(ticketId: string): boolean {
   if (typeof window === 'undefined') return false;
-  try {
-    const list: string[] = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY_PRINTED) || '[]');
-    return list.includes(ticketId);
-  } catch {
-    return false;
-  }
+  ensurePrintChannel();
+  if (inMemoryPrintedIds.has(ticketId)) return true;
+  const map = readPrintedMap();
+  return Boolean(map[ticketId]);
 }
 
 export function markTicketAutoPrinted(ticketId: string): void {
   if (typeof window === 'undefined') return;
+  inMemoryPrintedIds.add(ticketId);
   try {
-    const list: string[] = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY_PRINTED) || '[]');
-    if (!list.includes(ticketId)) {
-      const next = [...list.slice(-299), ticketId];
-      window.sessionStorage.setItem(STORAGE_KEY_PRINTED, JSON.stringify(next));
-    }
+    ensurePrintChannel()?.postMessage({ type: 'printed', ticketId });
   } catch {
-    // ignore
+    // ignore BroadcastChannel errors
   }
+  try {
+    const map = readPrintedMap();
+    map[ticketId] = Date.now();
+    const entries = Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 400);
+    window.localStorage.setItem(STORAGE_KEY_PRINTED, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function detectPrinterBridgeWarning(mode: KitchenPrinterMode, printerUrl: string): string | null {
+  if (typeof window === 'undefined') return null;
+  if (mode === 'web_serial' && !isWebSerialSupported()) {
+    return 'WebSerial USB printing is unavailable on iOS/iPadOS Safari and Android Chrome. Use Desktop Chrome/Edge or run the local dingzi Print Bridge (http://127.0.0.1:9191/print).';
+  }
+  if (mode === 'http_epos') {
+    const trimmed = printerUrl.trim();
+    if (!trimmed) {
+      return 'Enter http://127.0.0.1:9191/print (local Print Bridge) or an HTTPS printer gateway URL.';
+    }
+    try {
+      const parsed = new URL(trimmed);
+      const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname.toLowerCase());
+      if (window.location.protocol === 'https:' && parsed.protocol === 'http:' && !isLoopback) {
+        return `Browsers block HTTPS -> HTTP LAN requests (${parsed.origin}) due to Mixed Content and CORS. Run "node scripts/dingzi-print-bridge.mjs --printer ${parsed.hostname}:9100" on a counter PC and point this URL to http://127.0.0.1:9191/print instead.`;
+      }
+    } catch {
+      return 'Enter a valid http://127.0.0.1:9191/print or https:// printer endpoint URL.';
+    }
+  }
+  if (mode === 'browser_slip') {
+    return 'Browser print opens the OS print dialog unless Chrome is started with --kiosk-printing on a counter PC.';
+  }
+  return null;
 }
 
 export async function reconnectKnownWebSerialPrinter(baudRate = 9600): Promise<boolean> {
@@ -565,20 +635,28 @@ export async function printKitchenChit(
 
   if (settings.mode === 'http_epos' && settings.printerUrl.trim()) {
     const endpoint = settings.printerUrl.trim();
+    const parsedUrl = new URL(endpoint);
+    const isLoopbackBridge = ['127.0.0.1', 'localhost', '[::1]'].includes(parsedUrl.hostname.toLowerCase());
     const isEpsonDirect = /epos\/service\.cgi/i.test(endpoint);
     const bytes = buildEscPosKitchenChitBytes(chit);
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
-        'Content-Type': isEpsonDirect ? 'text/xml; charset=utf-8' : 'application/json',
+        'Content-Type': isLoopbackBridge
+          ? 'application/octet-stream'
+          : isEpsonDirect
+            ? 'text/xml; charset=utf-8'
+            : 'application/json',
         ...(isEpsonDirect ? { SOAPAction: '""' } : {}),
       },
-      body: isEpsonDirect
-        ? buildEpsonEposXml(chit)
-        : JSON.stringify({
-            ...chit,
-            escPosBase64: uint8ToBase64(bytes),
-          }),
+      body: isLoopbackBridge
+        ? (bytes as unknown as BodyInit)
+        : isEpsonDirect
+          ? buildEpsonEposXml(chit)
+          : JSON.stringify({
+              ...chit,
+              escPosBase64: uint8ToBase64(bytes),
+            }),
     });
     if (!res.ok) {
       throw new Error(`LAN printer endpoint responded HTTP ${res.status}`);

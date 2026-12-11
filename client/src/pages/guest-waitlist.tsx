@@ -25,7 +25,7 @@ import {
 import { dismissGuestPass, saveGuestPass } from '@/lib/guestSession';
 import { PwaInstallBanner } from '@/components/mobile/PwaInstallBanner';
 import { DingziMark } from '@/components/staff-brand';
-import { useRealtimeStream } from '@/lib/useRealtimeStream';
+import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 
 export default function GuestWaitlistPage() {
   return (
@@ -51,6 +51,21 @@ function GuestWaitlistContent() {
   useEffect(() => subscribeRingingState(setIsRinging), []);
   useEffect(() => subscribeLockScreenArmedState(setAudioArmed), []);
 
+  const [streamStopped, setStreamStopped] = useState(false);
+  const { connected: streamConnected } = useRealtimeStream(
+    token && !streamStopped ? `/api/public/stream/waitlist/${token}` : null,
+    ev => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/public/waitlist-ticket', token] });
+      if (ev.type === 'waitlist.buzzed' || ev.data?.entry?.status === 'ready') {
+        startContinuousRinger({
+          cafeName: restaurant?.name || 'Host Stand',
+          ticketCode: entry?.ticketCode || 'TABLE',
+          subtitle: readyBannerText,
+        });
+      }
+    },
+  );
+
   const query = useQuery<any>({
     enabled: Boolean(token),
     queryKey: ['/api/public/waitlist-ticket', token],
@@ -62,8 +77,12 @@ function GuestWaitlistContent() {
       if (shouldClaim) setClaimedOnce(true);
       return res.json();
     },
-    refetchInterval: 4000,
-    refetchIntervalInBackground: true,
+    refetchInterval: q => {
+      const st = q.state.data?.entry?.status;
+      if (st && ['seated', 'released', 'expired', 'cancelled'].includes(st)) return false;
+      return smartPollInterval(streamConnected, 8_000, { connectedMs: 45_000 });
+    },
+    refetchIntervalInBackground: !streamStopped && !streamConnected,
   });
 
   const data = query.data;
@@ -133,16 +152,10 @@ function GuestWaitlistContent() {
     }
   }, [entry, restaurant, token]);
 
-  useRealtimeStream(token ? `/api/public/stream/waitlist/${token}` : null, ev => {
-    void queryClient.invalidateQueries({ queryKey: ['/api/public/waitlist-ticket', token] });
-    if (ev.type === 'waitlist.buzzed' || ev.data?.entry?.status === 'ready') {
-      startContinuousRinger({
-        cafeName: restaurant?.name || 'Host Stand',
-        ticketCode: entry?.ticketCode || 'TABLE',
-        subtitle: readyBannerText,
-      });
-    }
-  });
+  useEffect(() => {
+    if (!entry?.status) return;
+    setStreamStopped(['seated', 'released', 'expired', 'cancelled'].includes(entry.status));
+  }, [entry?.status]);
 
   const respondMutation = useMutation({
     mutationFn: async (action: 'on_my_way' | 'release_spot') => {

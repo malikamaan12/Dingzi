@@ -20,9 +20,17 @@ export default function AdminMobileAppPage() {
     guestDevices: number;
     nativeDevices: number;
     totalSubscriptions: number;
+    transports?: {
+      webPushVapid: boolean;
+      androidFcmV1: boolean;
+      appleApns: boolean;
+      whatsappCloud: boolean;
+      twilioSms: boolean;
+      guestMessagingFallback: boolean;
+    };
   }>({
     queryKey: ['/api/hospitality/push/status'],
-    refetchInterval: 10_000,
+    refetchInterval: 45_000,
   });
 
   const testStaffPush = useMutation({
@@ -178,11 +186,35 @@ export default function AdminMobileAppPage() {
 
           <div className="rounded-2xl border p-4 space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong>4. Native Capacitor App (com.dingzi.app)</strong>
-              <Badge variant="secondary">Google Play &amp; Apple App Store</Badge>
+              <strong>4. Native Capacitor App (FCM HTTP v1 + Apple APNs)</strong>
+              <Badge variant={info?.transports?.androidFcmV1 || info?.transports?.appleApns ? 'default' : 'outline'}>
+                {info?.transports?.androidFcmV1 && info?.transports?.appleApns
+                  ? 'FCM v1 + APNs Active'
+                  : info?.transports?.androidFcmV1
+                    ? 'FCM v1 Active · APNs Keys Needed'
+                    : info?.transports?.appleApns
+                      ? 'APNs Active · FCM v1 Keys Needed'
+                      : 'Needs FCM v1 / APNs Secrets'}
+              </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Ships the identical dingzi React bundle inside Capacitor iOS &amp; Android shells with dedicated Android critical alarm channels and iOS Time-Sensitive APNs alerts.
+              Uses Google FCM HTTP v1 OAuth2 (`FCM_SERVICE_ACCOUNT_JSON`) and Apple APNs ES256 `.p8` JWT (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`) for native Android critical alarms and iOS Time-Sensitive alerts.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border p-4 space-y-1.5 md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>5. iOS Safari Backup: Automatic WhatsApp Cloud / Twilio SMS Ready Alerts</strong>
+              <Badge variant={info?.transports?.guestMessagingFallback ? 'default' : 'outline'}>
+                {info?.transports?.whatsappCloud
+                  ? 'Meta WhatsApp Cloud Active'
+                  : info?.transports?.twilioSms
+                    ? 'Twilio SMS / WhatsApp Active'
+                    : 'Manual 1-Tap wa.me Fallback (Add API Keys for Auto-Send)'}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Guarantees iPhone Safari guests never miss their order even if they switch to Instagram, TikTok, or WhatsApp voice notes. Set `WHATSAPP_PHONE_NUMBER_ID` + `WHATSAPP_ACCESS_TOKEN` or `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM_NUMBER` in Worker secrets for automatic dispatch; guests can also save their mobile number right on their virtual pager pass.
             </p>
           </div>
         </div>
