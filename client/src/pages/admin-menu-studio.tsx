@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
+  BellRing,
   BookOpen,
   Check,
   Copy,
@@ -30,6 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
 import { ScaledViewportStage } from '@/components/menu/ScaledViewportStage';
 import { LiveMenuDevicePreview } from '@/components/menu/LiveMenuDevicePreview';
+import { TvStudioControls } from '@/components/tv/TvStudioControls';
 import { TvMenuBoardSurface } from '@/pages/tv-menu-board';
 import {
   buildPrintableMenuDocument,
@@ -58,10 +60,8 @@ import {
   type PrintTheme,
   type ResolvedPrintMenuConfig,
   type ResolvedTvDisplayConfig,
-  type TvDensityMode,
   type TvLanguageMode,
-  type TvOrientationMode,
-  type TvTheme,
+  type TvLiveAnnouncement,
 } from '@shared/menuShowcase';
 
 const TV_SIMULATOR_PRESETS = [
@@ -83,6 +83,7 @@ export default function AdminMenuStudioPage() {
 
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [tvPreviewPreset, setTvPreviewPreset] = useState<(typeof TV_SIMULATOR_PRESETS)[number]['id']>('landscape_16_9');
+  const [previewAnnouncement, setPreviewAnnouncement] = useState<TvLiveAnnouncement | null>(null);
   const [printPreviewDevice, setPrintPreviewDevice] = useState<'laptop' | 'mobile'>('laptop');
   const [tvWallScreens, setTvWallScreens] = useState<number>(1);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
@@ -622,11 +623,43 @@ export default function AdminMenuStudioPage() {
             </div>
 
             <div className="rounded-3xl bg-[#0F0C20] p-3 sm:p-5 border border-[#2C2452] overflow-hidden">
-              <div className="flex items-center justify-between gap-2 pb-3 text-[11px] text-white/65 font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-[11px] text-white/75 font-mono">
                 <span>
-                  {activeSimPreset.label} · {activeSimPreset.width} × {activeSimPreset.height}px
+                  {activeSimPreset.label} · {activeSimPreset.width} × {activeSimPreset.height}px · {tvCfg.displayMode.replace(/_/g, ' ')}
                 </span>
-                <span>Auto-scaled WYSIWYG</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="button-tv-sim-test-callout"
+                    onClick={() =>
+                      setPreviewAnnouncement(prev =>
+                        prev
+                          ? null
+                          : {
+                              id: 'sim-preview-call',
+                              kind: 'pager_call',
+                              badge: 'NOW SERVING',
+                              ticketCode: 'A-014',
+                              customerName: 'Sara',
+                              counterLabel: tvCfg.counterCallLabel || 'Pickup Counter',
+                              message: 'Order A-014 is ready for pickup',
+                              messageAr: 'الطلب A-014 جاهز للاستلام',
+                              pushedAt: new Date().toISOString(),
+                              expiresAt: null,
+                            },
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-sans font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      previewAnnouncement
+                        ? 'bg-[#C8FF42] text-[#17132E]'
+                        : 'bg-white/10 text-white hover:bg-white/20'
+                    }`}
+                  >
+                    <BellRing className="w-3 h-3" />
+                    <span>{previewAnnouncement ? 'Hide Callout Preview' : 'Preview Counter Call'}</span>
+                  </button>
+                  <span className="hidden sm:inline opacity-75">Auto-scaled WYSIWYG</span>
+                </div>
               </div>
               <ScaledViewportStage
                 logicalWidth={activeSimPreset.width}
@@ -640,6 +673,15 @@ export default function AdminMenuStudioPage() {
                     boardIndex={1}
                     boardCount={tvWallScreens}
                     viewportOverride={{ width: activeSimPreset.width, height: activeSimPreset.height }}
+                    readyTickets={
+                      tvCfg.showCounterCalls
+                        ? [
+                            { id: 'sim-1', ticketCode: 'A-012', customerName: 'Omar' },
+                            { id: 'sim-2', ticketCode: 'A-014', customerName: 'Sara' },
+                          ]
+                        : []
+                    }
+                    liveAnnouncementOverride={previewAnnouncement}
                     isEmbeddedPreview
                   />
                 </div>
@@ -713,222 +755,17 @@ export default function AdminMenuStudioPage() {
             </div>
           </section>
 
-          {/* TV Board Configuration Grid */}
-          <section className="manager-panel p-5 sm:p-6 space-y-5">
-            <h2 className="text-lg font-bold">TV Signage Configuration</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div>
-                <Label htmlFor="tv-orientation">Screen Proportion Mode</Label>
-                <select
-                  id="tv-orientation"
-                  className="manager-select w-full h-11 mt-1"
-                  value={tvCfg.orientation}
-                  onChange={e => setTvCfg(prev => ({ ...prev, orientation: e.target.value as TvOrientationMode }))}
-                >
-                  <option value="auto">Auto-Detect Any Screen Size</option>
-                  <option value="landscape_16_9">Landscape 16:9 (HD/4K TV)</option>
-                  <option value="portrait_9_16">Portrait 9:16 (Vertical Totem)</option>
-                  <option value="ultrawide_21_9">Ultrawide 21:9 / Dual Bar</option>
-                  <option value="square_4_3">Square / 4:3 Tablet</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="tv-theme">Signage Theme</Label>
-                <select
-                  id="tv-theme"
-                  className="manager-select w-full h-11 mt-1"
-                  value={tvCfg.theme}
-                  onChange={e => setTvCfg(prev => ({ ...prev, theme: e.target.value as TvTheme }))}
-                >
-                  <option value="midnight_slate">Midnight Indigo (Dark)</option>
-                  <option value="editorial_light">Editorial Daylight (Light)</option>
-                  <option value="warm_espresso">Warm Espresso Roastery</option>
-                  <option value="brand_signature">Venue Brand Signature</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="tv-density">Text &amp; Row Density</Label>
-                <select
-                  id="tv-density"
-                  className="manager-select w-full h-11 mt-1"
-                  value={tvCfg.density}
-                  onChange={e => setTvCfg(prev => ({ ...prev, density: e.target.value as TvDensityMode }))}
-                >
-                  <option value="spacious">Spacious (Large Type)</option>
-                  <option value="balanced">Balanced (Default)</option>
-                  <option value="dense">Dense (Maximum Items)</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="tv-lang">Display Language</Label>
-                <select
-                  id="tv-lang"
-                  className="manager-select w-full h-11 mt-1"
-                  value={tvCfg.languageMode}
-                  onChange={e => setTvCfg(prev => ({ ...prev, languageMode: e.target.value as TvLanguageMode }))}
-                >
-                  <option value="bilingual">Dual Bilingual (EN + AR)</option>
-                  <option value="en">English Only</option>
-                  <option value="ar">Arabic RTL Only</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <Label htmlFor="tv-cols">Columns Override</Label>
-                <select
-                  id="tv-cols"
-                  className="manager-select w-full h-11 mt-1"
-                  value={tvCfg.columnsOverride}
-                  onChange={e => setTvCfg(prev => ({ ...prev, columnsOverride: Number(e.target.value) }))}
-                >
-                  <option value={0}>Auto (Adapts to screen width)</option>
-                  <option value={1}>1 Column (Vertical)</option>
-                  <option value={2}>2 Columns</option>
-                  <option value={3}>3 Columns</option>
-                  <option value={4}>4 Columns (Ultrawide)</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="tv-rotate">Auto-Rotate Slide Interval (seconds)</Label>
-                <Input
-                  id="tv-rotate"
-                  type="number"
-                  min={0}
-                  max={120}
-                  value={tvCfg.autoRotateSecs}
-                  onChange={e => setTvCfg(prev => ({ ...prev, autoRotateSecs: Math.max(0, Number(e.target.value) || 0) }))}
-                  className="h-11 mt-1 font-mono"
-                />
-              </div>
-              <div>
-                <Label htmlFor="tv-ticker">Bottom Ticker Message (optional)</Label>
-                <Input
-                  id="tv-ticker"
-                  maxLength={220}
-                  placeholder="e.g. Free Wi-Fi: UrbanGuest · Ask for Oat Milk"
-                  value={tvCfg.footerTicker}
-                  onChange={e => setTvCfg(prev => ({ ...prev, footerTicker: e.target.value }))}
-                  className="h-11 mt-1"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              {(
-                [
-                  ['showPhotos', 'Item Photos'],
-                  ['showDescriptions', 'Descriptions'],
-                  ['showQrCorner', 'Menu QR Code'],
-                  ['showClock', 'Live Clock'],
-                  ['showSpecialSpotlight', 'Special Banner'],
-                  ['animateTransitions', 'Animated Slides'],
-                ] as const
-              ).map(([field, label]) => (
-                <label
-                  key={field}
-                  className="flex items-center justify-between gap-2 rounded-xl border p-3 text-xs font-semibold cursor-pointer"
-                >
-                  <span>{label}</span>
-                  <Switch
-                    checked={Boolean(tvCfg[field])}
-                    onCheckedChange={checked => setTvCfg(prev => ({ ...prev, [field]: checked }))}
-                  />
-                </label>
-              ))}
-            </div>
-
-            {/* Optional Category Filter for Dedicated TV Screens */}
-            {categories.length > 0 && (
-              <div className="space-y-2 pt-3 border-t">
-                <div className="flex items-center justify-between gap-2">
-                  <Label className="text-xs">Categories Shown on TV (empty = all visible categories)</Label>
-                  {tvCfg.selectedCategoryIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTvCfg(prev => ({ ...prev, selectedCategoryIds: [] }))}
-                      className="text-xs text-[#6236FF] font-semibold cursor-pointer hover:underline"
-                    >
-                      Show All
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {categories.map(c => {
-                    const selected = tvCfg.selectedCategoryIds.includes(c.id);
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() =>
-                          setTvCfg(prev => ({
-                            ...prev,
-                            selectedCategoryIds: selected
-                              ? prev.selectedCategoryIds.filter(id => id !== c.id)
-                              : [...prev.selectedCategoryIds, c.id],
-                          }))
-                        }
-                        className={`min-h-9 px-3 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
-                          selected
-                            ? 'bg-[#6236FF] text-white border-[#6236FF]'
-                            : 'bg-card border-border text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        {c.title}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* TV Background Upload */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t">
-              <div className="flex flex-wrap items-center gap-3">
-                {tvCfg.backgroundImageUrl && (
-                  <img src={tvCfg.backgroundImageUrl} alt="TV background" className="w-16 h-10 rounded-lg object-cover border" />
-                )}
-                <label className="manager-upload min-h-11">
-                  <Upload className="w-4 h-4" />
-                  <span>{uploadingKey === 'tvBg' ? 'Uploading…' : 'Custom TV Background Image'}</span>
-                  <input
-                    type="file"
-                    className="sr-only"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={e => handleAssetUpload(e.target.files?.[0], 'tvBg')}
-                  />
-                </label>
-                {tvCfg.backgroundImageUrl && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="min-h-11 cursor-pointer"
-                    onClick={() => setTvCfg(prev => ({ ...prev, backgroundImageUrl: '' }))}
-                  >
-                    Remove TV Background
-                  </Button>
-                )}
-              </div>
-              {tvCfg.backgroundImageUrl && (
-                <div className="w-48 space-y-1">
-                  <div className="flex justify-between text-xs text-muted-foreground">
-                    <span>Image Visibility</span>
-                    <span className="font-mono">{Math.round(tvCfg.backgroundOpacity * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={0.85}
-                    step={0.05}
-                    value={tvCfg.backgroundOpacity}
-                    onChange={e => setTvCfg(prev => ({ ...prev, backgroundOpacity: Number(e.target.value) }))}
-                    className="w-full accent-[#6236FF]"
-                  />
-                </div>
-              )}
-            </div>
-          </section>
+          {/* Modular Commercial TV Display, Template, Combos, Promo Video, Playlist & Live Broadcast Studio */}
+          <TvStudioControls
+            tvCfg={tvCfg}
+            setTvCfg={setTvCfg}
+            categories={categories}
+            items={items}
+            currency={cafe.currency || 'QAR'}
+            uploadingKey={uploadingKey}
+            onUploadTvBg={file => handleAssetUpload(file, 'tvBg')}
+            onPreviewLiveAnnouncement={setPreviewAnnouncement}
+          />
         </TabsContent>
 
         {/* ════════════════════════════════════════════════════════════════════ */}

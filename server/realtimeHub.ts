@@ -6,7 +6,8 @@ export type RealtimeChannelScope =
   | `branch:${string}`
   | `pager:${string}`
   | `waitlist:${string}`
-  | `coaster:${string}`;
+  | `coaster:${string}`
+  | `tv:${string}`;
 
 export interface RealtimePayload {
   type:
@@ -27,7 +28,10 @@ export interface RealtimePayload {
     | 'table.service_requested'
     | 'table.service_resolved'
     | 'table.tab_settled'
-    | 'menu.updated';
+    | 'menu.updated'
+    | 'tv.callout'
+    | 'tv.announcement_cleared'
+    | 'tv.queue_updated';
   branchId: string;
   at: string;
   data: unknown;

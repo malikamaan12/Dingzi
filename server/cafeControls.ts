@@ -82,13 +82,14 @@ export function mountCafeControls(app: Express) {
             }
             catch { return res.status(400).json({ message: 'Choose media uploaded by your café account' }); }
           }
+          const promoVideoPath = (parsed.venueConfig as any)?.tvDisplay?.promo?.videoUrl;
           for (const cfgUrl of extractVenueConfigMediaUrls(parsed.venueConfig as Record<string, any> | undefined)) {
             try {
               const media = new ObjectStorageService();
               await media.trySetObjectEntityAclPolicy(cfgUrl, { owner: cafe?.userId || user.id, visibility: 'public' });
-              await media.mediaType(cfgUrl, true);
+              await media.mediaType(cfgUrl, cfgUrl !== promoVideoPath);
             } catch {
-              return res.status(400).json({ message: 'Choose background/poster images uploaded by your café account' });
+              return res.status(400).json({ message: 'Choose background/promo media uploaded by your café account' });
             }
           }
           if ('coverMediaUrl' in parsed && !parsed.coverMediaUrl) parsed.coverMediaType = null;

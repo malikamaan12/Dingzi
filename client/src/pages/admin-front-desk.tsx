@@ -8,10 +8,12 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Megaphone,
   Monitor,
   Plus,
   QrCode,
   Receipt,
+  Tv,
   Users,
   X,
 } from 'lucide-react';
@@ -19,6 +21,7 @@ import { CounterPagerQrModal, type IssuedPagerHandoff } from '@/components/qr-nf
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
 import { LiveTableServiceBanner } from '@/components/hospitality/LiveTableServiceBanner';
 import { BusyPauseControl } from '@/components/hospitality/BusyPauseControl';
+import { TvQuickBroadcastDialog, useTvQuickCallMutation } from '@/components/tv/TvQuickBroadcastDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -75,6 +78,10 @@ export default function AdminFrontDeskPage() {
   const [guestName, setGuestName] = useState('');
   const [coasterId, setCoasterId] = useState('');
   const [handoffTicket, setHandoffTicket] = useState<IssuedPagerHandoff | null>(null);
+  const [tvBroadcastOpen, setTvBroadcastOpen] = useState(false);
+  const tvCallMutation = useTvQuickCallMutation();
+  const defaultCounterLabel =
+    resolveVenueConfig(cafe?.venueConfig).tvDisplay.counterCallLabel || 'Pickup Counter';
 
   // Progressive disclosure forms for Seating tab
   const [seatingForm, setSeatingForm] = useState<'none' | 'walkin' | 'booking'>('none');
@@ -325,6 +332,16 @@ export default function AdminFrontDeskPage() {
         <div className="flex flex-wrap items-center gap-2">
           <BusyPauseControl cafe={cafe} />
           <Button
+            type="button"
+            variant="outline"
+            data-testid="button-frontdesk-tv-broadcast"
+            onClick={() => setTvBroadcastOpen(true)}
+            className="min-h-11 rounded-xl cursor-pointer gap-2 flex-1 sm:flex-none"
+          >
+            <Megaphone className="w-4 h-4 text-[#6236FF]" />
+            <span>{t('TV Announcement')}</span>
+          </Button>
+          <Button
             asChild
             variant="outline"
             className="min-h-11 rounded-xl cursor-pointer gap-2 flex-1 sm:flex-none"
@@ -541,6 +558,23 @@ export default function AdminFrontDeskPage() {
                       >
                         <QrCode className="w-4 h-4" />
                         <span>QR</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={tvCallMutation.isPending}
+                        onClick={() =>
+                          tvCallMutation.mutate({
+                            ticketCode: ticket.ticketCode,
+                            customerName: ticket.customerName,
+                            counterLabel: defaultCounterLabel,
+                          })
+                        }
+                        className="min-h-11 rounded-xl border-[#C8FF42]/40 bg-[#241E42] text-[#C8FF42] hover:bg-[#312959] cursor-pointer gap-1.5"
+                      >
+                        <Tv className="w-4 h-4" />
+                        <span>Call on TV</span>
                       </Button>
                       <Button
                         type="button"
@@ -991,6 +1025,11 @@ export default function AdminFrontDeskPage() {
         venueName={cafe?.name || 'dingzi'}
         ticket={handoffTicket}
         onClose={() => setHandoffTicket(null)}
+      />
+      <TvQuickBroadcastDialog
+        open={tvBroadcastOpen}
+        onOpenChange={setTvBroadcastOpen}
+        defaultCounterLabel={defaultCounterLabel}
       />
     </div>
   );

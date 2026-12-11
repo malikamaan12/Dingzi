@@ -413,6 +413,24 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
           branchId: cafe.id,
           data: { ticket: buzzed },
         });
+        publishRealtimeEvent([`tv:${cafe.id}`], {
+          type: 'tv.callout',
+          branchId: cafe.id,
+          data: {
+            announcement: {
+              id: `pager-${buzzed.id}-${buzzed.buzzCount}`,
+              kind: 'pager_call',
+              badge: 'NOW SERVING',
+              message: `Order ${buzzed.ticketCode} is ready for pickup`,
+              messageAr: `الطلب ${buzzed.ticketCode} جاهز للاستلام`,
+              ticketCode: buzzed.ticketCode,
+              customerName: buzzed.customerName ? buzzed.customerName.trim().split(/\s+/)[0] : undefined,
+              counterLabel: cfg.tvDisplay.counterCallLabel || 'Pickup Counter',
+              pushedAt: now.toISOString(),
+              expiresAt: new Date(now.getTime() + 25_000).toISOString(),
+            },
+          },
+        });
         deferRequestTask(
           dispatchPushAlertToScopes([`pager:${buzzed.trackingToken}`], {
             title: `${cafe.name} · Order ${buzzed.ticketCode} Ready!`,
@@ -489,6 +507,32 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
         branchId: cafe.id,
         data: { ticket: updated },
       });
+      if (action === 'ready') {
+        publishRealtimeEvent([`tv:${cafe.id}`], {
+          type: 'tv.callout',
+          branchId: cafe.id,
+          data: {
+            announcement: {
+              id: `pager-${updated.id}-${updated.buzzCount || 1}`,
+              kind: 'pager_call',
+              badge: 'NOW SERVING',
+              message: `Order ${updated.ticketCode} is ready for pickup`,
+              messageAr: `الطلب ${updated.ticketCode} جاهز للاستلام`,
+              ticketCode: updated.ticketCode,
+              customerName: updated.customerName ? updated.customerName.trim().split(/\s+/)[0] : undefined,
+              counterLabel: cfg.tvDisplay.counterCallLabel || 'Pickup Counter',
+              pushedAt: now.toISOString(),
+              expiresAt: new Date(now.getTime() + 25_000).toISOString(),
+            },
+          },
+        });
+      } else if (action === 'collected' || action === 'no_show') {
+        publishRealtimeEvent([`tv:${cafe.id}`], {
+          type: 'tv.queue_updated',
+          branchId: cafe.id,
+          data: { ticketCode: updated.ticketCode, status: updated.status },
+        });
+      }
       let whatsappFallbackUrl: string | null = null;
       if (action === 'ready') {
         deferRequestTask(

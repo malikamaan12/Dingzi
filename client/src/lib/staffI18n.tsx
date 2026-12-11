@@ -126,6 +126,8 @@ const STAFF_DICTIONARY: Readonly<Record<string, { en: string; ar: string }>> = {
   'Create category': { en: 'Create category', ar: 'إضافة فئة جديدة' },
   'TV & Print Studio': { en: 'TV & Print Studio', ar: 'شاشات TV وطباعة القائمة' },
   'TV, Print & Live Menu Studio': { en: 'TV, Print & Live Menu Studio', ar: 'استوديو شاشات TV وطباعة وعرض القائمة' },
+  'TV Message': { en: 'TV Message', ar: 'رسالة لشاشة TV' },
+  'TV Announcement': { en: 'TV Announcement', ar: 'إعلان على شاشة TV' },
 };
 
 interface StaffLanguageContextValue {

@@ -10,6 +10,7 @@ import {
   CreditCard,
   ExternalLink,
   Flame,
+  Megaphone,
   PauseCircle,
   PlayCircle,
   QrCode,
@@ -18,6 +19,7 @@ import {
   Square,
   Star,
   Trash2,
+  Tv,
   Wifi,
   X,
   Zap,
@@ -36,8 +38,10 @@ import { playStaffArrivalChime } from '@/lib/pagerAudio';
 import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
+import { TvQuickBroadcastDialog, useTvQuickCallMutation } from '@/components/tv/TvQuickBroadcastDialog';
 import { subscribeStaffLockScreenPush } from '@/lib/mobileBridge';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
+import { resolveVenueConfig } from '@shared/venueConfig';
 import { humanizeEnum } from '@/lib/formatOps';
 
 interface LastBumpState {
@@ -57,7 +61,11 @@ export default function AdminPagersPage() {
   const [prepMins, setPrepMins] = useState(8);
   const [selectedCoasterId, setSelectedCoasterId] = useState('');
   const [issuedQrTicket, setIssuedQrTicket] = useState<any | null>(null);
+  const [tvBroadcastOpen, setTvBroadcastOpen] = useState(false);
   const [kioskMode, setKioskMode] = useState(false);
+  const tvCallMutation = useTvQuickCallMutation();
+  const defaultCounterLabel =
+    resolveVenueConfig(menuQuery.data?.restaurant?.venueConfig).tvDisplay.counterCallLabel || 'Pickup Counter';
   const [channelFilter, setChannelFilter] = useState<'all' | 'orders' | 'curbside' | 'counter'>('all');
   const [lastBump, setLastBump] = useState<LastBumpState | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -391,6 +399,17 @@ export default function AdminPagersPage() {
             }}
           >
             {t('Arm Device Push')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="button-pagers-tv-broadcast"
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5"
+            onClick={() => setTvBroadcastOpen(true)}
+          >
+            <Megaphone className="w-3.5 h-3.5 text-[#6236FF]" />
+            <span>{t('TV Message')}</span>
           </Button>
           <Button
             type="button"
@@ -885,14 +904,34 @@ export default function AdminPagersPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setIssuedQrTicket(ticket)}
-                        className="min-h-11 px-3 rounded-xl bg-muted/40 hover:bg-muted text-primary font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <QrCode className="w-4 h-4" />
-                        <span>Guest QR</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIssuedQrTicket(ticket)}
+                          className="min-h-11 px-3 rounded-xl bg-muted/40 hover:bg-muted text-primary font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <QrCode className="w-4 h-4" />
+                          <span>Guest QR</span>
+                        </button>
+                        {ticket.status === 'ready' && (
+                          <button
+                            type="button"
+                            disabled={tvCallMutation.isPending}
+                            data-testid={`button-tv-call-${ticket.ticketCode}`}
+                            onClick={() =>
+                              tvCallMutation.mutate({
+                                ticketCode: ticket.ticketCode,
+                                customerName: ticket.customerName,
+                                counterLabel: defaultCounterLabel,
+                              })
+                            }
+                            className="min-h-11 px-3 rounded-xl bg-[#EFEAFF] hover:bg-[#E2D8FF] text-[#4B1FE0] dark:bg-[#241E42] dark:text-[#C8FF42] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Tv className="w-3.5 h-3.5" />
+                            <span>Call on TV</span>
+                          </button>
+                        )}
+                      </div>
 
                       <div className="flex items-center gap-2">
                         {(ticket.status === 'preparing' || ticket.status === 'ready') && (
@@ -1072,6 +1111,11 @@ export default function AdminPagersPage() {
           )}
         </DialogContent>
       </Dialog>
+      <TvQuickBroadcastDialog
+        open={tvBroadcastOpen}
+        onOpenChange={setTvBroadcastOpen}
+        defaultCounterLabel={defaultCounterLabel}
+      />
     </div>
   );
 }

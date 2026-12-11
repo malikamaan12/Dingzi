@@ -40,12 +40,115 @@ export type TvDensityMode = (typeof TV_DENSITY_MODES)[number];
 export const TV_LANGUAGE_MODES = ['en', 'ar', 'bilingual'] as const;
 export type TvLanguageMode = (typeof TV_LANGUAGE_MODES)[number];
 
+export const TV_DISPLAY_MODES = [
+  'by_category',
+  'n_per_screen',
+  'full_menu',
+  'combo_spotlight',
+  'promo_media',
+  'custom_playlist',
+] as const;
+export type TvDisplayMode = (typeof TV_DISPLAY_MODES)[number];
+
+export const TV_VISUAL_TEMPLATES = [
+  'vertical_strips',
+  'split_hero_grid',
+  'numbered_qsr_cards',
+  'photo_showcase_grid',
+  'chalkboard_full',
+  'category_boards',
+] as const;
+export type TvVisualTemplate = (typeof TV_VISUAL_TEMPLATES)[number];
+
+export const TV_ANIMATION_STYLES = [
+  'none',
+  'fade',
+  'slide',
+  'zoom_ken_burns',
+  'stagger_cards',
+] as const;
+export type TvAnimationStyle = (typeof TV_ANIMATION_STYLES)[number];
+
+export const TV_PLAYLIST_SLIDE_KINDS = [
+  'category',
+  'featured_grid',
+  'full_menu',
+  'combos',
+  'today_special',
+  'promo_media',
+  'custom_message',
+] as const;
+export type TvPlaylistSlideKind = (typeof TV_PLAYLIST_SLIDE_KINDS)[number];
+
+export const tvComboOfferSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    title: z.string().trim().min(1).max(90),
+    titleAr: z.string().trim().max(90).optional(),
+    itemsSummary: z.string().trim().max(180).optional(),
+    price: z.string().trim().min(1).max(24),
+    compareAtPrice: z.string().trim().max(24).optional(),
+    badge: z.string().trim().max(32).optional(),
+    imageUrl: z.string().trim().max(260).optional(),
+  })
+  .strict();
+export type TvComboOffer = z.infer<typeof tvComboOfferSchema>;
+
+export const tvPromoSlideSchema = z
+  .object({
+    headline: z.string().trim().max(100).optional(),
+    headlineAr: z.string().trim().max(100).optional(),
+    subheadline: z.string().trim().max(180).optional(),
+    badge: z.string().trim().max(40).optional(),
+    priceLabel: z.string().trim().max(32).optional(),
+    imageUrl: z.string().trim().max(260).optional(),
+    videoUrl: z.string().trim().max(260).optional(),
+    useVenueCover: z.boolean().optional(),
+  })
+  .strict();
+export type TvPromoSlideConfig = z.infer<typeof tvPromoSlideSchema>;
+
+export const tvPlaylistSlideSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    kind: z.enum(TV_PLAYLIST_SLIDE_KINDS),
+    title: z.string().trim().max(80).optional(),
+    categoryId: z.string().trim().max(64).optional(),
+    itemCount: z.number().int().min(1).max(16).optional(),
+    template: z.enum(TV_VISUAL_TEMPLATES).optional(),
+    durationSecs: z.number().int().min(4).max(120).optional(),
+    message: z.string().trim().max(220).optional(),
+    messageAr: z.string().trim().max(220).optional(),
+  })
+  .strict();
+export type TvPlaylistSlide = z.infer<typeof tvPlaylistSlideSchema>;
+
+export const tvLiveAnnouncementSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    kind: z.enum(['custom_message', 'pager_call']),
+    badge: z.string().trim().max(48).optional(),
+    message: z.string().trim().min(1).max(240),
+    messageAr: z.string().trim().max(240).optional(),
+    ticketCode: z.string().trim().max(24).optional(),
+    customerName: z.string().trim().max(80).optional(),
+    counterLabel: z.string().trim().max(48).optional(),
+    pushedAt: z.string().trim().max(48),
+    expiresAt: z.string().trim().max(48).nullable().optional(),
+  })
+  .strict();
+export type TvLiveAnnouncement = z.infer<typeof tvLiveAnnouncementSchema>;
+
 export const tvDisplayConfigSchema = z
   .object({
     orientation: z.enum(TV_ORIENTATION_MODES).optional(),
     theme: z.enum(TV_THEMES).optional(),
     density: z.enum(TV_DENSITY_MODES).optional(),
     languageMode: z.enum(TV_LANGUAGE_MODES).optional(),
+    displayMode: z.enum(TV_DISPLAY_MODES).optional(),
+    visualTemplate: z.enum(TV_VISUAL_TEMPLATES).optional(),
+    itemsPerScreen: z.number().int().min(0).max(20).optional(),
+    animationStyle: z.enum(TV_ANIMATION_STYLES).optional(),
     columnsOverride: z.number().int().min(0).max(4).optional(), // 0 = auto
     autoRotateSecs: z.number().int().min(0).max(120).optional(), // 0 = off
     showPhotos: z.boolean().optional(),
@@ -54,12 +157,20 @@ export const tvDisplayConfigSchema = z
     showClock: z.boolean().optional(),
     showSpecialSpotlight: z.boolean().optional(),
     animateTransitions: z.boolean().optional(),
+    showCounterCalls: z.boolean().optional(),
+    counterCallSound: z.boolean().optional(),
+    counterCallLabel: z.string().trim().max(48).optional(),
+    featuredSpecialItemId: z.string().trim().max(64).optional(),
     backgroundImageUrl: z.string().trim().max(260).optional(),
     backgroundOpacity: z.number().min(0).max(1).optional(),
     headlineOverride: z.string().trim().max(100).optional(),
     headlineOverrideAr: z.string().trim().max(100).optional(),
     footerTicker: z.string().trim().max(220).optional(),
     selectedCategoryIds: z.array(z.string().max(64)).max(50).optional(),
+    combos: z.array(tvComboOfferSchema).max(12).optional(),
+    promo: tvPromoSlideSchema.optional(),
+    customSlides: z.array(tvPlaylistSlideSchema).max(16).optional(),
+    liveAnnouncement: tvLiveAnnouncementSchema.nullable().optional(),
   })
   .strict();
 
@@ -70,6 +181,10 @@ export interface ResolvedTvDisplayConfig {
   theme: TvTheme;
   density: TvDensityMode;
   languageMode: TvLanguageMode;
+  displayMode: TvDisplayMode;
+  visualTemplate: TvVisualTemplate;
+  itemsPerScreen: number;
+  animationStyle: TvAnimationStyle;
   columnsOverride: number;
   autoRotateSecs: number;
   showPhotos: boolean;
@@ -78,12 +193,29 @@ export interface ResolvedTvDisplayConfig {
   showClock: boolean;
   showSpecialSpotlight: boolean;
   animateTransitions: boolean;
+  showCounterCalls: boolean;
+  counterCallSound: boolean;
+  counterCallLabel: string;
+  featuredSpecialItemId: string;
   backgroundImageUrl: string;
   backgroundOpacity: number;
   headlineOverride: string;
   headlineOverrideAr: string;
   footerTicker: string;
   selectedCategoryIds: string[];
+  combos: TvComboOffer[];
+  promo: {
+    headline: string;
+    headlineAr: string;
+    subheadline: string;
+    badge: string;
+    priceLabel: string;
+    imageUrl: string;
+    videoUrl: string;
+    useVenueCover: boolean;
+  };
+  customSlides: TvPlaylistSlide[];
+  liveAnnouncement: TvLiveAnnouncement | null;
 }
 
 export const DEFAULT_TV_DISPLAY_CONFIG: ResolvedTvDisplayConfig = {
@@ -91,31 +223,64 @@ export const DEFAULT_TV_DISPLAY_CONFIG: ResolvedTvDisplayConfig = {
   theme: 'midnight_slate',
   density: 'balanced',
   languageMode: 'bilingual',
+  displayMode: 'n_per_screen',
+  visualTemplate: 'split_hero_grid',
+  itemsPerScreen: 6,
+  animationStyle: 'stagger_cards',
   columnsOverride: 0,
-  autoRotateSecs: 14,
+  autoRotateSecs: 12,
   showPhotos: true,
   showDescriptions: true,
   showQrCorner: true,
   showClock: true,
   showSpecialSpotlight: true,
   animateTransitions: true,
+  showCounterCalls: true,
+  counterCallSound: false,
+  counterCallLabel: 'Pickup Counter',
+  featuredSpecialItemId: '',
   backgroundImageUrl: '',
   backgroundOpacity: 0.28,
   headlineOverride: '',
   headlineOverrideAr: '',
   footerTicker: '',
   selectedCategoryIds: [],
+  combos: [],
+  promo: {
+    headline: 'Freshly Crafted Specials',
+    headlineAr: 'عروض اليوم الطازجة',
+    subheadline: 'Order at the counter or scan the QR code to skip the line',
+    badge: 'LIMITED OFFER',
+    priceLabel: '',
+    imageUrl: '',
+    videoUrl: '',
+    useVenueCover: true,
+  },
+  customSlides: [],
+  liveAnnouncement: null,
 };
 
 export function resolveTvDisplayConfig(raw?: TvDisplayConfig | null): ResolvedTvDisplayConfig {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_TV_DISPLAY_CONFIG, selectedCategoryIds: [] };
+    return {
+      ...DEFAULT_TV_DISPLAY_CONFIG,
+      selectedCategoryIds: [],
+      combos: [],
+      promo: { ...DEFAULT_TV_DISPLAY_CONFIG.promo },
+      customSlides: [],
+      liveAnnouncement: null,
+    };
   }
+  const rawPromo = raw.promo || {};
   return {
     orientation: raw.orientation ?? DEFAULT_TV_DISPLAY_CONFIG.orientation,
     theme: raw.theme ?? DEFAULT_TV_DISPLAY_CONFIG.theme,
     density: raw.density ?? DEFAULT_TV_DISPLAY_CONFIG.density,
     languageMode: raw.languageMode ?? DEFAULT_TV_DISPLAY_CONFIG.languageMode,
+    displayMode: raw.displayMode ?? DEFAULT_TV_DISPLAY_CONFIG.displayMode,
+    visualTemplate: raw.visualTemplate ?? DEFAULT_TV_DISPLAY_CONFIG.visualTemplate,
+    itemsPerScreen: raw.itemsPerScreen ?? DEFAULT_TV_DISPLAY_CONFIG.itemsPerScreen,
+    animationStyle: raw.animationStyle ?? DEFAULT_TV_DISPLAY_CONFIG.animationStyle,
     columnsOverride: raw.columnsOverride ?? DEFAULT_TV_DISPLAY_CONFIG.columnsOverride,
     autoRotateSecs: raw.autoRotateSecs ?? DEFAULT_TV_DISPLAY_CONFIG.autoRotateSecs,
     showPhotos: raw.showPhotos ?? DEFAULT_TV_DISPLAY_CONFIG.showPhotos,
@@ -124,12 +289,29 @@ export function resolveTvDisplayConfig(raw?: TvDisplayConfig | null): ResolvedTv
     showClock: raw.showClock ?? DEFAULT_TV_DISPLAY_CONFIG.showClock,
     showSpecialSpotlight: raw.showSpecialSpotlight ?? DEFAULT_TV_DISPLAY_CONFIG.showSpecialSpotlight,
     animateTransitions: raw.animateTransitions ?? DEFAULT_TV_DISPLAY_CONFIG.animateTransitions,
+    showCounterCalls: raw.showCounterCalls ?? DEFAULT_TV_DISPLAY_CONFIG.showCounterCalls,
+    counterCallSound: raw.counterCallSound ?? DEFAULT_TV_DISPLAY_CONFIG.counterCallSound,
+    counterCallLabel: (raw.counterCallLabel || DEFAULT_TV_DISPLAY_CONFIG.counterCallLabel).trim(),
+    featuredSpecialItemId: (raw.featuredSpecialItemId || '').trim(),
     backgroundImageUrl: (raw.backgroundImageUrl || '').trim(),
     backgroundOpacity: raw.backgroundOpacity ?? DEFAULT_TV_DISPLAY_CONFIG.backgroundOpacity,
     headlineOverride: (raw.headlineOverride || '').trim(),
     headlineOverrideAr: (raw.headlineOverrideAr || '').trim(),
     footerTicker: (raw.footerTicker || '').trim(),
     selectedCategoryIds: Array.isArray(raw.selectedCategoryIds) ? [...raw.selectedCategoryIds] : [],
+    combos: Array.isArray(raw.combos) ? raw.combos.map(c => ({ ...c })) : [],
+    promo: {
+      headline: (rawPromo.headline ?? DEFAULT_TV_DISPLAY_CONFIG.promo.headline).trim(),
+      headlineAr: (rawPromo.headlineAr ?? DEFAULT_TV_DISPLAY_CONFIG.promo.headlineAr).trim(),
+      subheadline: (rawPromo.subheadline ?? DEFAULT_TV_DISPLAY_CONFIG.promo.subheadline).trim(),
+      badge: (rawPromo.badge ?? DEFAULT_TV_DISPLAY_CONFIG.promo.badge).trim(),
+      priceLabel: (rawPromo.priceLabel ?? '').trim(),
+      imageUrl: (rawPromo.imageUrl ?? '').trim(),
+      videoUrl: (rawPromo.videoUrl ?? '').trim(),
+      useVenueCover: rawPromo.useVenueCover ?? DEFAULT_TV_DISPLAY_CONFIG.promo.useVenueCover,
+    },
+    customSlides: Array.isArray(raw.customSlides) ? raw.customSlides.map(s => ({ ...s })) : [],
+    liveAnnouncement: raw.liveAnnouncement ? { ...raw.liveAnnouncement } : null,
   };
 }
 
@@ -488,11 +670,17 @@ export function resolvePrintDimensionsMm(cfg: Pick<ResolvedPrintMenuConfig, 'pap
  */
 export function extractVenueConfigMediaUrls(raw?: Record<string, any> | null): string[] {
   if (!raw || typeof raw !== 'object') return [];
+  const comboUrls = Array.isArray(raw.tvDisplay?.combos)
+    ? raw.tvDisplay.combos.map((c: any) => c?.imageUrl)
+    : [];
   const candidates = [
     raw.coverPosterUrl,
     raw.menuBackgroundImageUrl,
     raw.tvDisplay?.backgroundImageUrl,
+    raw.tvDisplay?.promo?.imageUrl,
+    raw.tvDisplay?.promo?.videoUrl,
     raw.printMenu?.coverBackgroundUrl,
+    ...comboUrls,
   ];
   return Array.from(
     new Set(

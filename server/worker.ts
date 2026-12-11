@@ -120,7 +120,7 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
         }
         const branchId = match[1].toLowerCase();
         const scope = (url.searchParams.get('scope') || '').toLowerCase();
-        const scopeMatch = scope.match(/^(pager|waitlist|coaster):([a-f0-9-]{36})$/);
+        const scopeMatch = scope.match(/^(pager|waitlist|coaster|tv):([a-f0-9-]{36})$/);
         if (!scopeMatch) {
           await client.end();
           return Response.json({ message: 'Guest sockets require a valid tracking scope' }, { status: 403 });
@@ -131,7 +131,9 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
             ? `SELECT EXISTS(SELECT 1 FROM pager_tickets pt JOIN restaurants r ON r.id = pt.restaurant_id LEFT JOIN tenants t ON t.id = r.tenant_id WHERE pt.restaurant_id = $1 AND pt.tracking_token = $2 AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`
             : scopeKind === 'waitlist'
               ? `SELECT EXISTS(SELECT 1 FROM waitlist_entries we JOIN restaurants r ON r.id = we.restaurant_id LEFT JOIN tenants t ON t.id = r.tenant_id WHERE we.restaurant_id = $1 AND we.tracking_token = $2 AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`
-              : `SELECT EXISTS(SELECT 1 FROM smart_tags st JOIN restaurants r ON r.id = st.restaurant_id LEFT JOIN tenants t ON t.id = r.tenant_id WHERE st.restaurant_id = $1 AND st.token = $2 AND st.is_active = true AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`;
+              : scopeKind === 'tv'
+                ? `SELECT EXISTS(SELECT 1 FROM restaurants r LEFT JOIN tenants t ON t.id = r.tenant_id WHERE r.id = $1 AND r.id = $2 AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`
+                : `SELECT EXISTS(SELECT 1 FROM smart_tags st JOIN restaurants r ON r.id = st.restaurant_id LEFT JOIN tenants t ON t.id = r.tenant_id WHERE st.restaurant_id = $1 AND st.token = $2 AND st.is_active = true AND r.status = 'active' AND r.hidden = false AND (t.id IS NULL OR t.status = 'active')) AS ok`;
         const { rows: pubRows } = await client.query<{ ok: boolean }>(verifySql, [branchId, scopeToken]);
         await client.end();
         if (!pubRows[0]?.ok) {

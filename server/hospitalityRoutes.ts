@@ -18,10 +18,12 @@ import { mountAuthRecoveryRoutes } from './authRecoveryRoutes';
 import { mountMediaCleanupRoutes } from './hospitality/mediaCleanup';
 import { mountLoyaltyRoutes } from './hospitality/loyaltyService';
 import { mountSaasBillingAutomationRoutes } from './hospitality/saasBillingAutomation';
+import { mountTvBroadcastRoutes } from './hospitality/tvBroadcastRoutes';
 
 export function mountHospitalityRoutes(app: Express) {
   mountAuthRecoveryRoutes(app);
   mountMediaCleanupRoutes(app);
+  mountTvBroadcastRoutes(app);
   mountOperatingHoursRoutes(app);
   mountOrderOperationsRoutes(app);
   mountLoyaltyRoutes(app);

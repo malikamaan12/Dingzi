@@ -52,14 +52,18 @@ async function run() {
   assert.equal('posOutboundWebhookUrl' in cfg, false, 'Public bundle must not leak posOutboundWebhookUrl');
   assert.equal('kitchenPrinterUrl' in cfg, false, 'Public bundle must not leak kitchenPrinterUrl');
 
-  // 5. Guest SPA shell, Digital TV Menu Board & Staff Login SPA shell load fast with HTTP 200
-  const [guestPageRes, tvBoardRes, staffLoginRes] = await Promise.all([
+  // 5. Guest SPA shell, Digital TV Menu Board, TV live queue API & Staff Login SPA shell load fast with HTTP 200
+  const [guestPageRes, tvBoardRes, tvLiveRes, staffLoginRes] = await Promise.all([
     fetchWithTimeout(`${MENU_ORIGIN}/v/${encodeURIComponent(firstVenue.slug)}`),
     fetchWithTimeout(`${MENU_ORIGIN}/tv/${encodeURIComponent(firstVenue.slug)}`),
+    fetchWithTimeout(`${MENU_ORIGIN}/api/public/tv-live/${encodeURIComponent(firstVenue.slug)}`),
     fetchWithTimeout(`${STAFF_ORIGIN}/login`),
   ]);
   assert.equal(guestPageRes.status, 200, 'Guest storefront slug route must return 200');
   assert.equal(tvBoardRes.status, 200, 'Public Digital TV Menu Board /tv/:slug must return 200');
+  assert.equal(tvLiveRes.status, 200, 'Public TV live queue API /api/public/tv-live/:slug must return 200');
+  const tvLive = await tvLiveRes.json();
+  assert.ok(Array.isArray(tvLive.readyTickets), 'TV live endpoint must return readyTickets array');
   assert.equal(staffLoginRes.status, 200, 'Staff /login route must return 200');
   const guestHtml = await guestPageRes.text();
   assert.ok(guestHtml.includes('id="root"'), 'Guest SPA root container missing');
@@ -89,6 +93,12 @@ async function run() {
   assert.equal(unauthOrders.status, 401, 'Unauthenticated staff orders endpoint must return 401');
   const unauthStorage = await fetchWithTimeout(`${STAFF_ORIGIN}/api/super-admin/storage/stats`);
   assert.equal(unauthStorage.status, 401, 'Unauthenticated storage telemetry endpoint must return 401');
+  const unauthTvBroadcast = await fetchWithTimeout(`${STAFF_ORIGIN}/api/hospitality/tv/broadcast`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'custom_message', message: 'Test' }),
+  });
+  assert.equal(unauthTvBroadcast.status, 401, 'Unauthenticated TV broadcast POST must return 401');
 
   console.log(`PASS: All 7 Dingzi live E2E smoke checks succeeded (${cafes.length} active venues, tested slug "${firstVenue.slug}").`);
 }

@@ -26,6 +26,8 @@ import {
   extractVenueConfigMediaUrls,
   partitionTvSlides,
   resolvePrintDimensionsMm,
+  resolveTvDisplayConfig,
+  tvDisplayConfigSchema,
 } from '../shared/menuShowcase';
 import { buildPrintableMenuDocument } from '../client/src/lib/printMenuEngine';
 import { publicMenuRequestAllowed } from '../server/publicMenuBoundary';
@@ -377,18 +379,101 @@ const singleSheetDoc = buildPrintableMenuDocument({
 assert.equal(singleSheetDoc.pageCount, 1, 'Single-page mode must always emit 1 sheet');
 assert.ok(singleSheetDoc.html.includes('size: 99mm 210mm'), 'DL tent must emit 99mm x 210mm');
 
-// Media ACL extraction & public /tv/ origin boundary
+// Media ACL extraction (including TV promo video/image + combo photos) & public /tv/ origin boundary
 const cfgMedia = extractVenueConfigMediaUrls({
   coverPosterUrl: '/objects/11111111-1111-1111-1111-111111111111',
   menuBackgroundImageUrl: '/objects/22222222-2222-2222-2222-222222222222',
-  tvDisplay: { backgroundImageUrl: '/objects/33333333-3333-3333-3333-333333333333' },
+  tvDisplay: {
+    backgroundImageUrl: '/objects/33333333-3333-3333-3333-333333333333',
+    promo: {
+      imageUrl: '/objects/55555555-5555-5555-5555-555555555555',
+      videoUrl: '/objects/66666666-6666-6666-6666-666666666666',
+    },
+    combos: [
+      {
+        id: 'combo-1',
+        title: 'Burger Duo',
+        price: '39 QAR',
+        imageUrl: '/objects/77777777-7777-7777-7777-777777777777',
+      },
+    ],
+  },
   printMenu: { coverBackgroundUrl: '/objects/44444444-4444-4444-4444-444444444444' },
 });
-assert.equal(cfgMedia.length, 4, 'All 4 venueConfig uploaded media URLs must be extracted for ACL/orphan safety');
+assert.equal(cfgMedia.length, 7, 'All 7 venueConfig uploaded media URLs (including TV promo video/image & combos) must be extracted for ACL/orphan safety');
+
+// Commercial TV Display Schema: modes, templates, animations, combos, promo, custom playlist & live callouts
+const parsedTv = tvDisplayConfigSchema.parse({
+  displayMode: 'custom_playlist',
+  visualTemplate: 'vertical_strips',
+  itemsPerScreen: 5,
+  animationStyle: 'zoom_ken_burns',
+  showCounterCalls: true,
+  counterCallSound: true,
+  counterCallLabel: 'Barista Pass',
+  combos: [
+    {
+      id: 'c1',
+      title: 'Classic Combo',
+      itemsSummary: 'Burger + Fries + Drink',
+      price: '29 QAR',
+      compareAtPrice: '38 QAR',
+      badge: 'SAVE 25%',
+    },
+  ],
+  promo: {
+    headline: 'Weekend Burger Special',
+    badge: '50% OFF',
+    useVenueCover: false,
+  },
+  customSlides: [
+    { id: 's1', kind: 'featured_grid', template: 'vertical_strips', itemCount: 5, durationSecs: 10 },
+    { id: 's2', kind: 'combos', durationSecs: 12 },
+    { id: 's3', kind: 'promo_media', durationSecs: 15 },
+    { id: 's4', kind: 'custom_message', title: 'Fresh Out', message: 'Croissants just baked!', durationSecs: 8 },
+  ],
+  liveAnnouncement: {
+    id: 'ann-1',
+    kind: 'pager_call',
+    badge: 'NOW SERVING',
+    ticketCode: 'A-014',
+    customerName: 'Sara',
+    counterLabel: 'Barista Pass',
+    message: 'Order A-014 is ready for pickup',
+    pushedAt: new Date().toISOString(),
+    expiresAt: null,
+  },
+});
+const resolvedTv = resolveTvDisplayConfig(parsedTv);
+assert.equal(resolvedTv.displayMode, 'custom_playlist');
+assert.equal(resolvedTv.visualTemplate, 'vertical_strips');
+assert.equal(resolvedTv.itemsPerScreen, 5);
+assert.equal(resolvedTv.animationStyle, 'zoom_ken_burns');
+assert.equal(resolvedTv.combos.length, 1);
+assert.equal(resolvedTv.customSlides.length, 4);
+assert.equal(resolvedTv.liveAnnouncement?.ticketCode, 'A-014');
+
 assert.equal(
   publicMenuRequestAllowed(new Request('https://dingzi-menu.amaanmalik12.workers.dev/tv/urban-cafe')),
   true,
   'Public guest Worker must allow /tv/:slug signage route',
+);
+assert.equal(
+  publicMenuRequestAllowed(new Request('https://dingzi-menu.amaanmalik12.workers.dev/api/public/tv-live/urban-cafe')),
+  true,
+  'Public guest Worker must allow /api/public/tv-live/:slug endpoint',
+);
+assert.equal(
+  publicMenuRequestAllowed(
+    new Request('https://dingzi-menu.amaanmalik12.workers.dev/api/public/stream/tv/11111111-1111-1111-1111-111111111111'),
+  ),
+  true,
+  'Public guest Worker must allow /api/public/stream/tv/:id realtime stream',
+);
+assert.equal(
+  publicMenuRequestAllowed(new Request('https://dingzi-menu.amaanmalik12.workers.dev/api/hospitality/tv/broadcast', { method: 'POST' })),
+  false,
+  'Public guest Worker must block staff TV broadcast POST endpoint',
 );
 assert.equal(
   publicMenuRequestAllowed(new Request('https://dingzi-menu.amaanmalik12.workers.dev/admin/menu-studio')),
@@ -396,5 +481,5 @@ assert.equal(
   'Public guest Worker must continue blocking /admin/menu-studio',
 );
 
-console.log('PASS: All 13 modular verification suites passed (Gateways, Messaging, Redaction, Polling, Hours/Pause, Tenders/CSV, TOTP 2FA, Storage Quota/Cleanup, ZATCA TLV QR, Split Bill by Seat, Adaptive TV Board, Multi-Size Print Menu Engine & Live Showcase).');
+console.log('PASS: All 13 modular verification suites passed (Gateways, Messaging, Redaction, Polling, Hours/Pause, Tenders/CSV, TOTP 2FA, Storage Quota/Cleanup, ZATCA TLV QR, Split Bill by Seat, Commercial TV Board + Live Broadcast, Multi-Size Print Menu Engine & Live Showcase).');
 process.exit(0);
