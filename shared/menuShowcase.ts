@@ -509,6 +509,9 @@ export type PrintLogoSize = (typeof PRINT_LOGO_SIZES)[number];
 export const PRINT_LOGO_FRAMES = ['rounded', 'circle', 'clean'] as const;
 export type PrintLogoFrame = (typeof PRINT_LOGO_FRAMES)[number];
 
+export const PRINT_ITEM_STYLES = ['editorial_classic', 'modern_cards', 'cafe_minimal'] as const;
+export type PrintItemStyle = (typeof PRINT_ITEM_STYLES)[number];
+
 export const printMenuConfigSchema = z
   .object({
     paperSize: z.enum(PRINT_PAPER_SIZES).optional(),
@@ -516,6 +519,7 @@ export const printMenuConfigSchema = z
     customWidthMm: z.number().min(60).max(600).optional(),
     customHeightMm: z.number().min(80).max(850).optional(),
     pageMode: z.enum(PRINT_LAYOUT_MODES).optional(),
+    itemStyle: z.enum(PRINT_ITEM_STYLES).optional(),
     columns: z.number().int().min(1).max(3).optional(),
     theme: z.enum(PRINT_THEMES).optional(),
     languageMode: z.enum(TV_LANGUAGE_MODES).optional(),
@@ -523,6 +527,8 @@ export const printMenuConfigSchema = z
     showPhotos: z.boolean().optional(),
     showDescriptions: z.boolean().optional(),
     showAllergens: z.boolean().optional(),
+    showSpecialBadges: z.boolean().optional(),
+    showCropMarks: z.boolean().optional(),
     showQrOnBack: z.boolean().optional(),
     includeCoverPage: z.boolean().optional(),
     includeBackCover: z.boolean().optional(),
@@ -550,6 +556,7 @@ export interface ResolvedPrintMenuConfig {
   customWidthMm: number;
   customHeightMm: number;
   pageMode: PrintLayoutMode;
+  itemStyle: PrintItemStyle;
   columns: 1 | 2 | 3;
   theme: PrintTheme;
   languageMode: TvLanguageMode;
@@ -557,6 +564,8 @@ export interface ResolvedPrintMenuConfig {
   showPhotos: boolean;
   showDescriptions: boolean;
   showAllergens: boolean;
+  showSpecialBadges: boolean;
+  showCropMarks: boolean;
   showQrOnBack: boolean;
   includeCoverPage: boolean;
   includeBackCover: boolean;
@@ -581,6 +590,7 @@ export const DEFAULT_PRINT_MENU_CONFIG: ResolvedPrintMenuConfig = {
   customWidthMm: 210,
   customHeightMm: 297,
   pageMode: 'multi_page',
+  itemStyle: 'editorial_classic',
   columns: 2,
   theme: 'editorial_serif',
   languageMode: 'bilingual',
@@ -588,6 +598,8 @@ export const DEFAULT_PRINT_MENU_CONFIG: ResolvedPrintMenuConfig = {
   showPhotos: false,
   showDescriptions: true,
   showAllergens: true,
+  showSpecialBadges: true,
+  showCropMarks: false,
   showQrOnBack: true,
   includeCoverPage: true,
   includeBackCover: true,
@@ -617,6 +629,7 @@ export function resolvePrintMenuConfig(raw?: PrintMenuConfig | null): ResolvedPr
     customWidthMm: raw.customWidthMm ?? DEFAULT_PRINT_MENU_CONFIG.customWidthMm,
     customHeightMm: raw.customHeightMm ?? DEFAULT_PRINT_MENU_CONFIG.customHeightMm,
     pageMode: raw.pageMode ?? DEFAULT_PRINT_MENU_CONFIG.pageMode,
+    itemStyle: raw.itemStyle ?? DEFAULT_PRINT_MENU_CONFIG.itemStyle,
     columns: cols,
     theme: raw.theme ?? DEFAULT_PRINT_MENU_CONFIG.theme,
     languageMode: raw.languageMode ?? DEFAULT_PRINT_MENU_CONFIG.languageMode,
@@ -624,6 +637,8 @@ export function resolvePrintMenuConfig(raw?: PrintMenuConfig | null): ResolvedPr
     showPhotos: raw.showPhotos ?? DEFAULT_PRINT_MENU_CONFIG.showPhotos,
     showDescriptions: raw.showDescriptions ?? DEFAULT_PRINT_MENU_CONFIG.showDescriptions,
     showAllergens: raw.showAllergens ?? DEFAULT_PRINT_MENU_CONFIG.showAllergens,
+    showSpecialBadges: raw.showSpecialBadges ?? DEFAULT_PRINT_MENU_CONFIG.showSpecialBadges,
+    showCropMarks: raw.showCropMarks ?? DEFAULT_PRINT_MENU_CONFIG.showCropMarks,
     showQrOnBack: raw.showQrOnBack ?? DEFAULT_PRINT_MENU_CONFIG.showQrOnBack,
     includeCoverPage: raw.includeCoverPage ?? DEFAULT_PRINT_MENU_CONFIG.includeCoverPage,
     includeBackCover: raw.includeBackCover ?? DEFAULT_PRINT_MENU_CONFIG.includeBackCover,

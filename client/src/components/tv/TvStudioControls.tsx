@@ -313,8 +313,101 @@ export function TvStudioControls({
               <span>1. Display Mode, Visual Layout &amp; Animations</span>
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Choose how items paginate across screens (2–8 per screen, by category, full single-screen board, combos, promo video, or a custom multi-slide playlist).
+              Pick a 1-click commercial signage preset below, or fine-tune items per screen, visual template, and motion.
             </p>
+          </div>
+        </div>
+
+        {/* 1-Click Commercial TV Quick-Start Presets */}
+        <div className="space-y-2">
+          <Label className="text-xs uppercase tracking-wider text-muted-foreground">
+            1-Click Commercial TV Presets
+          </Label>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                {
+                  id: 'qsr_5_strips',
+                  label: '5-Strip QSR Showcase',
+                  patch: {
+                    displayMode: 'n_per_screen' as TvDisplayMode,
+                    visualTemplate: 'vertical_strips' as TvVisualTemplate,
+                    itemsPerScreen: 5,
+                    animationStyle: 'stagger_cards' as TvAnimationStyle,
+                    theme: 'warm_espresso' as TvTheme,
+                  },
+                },
+                {
+                  id: 'split_sidebar_grid',
+                  label: 'Split Brand Rail + 6 Photo Grid',
+                  patch: {
+                    displayMode: 'n_per_screen' as TvDisplayMode,
+                    visualTemplate: 'split_hero_grid' as TvVisualTemplate,
+                    itemsPerScreen: 7,
+                    animationStyle: 'stagger_cards' as TvAnimationStyle,
+                    theme: 'midnight_slate' as TvTheme,
+                  },
+                },
+                {
+                  id: 'numbered_qsr',
+                  label: 'Numbered 1–6 Meal Cards',
+                  patch: {
+                    displayMode: 'n_per_screen' as TvDisplayMode,
+                    visualTemplate: 'numbered_qsr_cards' as TvVisualTemplate,
+                    itemsPerScreen: 7,
+                    animationStyle: 'slide' as TvAnimationStyle,
+                    theme: 'editorial_light' as TvTheme,
+                  },
+                },
+                {
+                  id: 'full_chalkboard',
+                  label: 'Full Single-Screen Chalkboard',
+                  patch: {
+                    displayMode: 'full_menu' as TvDisplayMode,
+                    visualTemplate: 'chalkboard_full' as TvVisualTemplate,
+                    animationStyle: 'fade' as TvAnimationStyle,
+                    theme: 'midnight_slate' as TvTheme,
+                  },
+                },
+                {
+                  id: 'portrait_totem',
+                  label: '9:16 Vertical Lobby Totem',
+                  patch: {
+                    orientation: 'portrait_9_16' as TvOrientationMode,
+                    displayMode: 'n_per_screen' as TvDisplayMode,
+                    visualTemplate: 'photo_showcase_grid' as TvVisualTemplate,
+                    itemsPerScreen: 4,
+                    animationStyle: 'zoom_ken_burns' as TvAnimationStyle,
+                    theme: 'brand_signature' as TvTheme,
+                  },
+                },
+                {
+                  id: 'combo_promo',
+                  label: 'Combos & Today Special Loop',
+                  patch: {
+                    displayMode: 'combo_spotlight' as TvDisplayMode,
+                    animationStyle: 'zoom_ken_burns' as TvAnimationStyle,
+                    theme: 'midnight_slate' as TvTheme,
+                  },
+                },
+              ] as const
+            ).map(preset => (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`button-tv-preset-${preset.id}`}
+                onClick={() =>
+                  setTvCfg(prev => ({
+                    ...prev,
+                    ...preset.patch,
+                    animateTransitions: preset.patch.animationStyle !== 'none',
+                  }))
+                }
+                className="min-h-10 px-3.5 rounded-xl border border-[#6236FF]/30 bg-[#EFEAFF]/70 hover:bg-[#6236FF] hover:text-white text-[#4B1FE0] dark:bg-[#241E42] dark:text-[#C8FF42] dark:hover:bg-[#6236FF] dark:hover:text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
         </div>
 

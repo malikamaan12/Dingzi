@@ -23,6 +23,23 @@
   from { opacity: 0; transform: translateY(-20px) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+@keyframes tvSlideProgress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.tv-progress-fill {
+  transform-origin: left center;
+  animation-name: tvSlideProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+[dir='rtl'] .tv-progress-fill {
+  transform-origin: right center;
+}
+.tv-progress-fill.is-paused {
+  animation-play-state: paused;
+}
 
 .tv-stage[data-tv-anim='fade'] .tv-slide-root {
   animation: tvFadeIn 450ms ease both;
@@ -47,7 +64,8 @@
   .tv-stage .tv-slide-root,
   .tv-stage .tv-hero-photo,
   .tv-stage .tv-anim-card,
-  .tv-callout-banner {
+  .tv-callout-banner,
+  .tv-progress-fill {
     animation: none !important;
     transition: none !important;
   }

@@ -1,5 +1,5 @@
 /* dingzi — Service Worker (PWA Shell + High-Urgency Lock-Screen Web Push + 1-Tap Acknowledge) */
-const CACHE_NAME = 'dingzi-pwa-shell-v5';
+const CACHE_NAME = 'dingzi-pwa-shell-v6';
 const PRECACHE_URLS = [
   '/manifest.webmanifest',
   '/brand/dingzi-favicon-192.png',
@@ -73,16 +73,20 @@ self.addEventListener('push', event => {
   }
 
   const safeUrl = sanitizeRelativeUrl(payload.url);
+  const uniqueTag = payload.urgent !== false
+    ? `${payload.tag || 'pager-ready-alarm'}-${Date.now().toString(36).slice(-4)}`
+    : payload.tag || 'pager-ready-alarm';
   const options = {
     body: payload.body,
     // Raster PNG icons are required for iOS 16.4+ Web Push and Android OEM lock screens
     icon: '/brand/dingzi-favicon-192.png',
     badge: '/brand/dingzi-favicon-192.png',
-    tag: payload.tag || 'pager-ready-alarm',
+    tag: uniqueTag,
+    timestamp: Date.now(),
     renotify: true,
     requireInteraction: true,
     silent: false,
-    vibrate: [300, 120, 300, 120, 500, 160, 600],
+    vibrate: [320, 110, 320, 110, 520, 150, 620],
     data: {
       url: safeUrl,
       ticketCode: payload.ticketCode || '',
@@ -93,12 +97,30 @@ self.addEventListener('push', event => {
     ],
   };
 
+  // Safe fallback for older iOS / OEM WebKit engines that throw on unsupported `actions` / `vibrate` fields
+  const showNotifPromise = self.registration
+    .showNotification(payload.title, options)
+    .catch(() =>
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/brand/dingzi-favicon-192.png',
+        badge: '/brand/dingzi-favicon-192.png',
+        tag: uniqueTag,
+        silent: false,
+        data: options.data,
+      }),
+    );
+
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(payload.title, options),
+      showNotifPromise,
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windowClients => {
         for (const client of windowClients) {
-          client.postMessage({ type: 'PUSH_ALARM_RECEIVED', payload: { ...payload, url: safeUrl } });
+          client.postMessage({
+            type: 'PUSH_ALARM_RECEIVED',
+            forceRestart: true,
+            payload: { ...payload, url: safeUrl },
+          });
         }
       }),
     ]),

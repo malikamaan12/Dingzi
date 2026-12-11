@@ -67,8 +67,19 @@ import './tv-menu-board.css';
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
+function getRelativeLuminanceHex(hex: string): number {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 0;
+  const rgb = [0, 2, 4].map(i => {
+    const v = parseInt(clean.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+
 function getTvThemeColors(theme: TvTheme, brandAccentHex?: string | null): TvThemeColors {
   const accent = brandAccentHex && /^#[0-9a-fA-F]{6}$/.test(brandAccentHex) ? brandAccentHex : '#6236FF';
+  const accentInkAuto = getRelativeLuminanceHex(accent) > 0.42 ? '#17132E' : '#FFFFFF';
   switch (theme) {
     case 'editorial_light':
       return {
@@ -79,12 +90,12 @@ function getTvThemeColors(theme: TvTheme, brandAccentHex?: string | null): TvThe
         text: '#17132E',
         muted: '#57507A',
         accent,
-        accentInk: '#FFFFFF',
+        accentInk: accentInkAuto,
         priceColor: '#4B1FE0',
         badgeBg: '#EFEAFF',
         badgeText: '#4B1FE0',
         stripA: accent,
-        stripAText: '#FFFFFF',
+        stripAText: accentInkAuto,
         stripB: '#FFFCF6',
         stripBText: '#17132E',
         scrim: 'rgba(246, 245, 252, 0.86)',
@@ -119,12 +130,12 @@ function getTvThemeColors(theme: TvTheme, brandAccentHex?: string | null): TvThe
         text: '#FFFFFF',
         muted: '#D5D0EE',
         accent,
-        accentInk: '#FFFFFF',
+        accentInk: accentInkAuto,
         priceColor: '#C8FF42',
         badgeBg: `${accent}38`,
         badgeText: '#FFFFFF',
         stripA: accent,
-        stripAText: '#FFFFFF',
+        stripAText: accentInkAuto,
         stripB: '#FAF8F5',
         stripBText: '#17132E',
         scrim: 'rgba(18, 15, 36, 0.84)',
@@ -611,6 +622,36 @@ export function TvMenuBoardSurface({
     } catch {}
   };
 
+  // Smart TV Remote / Keyboard shortcuts (Arrows: navigate slides, Space: pause/resume, F: fullscreen, M: chime)
+  useEffect(() => {
+    if (isEmbeddedPreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'ArrowRight' && totalSlides > 1) {
+        e.preventDefault();
+        setSlideIndex(s => (s + 1) % totalSlides);
+      } else if (e.key === 'ArrowLeft' && totalSlides > 1) {
+        e.preventDefault();
+        setSlideIndex(s => (s - 1 + totalSlides) % totalSlides);
+      } else if (e.key === ' ' && totalSlides > 1) {
+        e.preventDefault();
+        setPaused(p => !p);
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setSoundArmed(prev => {
+          const next = !prev;
+          if (next) playStaffArrivalChime();
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isEmbeddedPreview, totalSlides]);
+
   const effectiveAnim: TvAnimationStyle = tvCfg.animateTransitions ? tvCfg.animationStyle || 'stagger_cards' : 'none';
   const hideCompactTopHeader =
     activeSlide?.kind === 'promo_media' ||
@@ -919,13 +960,25 @@ export function TvMenuBoardSurface({
         )}
       </main>
 
-      {/* Bottom Bar: Live Counter Pickup Queue Strip + Ticker + Slide Dots */}
+      {/* Bottom Bar: Live Counter Pickup Queue Strip + Ticker + Slide Dots + Animated Progress Hairline */}
       <footer
         style={{ borderColor: tokens.surfaceBorder, backgroundColor: tokens.bg }}
         className={`relative z-20 border-t flex items-center justify-between gap-4 text-xs shrink-0 ${
           isCompactPhone ? 'px-4 py-2' : 'px-7 py-2.5'
         }`}
       >
+        {totalSlides > 1 && (activeSlide?.durationSecs ?? tvCfg.autoRotateSecs) > 0 && (
+          <div className="absolute top-0 inset-x-0 h-[3px] bg-white/10 overflow-hidden" aria-hidden="true">
+            <div
+              key={`prog-${activeSlide?.id || 'slide'}-${safeSlideIdx}`}
+              style={{
+                backgroundColor: tokens.priceColor,
+                animationDuration: `${Math.max(4, activeSlide?.durationSecs ?? tvCfg.autoRotateSecs)}s`,
+              }}
+              className={`tv-progress-fill h-full w-full ${paused ? 'is-paused' : ''}`}
+            />
+          </div>
+        )}
         {tvCfg.showCounterCalls && readyTickets.length > 0 ? (
           <div className="flex items-center gap-2.5 min-w-0 overflow-hidden" data-testid="tv-ready-queue-strip">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C8FF42] text-[#17132E] font-extrabold text-[11px] uppercase shrink-0">

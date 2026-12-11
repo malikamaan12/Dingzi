@@ -55,6 +55,17 @@ function formatPriceSingle(item: MenuItem, variantsByItem: Map<string, PriceVari
   return `${net.toFixed(2)} ${curLabel}`;
 }
 
+function getItemDiscountInfo(item: MenuItem, curLabel: string): { pct: number; originalLabel: string } | null {
+  if (item.hasMultiplePricing) return null;
+  const pct = Math.round(Number(item.discount || 0));
+  if (!Number.isFinite(pct) || pct <= 0) return null;
+  return { pct, originalLabel: `${Number(item.price).toFixed(2)} ${curLabel}` };
+}
+
+function isItemTodaySpecial(item: MenuItem, today: string): boolean {
+  return Boolean(item.specialDate && item.specialDate === today);
+}
+
 function formatPriceCompact(item: MenuItem, variantsByItem: Map<string, PriceVariant[]>, curLabel: string): string {
   const vars = getItemVariants(item, variantsByItem);
   if (vars.length > 0) {
@@ -148,6 +159,8 @@ export function TvVerticalStripsSlide({
           const bg = isEven ? tokens.stripA : tokens.stripB;
           const fg = isEven ? tokens.stripAText : tokens.stripBText;
           const desc = displayDesc(item, tvCfg.languageMode);
+          const discountInfo = getItemDiscountInfo(item, curLabel);
+          const special = isItemTodaySpecial(item, ctx.today);
           return (
             <article
               key={item.id}
@@ -161,6 +174,21 @@ export function TvVerticalStripsSlide({
               } overflow-hidden border-e border-black/10 last:border-e-0`}
             >
               <div className={useVerticalStack ? 'min-w-0 flex-1 space-y-1' : 'space-y-1.5'}>
+                {(discountInfo || special) && (
+                  <div className={useVerticalStack ? 'flex gap-1.5 mb-0.5' : 'flex justify-center gap-1.5 mb-1'}>
+                    {discountInfo && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#C8FF42] text-[#17132E] text-[11px] font-black uppercase">
+                        -{discountInfo.pct}%
+                      </span>
+                    )}
+                    {special && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#17132E] text-[#C8FF42] text-[11px] font-black uppercase inline-flex items-center gap-1">
+                        <Flame className="w-3 h-3" />
+                        <span>Special</span>
+                      </span>
+                    )}
+                  </div>
+                )}
                 <h3
                   className={`font-display font-black uppercase tracking-tight leading-[1.05] ${
                     useVerticalStack ? 'text-xl truncate' : count <= 3 ? 'text-3xl' : 'text-2xl'
@@ -173,12 +201,19 @@ export function TvVerticalStripsSlide({
                     {item.nameAr}
                   </div>
                 )}
-                <div
-                  className={`font-mono font-black tracking-tight ${
-                    useVerticalStack ? 'text-xl' : count <= 3 ? 'text-4xl pt-1' : 'text-3xl pt-1'
-                  }`}
-                >
-                  <bdi dir="ltr">{formatPriceSingle(item, variantsByItem, curLabel)}</bdi>
+                <div className="flex items-baseline justify-center gap-2 flex-wrap pt-1">
+                  <span
+                    className={`font-mono font-black tracking-tight ${
+                      useVerticalStack ? 'text-xl' : count <= 3 ? 'text-4xl' : 'text-3xl'
+                    }`}
+                  >
+                    <bdi dir="ltr">{formatPriceSingle(item, variantsByItem, curLabel)}</bdi>
+                  </span>
+                  {discountInfo && (
+                    <span className="font-mono text-sm line-through opacity-65">
+                      <bdi dir="ltr">{discountInfo.originalLabel}</bdi>
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -563,7 +598,10 @@ export function TvPhotoShowcaseGridSlide({
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
         className="flex-1 min-h-0 grid gap-4 sm:gap-5 auto-rows-fr overflow-hidden"
       >
-        {items.map((item, idx) => (
+        {items.map((item, idx) => {
+          const discountInfo = getItemDiscountInfo(item, curLabel);
+          const special = isItemTodaySpecial(item, ctx.today);
+          return (
           <article
             key={item.id}
             style={{
@@ -586,10 +624,30 @@ export function TvPhotoShowcaseGridSlide({
                 background: 'linear-gradient(180deg, rgba(16,13,34,0.06) 25%, rgba(16,13,34,0.92) 100%)',
               }}
             />
+            {(discountInfo || special) && (
+              <div className="absolute top-3.5 start-3.5 z-10 flex items-center gap-1.5">
+                {discountInfo && (
+                  <span className="px-2.5 py-1 rounded-xl bg-[#FF4D6D] text-white font-mono font-black text-xs shadow-md">
+                    -{discountInfo.pct}%
+                  </span>
+                )}
+                {special && (
+                  <span className="px-2.5 py-1 rounded-xl bg-[#17132E]/90 text-[#C8FF42] font-bold text-xs uppercase inline-flex items-center gap-1 shadow-md border border-[#C8FF42]/40">
+                    <Flame className="w-3 h-3" />
+                    <span>Special</span>
+                  </span>
+                )}
+              </div>
+            )}
             <div
               style={{ backgroundColor: tokens.priceColor, color: '#17132E' }}
-              className="absolute top-3.5 end-3.5 z-10 px-3.5 py-1.5 rounded-2xl font-mono font-black text-lg shadow-lg"
+              className="absolute top-3.5 end-3.5 z-10 px-3.5 py-1.5 rounded-2xl font-mono font-black text-lg shadow-lg flex items-baseline gap-2"
             >
+              {discountInfo && (
+                <span className="text-xs line-through opacity-65 font-bold">
+                  <bdi dir="ltr">{discountInfo.originalLabel}</bdi>
+                </span>
+              )}
               <bdi dir="ltr">{formatPriceSingle(item, variantsByItem, curLabel)}</bdi>
             </div>
             <div className="relative z-10 p-4 sm:p-5 text-white space-y-1">
@@ -608,7 +666,8 @@ export function TvPhotoShowcaseGridSlide({
               )}
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

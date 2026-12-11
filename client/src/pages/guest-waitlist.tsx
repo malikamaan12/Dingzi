@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRoute, Link } from 'wouter';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { Bell, BellOff, BellRing, Check, ShieldCheck, Users, UtensilsCrossed, XCircle } from 'lucide-react';
+import { BellOff, BellRing, Check, Users, UtensilsCrossed, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { cafeThemeStyle } from '@/lib/cafeTheme';
@@ -13,9 +13,11 @@ import {
   setLockScreenAckHandler,
   startContinuousRinger,
   stopContinuousRinger,
+  subscribeAudioInterruptedState,
   subscribeLockScreenArmedState,
   subscribeRingingState,
 } from '@/lib/lockScreenRinger';
+import { PhoneRingerReadinessCard } from '@/components/mobile/PhoneRingerReadinessCard';
 import {
   autoSyncLockScreenPushIfPermitted,
   isScopePushPreviouslyArmed,
@@ -40,7 +42,9 @@ function GuestWaitlistContent() {
   const token = params?.token || '';
   const { language, dir, t, label } = useMenuLanguage();
   const [audioArmed, setAudioArmed] = useState(false);
+  const [audioInterrupted, setAudioInterrupted] = useState(false);
   const [claimedOnce, setClaimedOnce] = useState(false);
+  const [pushNote, setPushNote] = useState('');
   const [pushArmedLocal, setPushArmedLocal] = useState(() =>
     token ? isScopePushPreviouslyArmed(`waitlist:${token}`) : false,
   );
@@ -50,6 +54,7 @@ function GuestWaitlistContent() {
 
   useEffect(() => subscribeRingingState(setIsRinging), []);
   useEffect(() => subscribeLockScreenArmedState(setAudioArmed), []);
+  useEffect(() => subscribeAudioInterruptedState(setAudioInterrupted), []);
 
   const [streamStopped, setStreamStopped] = useState(false);
   const { connected: streamConnected } = useRealtimeStream(
@@ -88,7 +93,6 @@ function GuestWaitlistContent() {
   const data = query.data;
   const entry = data?.entry;
   const restaurant = data?.restaurant;
-  const alertsArmed = audioArmed || pushArmedLocal || Boolean(entry?.pushArmed);
   const venueCfg = resolveVenueConfig(restaurant?.venueConfig);
   const readyBannerText = (
     language === 'ar' ? venueCfg.waitlistReadySubtitleAr : venueCfg.waitlistReadySubtitle
@@ -97,12 +101,24 @@ function GuestWaitlistContent() {
   const statusKey = `${entry?.status || ''}:${entry?.buzzCount || 0}`;
   useEffect(() => {
     if (!entry) return;
-    if (seenKey && seenKey !== statusKey) {
+    if (!seenKey) {
+      if (entry.status === 'ready' && entry.guestResponse !== 'on_my_way') {
+        startContinuousRinger({
+          cafeName: restaurant?.name || 'Host Stand',
+          ticketCode: entry.ticketCode || 'TABLE',
+          subtitle: readyBannerText,
+        });
+      }
+      setSeenKey(statusKey);
+      return;
+    }
+    if (seenKey !== statusKey) {
       if (entry.status === 'ready') {
         startContinuousRinger({
           cafeName: restaurant?.name || 'Host Stand',
           ticketCode: entry.ticketCode || 'TABLE',
           subtitle: readyBannerText,
+          forceRestart: true,
         });
       } else if (['seated', 'released', 'expired'].includes(entry.status)) {
         stopContinuousRinger();
@@ -360,13 +376,16 @@ function GuestWaitlistContent() {
                 </div>
               ) : (
                 <>
-                  <Button
-                    type="button"
-                    variant={alertsArmed ? 'secondary' : 'default'}
-                    className={`w-full min-h-12 rounded-2xl cursor-pointer gap-2 font-semibold ${
-                      !alertsArmed ? 'bg-[#6236FF] hover:bg-[#4B1FE0] text-white' : ''
-                    }`}
-                    onClick={async () => {
+                  <PhoneRingerReadinessCard
+                    cafeName={restaurant.name}
+                    ticketCode={entry.ticketCode}
+                    audioArmed={audioArmed}
+                    audioInterrupted={audioInterrupted}
+                    pushActive={pushArmedLocal || Boolean(entry.pushArmed)}
+                    pushNote={pushNote}
+                    isReadySurface={false}
+                    language={language}
+                    onEnableAlerts={async () => {
                       const audioPromise = preArmAudioOnUserGesture({
                         cafeName: restaurant.name,
                         ticketCode: entry.ticketCode,
@@ -374,16 +393,10 @@ function GuestWaitlistContent() {
                       const subRes = await subscribeGuestLockScreenPush(`waitlist:${token}`);
                       await audioPromise;
                       if (subRes.ok) setPushArmedLocal(true);
+                      if (subRes.reason) setPushNote(subRes.reason);
                       void queryClient.invalidateQueries({ queryKey: ['/api/public/waitlist-ticket', token] });
                     }}
-                  >
-                    {alertsArmed ? (
-                      <ShieldCheck className="w-5 h-5 text-emerald-500" aria-hidden="true" />
-                    ) : (
-                      <Bell className="w-5 h-5" aria-hidden="true" />
-                    )}
-                    <span>{alertsArmed ? t('Lock-Screen Ring Active') : t('Tap to Arm Lock-Screen Ring')}</span>
-                  </Button>
+                  />
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <Button

@@ -17,10 +17,21 @@ export interface PrintableMenuSection {
 
 export interface PrintableMenuResult {
   html: string;
+  pageLabels: string[];
   widthMm: number;
   heightMm: number;
   pageCount: number;
   itemCount: number;
+}
+
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 0;
+  const vals = [0, 2, 4].map(i => {
+    const c = parseInt(clean.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2];
 }
 
 interface PrintThemePalette {
@@ -50,8 +61,8 @@ function resolvePrintThemePalette(
         accent: '#7D4427',
         border: '#DECBB7',
         panelBg: '#F5EFE3',
-        headingFont: 'Georgia, "Times New Roman", serif',
-        bodyFont: '"Inter", system-ui, -apple-system, sans-serif',
+        headingFont: '"Playfair Display", Georgia, "Times New Roman", serif',
+        bodyFont: '"Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif',
         frameStyle: 'double',
       };
     case 'midnight_velvet':
@@ -62,8 +73,8 @@ function resolvePrintThemePalette(
         accent: '#C8FF42',
         border: 'rgba(255,255,255,0.16)',
         panelBg: '#241E42',
-        headingFont: '"Plus Jakarta Sans", system-ui, sans-serif',
-        bodyFont: '"Inter", system-ui, sans-serif',
+        headingFont: '"Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif',
+        bodyFont: '"Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif',
         frameStyle: 'solid',
       };
     case 'dingzi_modern':
@@ -74,8 +85,8 @@ function resolvePrintThemePalette(
         accent: brand.accentHex,
         border: '#E5E2F2',
         panelBg: '#F6F5FC',
-        headingFont: '"Plus Jakarta Sans", system-ui, sans-serif',
-        bodyFont: '"Inter", system-ui, sans-serif',
+        headingFont: '"Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif',
+        bodyFont: '"Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif',
         frameStyle: 'solid',
       };
     case 'editorial_serif':
@@ -87,8 +98,8 @@ function resolvePrintThemePalette(
         accent: brand.accentHex,
         border: '#E5DFD5',
         panelBg: '#F8F5EF',
-        headingFont: 'Georgia, "Playfair Display", serif',
-        bodyFont: '"Inter", system-ui, -apple-system, sans-serif',
+        headingFont: '"Playfair Display", Georgia, serif',
+        bodyFont: '"Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif',
         frameStyle: 'solid',
       };
   }
@@ -118,7 +129,12 @@ function formatPrintItemPrice(
         .join(' / ');
     }
   }
-  const net = Number(item.price) * (1 - Number(item.discount || 0) / 100);
+  const disc = Number(item.discount || 0);
+  const raw = Number(item.price);
+  const net = raw * (1 - disc / 100);
+  if (disc > 0) {
+    return `<span class="pm-price-old">${raw.toFixed(2)}</span> ${net.toFixed(2)} ${escapeHtml(currency)}`;
+  }
   return `${net.toFixed(2)} ${escapeHtml(currency)}`;
 }
 
@@ -184,6 +200,7 @@ export function buildPrintableMenuDocument(params: {
   menuQrUrl?: string;
   qrSvgHtml?: string | null;
   origin?: string;
+  previewPageIndex?: number | null;
 }): PrintableMenuResult {
   const { venue, categories, items, variants, menuQrUrl, qrSvgHtml } = params;
   const origin = params.origin || (typeof window !== 'undefined' ? window.location.origin : '');
@@ -246,6 +263,15 @@ export function buildPrintableMenuDocument(params: {
       cfg.showAllergens && Array.isArray(item.allergenTags) && item.allergenTags.length > 0
         ? item.allergenTags.join(' · ')
         : '';
+    const dietary =
+      cfg.showSpecialBadges && Array.isArray(item.tags) && item.tags.length > 0
+        ? item.tags.slice(0, 2)
+        : [];
+    const discPct = !item.hasMultiplePricing ? Math.round(Number(item.discount || 0)) : 0;
+    const badgeTags: string[] = [];
+    if (cfg.showSpecialBadges && Boolean(item.specialDate)) badgeTags.push(isRtlOnly ? 'مميز اليوم' : 'SPECIAL');
+    if (cfg.showSpecialBadges && discPct > 0) badgeTags.push(`-${discPct}%`);
+    dietary.forEach((tag: string) => badgeTags.push(tag));
 
     return `
       <div class="pm-item">
@@ -255,12 +281,13 @@ export function buildPrintableMenuDocument(params: {
             <span class="pm-item-name">
               <strong>${escapeHtml(titlePrimary)}</strong>
               ${titleSecondary ? `<span class="pm-ar-inline" dir="rtl">${escapeHtml(titleSecondary)}</span>` : ''}
+              ${badgeTags.map(b => `<span class="pm-badge">${escapeHtml(b)}</span>`).join('')}
             </span>
             <span class="pm-dots"></span>
             <span class="pm-price" dir="ltr">${formatPrintItemPrice(item, variantsByItem, curDisplay)}</span>
           </div>
           ${desc ? `<div class="pm-desc">${escapeHtml(desc)}</div>` : ''}
-          ${allergens ? `<div class="pm-meta">Allergens: ${escapeHtml(allergens)}</div>` : ''}
+          ${allergens ? `<div class="pm-meta">${isRtlOnly ? 'مسببات الحساسية' : 'Allergens'}: ${escapeHtml(allergens)}</div>` : ''}
         </div>
       </div>`;
   };
@@ -276,22 +303,29 @@ export function buildPrintableMenuDocument(params: {
       </div>
     </section>`;
 
+  const solidCoverInk = hexLuminance(palette.accent) > 0.44 ? '#17132E' : '#FFFFFF';
   const coverBackgroundCss = (() => {
     if (cfg.coverBgMode === 'custom_image' && coverBgSrc) {
       const alpha = Math.max(0.1, Math.min(0.92, cfg.coverOverlayOpacity));
       return `background: linear-gradient(rgba(18,14,34,${alpha}), rgba(18,14,34,${Math.min(0.95, alpha + 0.14)})), url('${escapeHtml(coverBgSrc)}') center/cover no-repeat; color: #FFFFFF;`;
     }
     if (cfg.coverBgMode === 'brand_solid') {
-      return `background: ${escapeHtml(palette.accent)}; color: #FFFFFF;`;
+      return `background: ${escapeHtml(palette.accent)}; color: ${solidCoverInk};`;
     }
     if (cfg.coverBgMode === 'brand_gradient') {
       return `background: linear-gradient(145deg, #17132E 0%, ${escapeHtml(palette.accent)} 100%); color: #FFFFFF;`;
     }
     return `background: ${escapeHtml(palette.paperBg)}; color: ${escapeHtml(palette.ink)};`;
   })();
-  const coverIsLight = cfg.coverBgMode === 'minimal_frame' && palette.paperBg !== '#17132E';
+  const coverIsLight =
+    (cfg.coverBgMode === 'minimal_frame' && palette.paperBg !== '#17132E') ||
+    (cfg.coverBgMode === 'brand_solid' && solidCoverInk === '#17132E');
 
   const sheetsHtml: string[] = [];
+  const pageLabels: string[] = [];
+  const cropMarksHtml = cfg.showCropMarks
+    ? '<span class="pm-crop pm-crop-tl"></span><span class="pm-crop pm-crop-tr"></span><span class="pm-crop pm-crop-bl"></span><span class="pm-crop pm-crop-br"></span>'
+    : '';
 
   if (cfg.pageMode === 'single_page') {
     // Auto-scale typography subtly when fitting a large menu on one single sheet
@@ -299,8 +333,10 @@ export function buildPrintableMenuDocument(params: {
     const pressure = totalItemCount / Math.max(12, Math.round(28 * areaFactor));
     const singleScale = pressure > 1.8 ? 0.72 : pressure > 1.3 ? 0.84 : pressure > 1.0 ? 0.92 : 1;
 
+    pageLabels.push('Single Sheet');
     sheetsHtml.push(`
-      <article class="pm-sheet pm-single" style="font-size:${(11.5 * singleScale).toFixed(1)}px;">
+      <article class="pm-sheet pm-single pm-style-${cfg.itemStyle}" style="font-size:${(11.5 * singleScale).toFixed(1)}px;">
+        ${cropMarksHtml}
         <div class="pm-single-hero" style="${coverBackgroundCss}">
           <div class="pm-single-hero-inner">
             ${
@@ -335,8 +371,10 @@ export function buildPrintableMenuDocument(params: {
 
     if (cfg.includeCoverPage) {
       runningPageNum++;
+      pageLabels.push('Cover');
       sheetsHtml.push(`
         <article class="pm-sheet pm-cover" style="${coverBackgroundCss}">
+          ${cropMarksHtml}
           <div class="pm-cover-frame" style="border-color:${coverIsLight ? escapeHtml(palette.border) : 'rgba(255,255,255,0.28)'};">
             <div class="pm-cover-top">
               ${cfg.coverEditionLabel ? `<span class="pm-cover-pill">${escapeHtml(cfg.coverEditionLabel)}</span>` : ''}
@@ -365,10 +403,12 @@ export function buildPrintableMenuDocument(params: {
     const perPage = estimateItemsPerPrintPage(heightMm, cfg);
     const contentPages = paginatePrintSections(sections, perPage);
 
-    contentPages.forEach(pageSections => {
+    contentPages.forEach((pageSections, idx) => {
       runningPageNum++;
+      pageLabels.push(`Menu ${idx + 1}`);
       sheetsHtml.push(`
-        <article class="pm-sheet pm-content-page">
+        <article class="pm-sheet pm-content-page pm-style-${cfg.itemStyle}">
+          ${cropMarksHtml}
           <header class="pm-running-hdr">
             <span>${escapeHtml(venue.name)}</span>
             <span>${escapeHtml(cfg.coverEditionLabel || 'Menu')}</span>
@@ -385,8 +425,10 @@ export function buildPrintableMenuDocument(params: {
 
     if (cfg.includeBackCover) {
       runningPageNum++;
+      pageLabels.push('Back Cover');
       sheetsHtml.push(`
         <article class="pm-sheet pm-back-cover">
+          ${cropMarksHtml}
           <div class="pm-back-inner">
             ${
               cfg.coverShowLogo && logoSrc
@@ -418,11 +460,21 @@ export function buildPrintableMenuDocument(params: {
   const isNarrow = widthMm < 130;
   const padMm = isNarrow ? 7 : 12;
 
+  const renderedSheets =
+    typeof params.previewPageIndex === 'number' &&
+    params.previewPageIndex >= 0 &&
+    params.previewPageIndex < sheetsHtml.length
+      ? [sheetsHtml[params.previewPageIndex]]
+      : sheetsHtml;
+
   const html = `<!doctype html>
 <html lang="${isRtlOnly ? 'ar' : 'en'}" dir="${isRtlOnly ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="utf-8" />
 <title>${escapeHtml(venue.name)} — Print Menu (${widthMm}×${heightMm}mm)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=JetBrains+Mono:wght@600;700&family=Playfair+Display:wght@700;800&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
 <style>
   @page {
     size: ${widthMm}mm ${heightMm}mm;
@@ -551,9 +603,51 @@ export function buildPrintableMenuDocument(params: {
   .pm-item-name { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
   .pm-ar-inline { font-size: 10px; color: ${escapeHtml(palette.muted)}; font-weight: 600; }
   .pm-dots { flex: 1; border-bottom: 1px dotted ${escapeHtml(palette.border)}; min-width: 10px; }
-  .pm-price { font-family: ui-monospace, monospace; font-weight: 800; font-size: 10.5px; color: ${escapeHtml(palette.accent)}; white-space: nowrap; }
-  .pm-desc { font-size: 9.2px; color: ${escapeHtml(palette.muted)}; margin-top: 1px; line-height: 1.35; }
+  .pm-price { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 800; font-size: 10.5px; color: ${escapeHtml(palette.accent)}; white-space: nowrap; }
+  .pm-price-old { text-decoration: line-through; opacity: 0.52; font-weight: 600; font-size: 9px; margin-inline-end: 4px; color: ${escapeHtml(palette.muted)}; }
+  .pm-badge { display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 7.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; background: ${escapeHtml(palette.panelBg)}; color: ${escapeHtml(palette.accent)}; border: 0.5px solid ${escapeHtml(palette.border)}; }
+  .pm-desc { font-size: 9.2px; color: ${escapeHtml(palette.muted)}; margin-top: 1px; line-height: 1.4; }
   .pm-meta { font-size: 8px; color: ${escapeHtml(palette.muted)}; opacity: 0.8; margin-top: 1px; }
+
+  /* Item Layout Style Variants (Modern Cards & Minimal Specialty) */
+  .pm-style-modern_cards .pm-item {
+    background: ${escapeHtml(palette.panelBg)};
+    border: 0.7px solid ${escapeHtml(palette.border)};
+    border-radius: 3mm;
+    padding: 2.2mm 2.6mm;
+    margin-bottom: 1.8mm;
+  }
+  .pm-style-modern_cards .pm-dots { display: none; }
+  .pm-style-modern_cards .pm-item-head { justify-content: space-between; }
+  .pm-style-cafe_minimal .pm-item {
+    border-bottom: 0.5px solid ${escapeHtml(palette.border)};
+    padding: 2mm 0;
+  }
+  .pm-style-cafe_minimal .pm-dots { display: none; }
+  .pm-style-cafe_minimal .pm-item-head { justify-content: space-between; }
+  .pm-style-cafe_minimal .pm-sec-hdr {
+    border-bottom: 0;
+    background: ${escapeHtml(palette.panelBg)};
+    padding: 1.8mm 2.8mm;
+    border-radius: 2mm;
+    margin-bottom: 2.2mm;
+  }
+
+  /* Optional Print-Shop Cutting Crop Marks */
+  .pm-crop {
+    position: absolute;
+    width: 6mm;
+    height: 6mm;
+    pointer-events: none;
+    z-index: 30;
+    border-color: rgba(23, 19, 46, 0.45);
+    border-style: solid;
+    border-width: 0;
+  }
+  .pm-crop-tl { top: 2.5mm; left: 2.5mm; border-top-width: 0.4mm; border-left-width: 0.4mm; }
+  .pm-crop-tr { top: 2.5mm; right: 2.5mm; border-top-width: 0.4mm; border-right-width: 0.4mm; }
+  .pm-crop-bl { bottom: 2.5mm; left: 2.5mm; border-bottom-width: 0.4mm; border-left-width: 0.4mm; }
+  .pm-crop-br { bottom: 2.5mm; right: 2.5mm; border-bottom-width: 0.4mm; border-right-width: 0.4mm; }
   .pm-running-ftr {
     display: flex;
     justify-content: space-between;
@@ -634,12 +728,13 @@ export function buildPrintableMenuDocument(params: {
 </style>
 </head>
 <body>
-  ${sheetsHtml.join('\n')}
+  ${renderedSheets.join('\n')}
 </body>
 </html>`;
 
   return {
     html,
+    pageLabels,
     widthMm,
     heightMm,
     pageCount: sheetsHtml.length,

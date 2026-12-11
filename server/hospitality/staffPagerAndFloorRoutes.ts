@@ -435,7 +435,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
           dispatchPushAlertToScopes([`pager:${buzzed.trackingToken}`], {
             title: `${cafe.name} · Order ${buzzed.ticketCode} Ready!`,
             body: `Reminder (#${buzzed.buzzCount}): Your order is waiting at the pickup counter.`,
-            tag: `pager-${buzzed.ticketCode}`,
+            tag: `pager-${buzzed.ticketCode}-b${buzzed.buzzCount}`,
             url: `/pager/${buzzed.trackingToken}`,
             ticketCode: buzzed.ticketCode,
             urgent: true,
@@ -539,7 +539,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
           dispatchPushAlertToScopes([`pager:${updated.trackingToken}`], {
             title: `${cafe.name} · Order ${updated.ticketCode} Ready!`,
             body: cfg.pagerReadySubtitle,
-            tag: `pager-${updated.ticketCode}`,
+            tag: `pager-${updated.ticketCode}-b${updated.buzzCount || 1}`,
             url: `/pager/${updated.trackingToken}`,
             ticketCode: updated.ticketCode,
             urgent: true,
@@ -922,7 +922,7 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
           dispatchPushAlertToScopes([`waitlist:${updated.trackingToken}`], {
             title: `${cafe.name} · Your Table is Ready (${updated.ticketCode})!`,
             body: wlSub,
-            tag: `waitlist-${updated.ticketCode}`,
+            tag: `waitlist-${updated.ticketCode}-b${updated.buzzCount || 1}`,
             url: `/waitlist/${updated.trackingToken}`,
             ticketCode: updated.ticketCode,
             urgent: true,

@@ -4,13 +4,20 @@ import { apiRequest } from './queryClient';
 const ARMED_SCOPES_STORAGE_KEY = 'dingzi_armed_push_scopes_v1';
 const REPORTED_ARM_SCOPES = new Set<string>();
 
+export type PhoneDeviceKind = 'ios_pwa' | 'ios_safari' | 'ios_other_browser' | 'android' | 'desktop';
+
 export interface DeviceCapabilities {
   isNativeApp: boolean;
   nativePlatform: 'ios' | 'android' | 'web';
   isStandalonePwa: boolean;
+  isIos: boolean;
+  isAndroid: boolean;
   isIosSafariBrowser: boolean;
+  deviceKind: PhoneDeviceKind;
   webPushSupported: boolean;
   serviceWorkerSupported: boolean;
+  vibrationSupported: boolean;
+  notificationPermission: NotificationPermission | 'unsupported';
 }
 
 export function detectDeviceCapabilities(): DeviceCapabilities {
@@ -19,9 +26,14 @@ export function detectDeviceCapabilities(): DeviceCapabilities {
       isNativeApp: false,
       nativePlatform: 'web',
       isStandalonePwa: false,
+      isIos: false,
+      isAndroid: false,
       isIosSafariBrowser: false,
+      deviceKind: 'desktop',
       webPushSupported: false,
       serviceWorkerSupported: false,
+      vibrationSupported: false,
+      notificationPermission: 'unsupported',
     };
   }
   const isNativeApp = Capacitor.isNativePlatform();
@@ -32,17 +44,36 @@ export function detectDeviceCapabilities(): DeviceCapabilities {
 
   const ua = window.navigator.userAgent || '';
   const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isIosOtherBrowser = isIos && /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|Instagram|FBAN|FBAV|Line|Snapchat/i.test(ua);
   const isIosSafariBrowser = isIos && !isNativeApp && !isStandalonePwa;
+  const deviceKind: PhoneDeviceKind = isIos
+    ? isStandalonePwa || isNativeApp
+      ? 'ios_pwa'
+      : isIosOtherBrowser
+        ? 'ios_other_browser'
+        : 'ios_safari'
+    : isAndroid
+      ? 'android'
+      : 'desktop';
   const serviceWorkerSupported = 'serviceWorker' in navigator;
   const webPushSupported = serviceWorkerSupported && 'PushManager' in window && 'Notification' in window;
+  const vibrationSupported = typeof navigator !== 'undefined' && 'vibrate' in navigator;
+  const notificationPermission: NotificationPermission | 'unsupported' =
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
 
   return {
     isNativeApp,
     nativePlatform,
     isStandalonePwa,
+    isIos,
+    isAndroid,
     isIosSafariBrowser,
+    deviceKind,
     webPushSupported,
     serviceWorkerSupported,
+    vibrationSupported,
+    notificationPermission,
   };
 }
 

@@ -1,5 +1,5 @@
 // Zero-dependency Web Audio API synthesizer + Vibration + Notification helper
-// Synchronous AudioContext priming ensures iOS Safari & Android Chrome never lose user activation before async permissions.
+// Engineered for smartphone micro-speakers (1.2 kHz - 3.1 kHz acoustic peak) across iOS Safari, Android Chrome, Samsung, Xiaomi, and Huawei.
 
 let sharedAudioCtx: AudioContext | null = null;
 let bgKeepAliveOsc: OscillatorNode | null = null;
@@ -10,16 +10,25 @@ function ensureAudioContext(): AudioContext | null {
   const Ctx =
     window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
-  if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
-  if (sharedAudioCtx.state === 'suspended') {
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new Ctx();
+    sharedAudioCtx.addEventListener?.('statechange', () => {
+      // iOS WebKit sets state to 'interrupted' after Siri/phone calls; resume automatically when available
+      if (sharedAudioCtx && (sharedAudioCtx.state === 'suspended' || (sharedAudioCtx.state as string) === 'interrupted')) {
+        void sharedAudioCtx.resume().catch(() => {});
+      }
+    });
+  }
+  const st = sharedAudioCtx.state as string;
+  if (st === 'suspended' || st === 'interrupted') {
     void sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
 }
 
 /**
- * Keeps a continuous sub-audible 18 Hz oscillator (-74 dBFS) connected inside AudioContext
- * so iOS Safari and Android Chrome never suspend the WebAudio graph when the phone locks.
+ * Keeps a continuous sub-audible 22 Hz oscillator connected inside AudioContext
+ * so iOS Safari and Android Chrome keep the WebAudio render thread warm while locked.
  */
 export function startBackgroundAudioKeepAliveOsc(): boolean {
   const ctx = ensureAudioContext();
@@ -29,8 +38,8 @@ export function startBackgroundAudioKeepAliveOsc(): boolean {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.value = 18;
-      gain.gain.value = 0.0002;
+      osc.frequency.value = 22;
+      gain.gain.value = 0.0003;
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
@@ -118,11 +127,13 @@ export function playPagerReadyAlert(
   const ctx = ensureAudioContext();
   if (ctx) {
     try {
-      // Official dingzi Sonic Signature: rising 3-note marimba-bell chime (G5 -> D6 -> G6)
+      // Official dingzi Sonic Signature tuned for phone micro-speakers:
+      // Rising marimba-bell (G5 -> D6 -> G6 -> D7 bell shimmer) with rich 2x/3x upper harmonics
       const phrase: Array<{ freq: number; offsetSec: number; durationSec: number }> = [
         { freq: 783.99, offsetSec: 0, durationSec: 0.14 },
         { freq: 1174.66, offsetSec: 0.13, durationSec: 0.18 },
-        { freq: 1567.98, offsetSec: 0.28, durationSec: 0.30 },
+        { freq: 1567.98, offsetSec: 0.27, durationSec: 0.28 },
+        { freq: 2349.32, offsetSec: 0.42, durationSec: 0.34 },
       ];
       phrase.forEach(({ freq, offsetSec, durationSec }) => {
         const start = ctx.currentTime + offsetSec;
@@ -134,14 +145,14 @@ export function playPagerReadyAlert(
         fund.type = 'triangle';
         fund.frequency.setValueAtTime(freq, start);
         overtone.type = 'sine';
-        overtone.frequency.setValueAtTime(freq * 2, start);
+        overtone.frequency.setValueAtTime(Math.min(4800, freq * 2), start);
 
         gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(0.45, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.55, start + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, start + durationSec + 0.14);
 
         overtoneGain.gain.setValueAtTime(0.0001, start);
-        overtoneGain.gain.exponentialRampToValueAtTime(0.18, start + 0.01);
+        overtoneGain.gain.exponentialRampToValueAtTime(0.24, start + 0.008);
         overtoneGain.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
 
         fund.connect(gain);
@@ -159,7 +170,7 @@ export function playPagerReadyAlert(
 
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
-      navigator.vibrate([260, 100, 260, 100, 460]);
+      navigator.vibrate([280, 100, 280, 100, 480]);
     } catch {}
   }
 
@@ -169,20 +180,31 @@ export function playPagerReadyAlert(
     Notification.permission === 'granted' &&
     document.hidden
   ) {
-    const notifOptions: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
+    const uniqueTag = `dingzi-locked-pager-${Date.now().toString(36).slice(-4)}`;
+    const notifOptions: NotificationOptions & { vibrate?: number[]; renotify?: boolean; timestamp?: number } = {
       body,
       icon: '/brand/dingzi-favicon-192.png',
       badge: '/brand/dingzi-favicon-192.png',
-      tag: 'dingzi-locked-pager-alarm',
+      tag: uniqueTag,
+      timestamp: Date.now(),
       renotify: true,
       requireInteraction: true,
       silent: false,
-      vibrate: [300, 120, 300, 120, 500, 160, 600],
+      vibrate: [320, 110, 320, 110, 520, 150, 620],
     };
-    // Android Chrome & iOS PWA require ServiceWorkerRegistration.showNotification() (new Notification() throws TypeError on Android)
+    // Android Chrome, Samsung Internet & iOS PWA require ServiceWorkerRegistration.showNotification()
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       void navigator.serviceWorker.ready
-        .then(reg => reg.showNotification(title, notifOptions))
+        .then(reg =>
+          reg.showNotification(title, notifOptions).catch(() =>
+            reg.showNotification(title, {
+              body,
+              icon: '/brand/dingzi-favicon-192.png',
+              tag: uniqueTag,
+              silent: false,
+            }),
+          ),
+        )
         .catch(() => {
           try {
             new Notification(title, notifOptions);
@@ -200,19 +222,19 @@ export function playStaffArrivalChime() {
   const ctx = ensureAudioContext();
   if (!ctx) return;
   try {
-    [880, 1318.5].forEach((freq, idx) => {
-      const start = ctx.currentTime + idx * 0.12;
+    [880, 1318.5, 1760].forEach((freq, idx) => {
+      const start = ctx.currentTime + idx * 0.1;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, start);
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.24, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+      gain.gain.exponentialRampToValueAtTime(0.28, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.34);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(start);
-      osc.stop(start + 0.38);
+      osc.stop(start + 0.36);
     });
   } catch {}
 }

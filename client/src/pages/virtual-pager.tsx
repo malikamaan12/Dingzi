@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useRoute, Link } from 'wouter';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
-  Bell,
   BellOff,
   BellRing,
   Car,
@@ -16,7 +15,6 @@ import {
   Receipt,
   ShieldCheck,
   Star,
-  Volume2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -34,9 +32,11 @@ import {
   setLockScreenAckHandler,
   startContinuousRinger,
   stopContinuousRinger,
+  subscribeAudioInterruptedState,
   subscribeLockScreenArmedState,
   subscribeRingingState,
 } from '@/lib/lockScreenRinger';
+import { PhoneRingerReadinessCard } from '@/components/mobile/PhoneRingerReadinessCard';
 import {
   autoSyncLockScreenPushIfPermitted,
   isScopePushPreviouslyArmed,
@@ -123,6 +123,7 @@ function VirtualPagerContent() {
   const [savedProfile] = useState(() => readGuestProfile());
 
   const [audioArmed, setAudioArmed] = useState(false);
+  const [audioInterrupted, setAudioInterrupted] = useState(false);
   const [claimedOnce, setClaimedOnce] = useState(false);
   const [pushMode, setPushMode] = useState<'none' | 'native_push' | 'web_push' | 'audio_keepalive_only'>(() =>
     token && isScopePushPreviouslyArmed(`pager:${token}`) ? 'web_push' : 'none',
@@ -146,6 +147,7 @@ function VirtualPagerContent() {
 
   useEffect(() => subscribeRingingState(setIsRinging), []);
   useEffect(() => subscribeLockScreenArmedState(setAudioArmed), []);
+  useEffect(() => subscribeAudioInterruptedState(setAudioInterrupted), []);
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
     return () => window.clearInterval(id);
@@ -311,6 +313,7 @@ function VirtualPagerContent() {
           cafeName: restaurant?.name || 'Café',
           ticketCode: ticket?.ticketCode || event.data?.ticket?.ticketCode || 'READY',
           subtitle: readySubtitle,
+          forceRestart: event.type === 'pager.buzzed',
         });
       }
     },
@@ -341,12 +344,25 @@ function VirtualPagerContent() {
 
   useEffect(() => {
     if (!ticket || isSilentPreview) return;
-    if (seenKey && seenKey !== prevStatusKey) {
+    if (!seenKey) {
+      // Guest opened pass directly from a lock-screen notification when ticket is ALREADY ready
+      if (ticket.status === 'ready' && !ticket.acknowledgedAt) {
+        startContinuousRinger({
+          cafeName: restaurant?.name || 'dingzi',
+          ticketCode: ticket.ticketCode,
+          subtitle: readySubtitle,
+        });
+      }
+      setSeenKey(prevStatusKey);
+      return;
+    }
+    if (seenKey !== prevStatusKey) {
       if (ticket.status === 'ready') {
         startContinuousRinger({
           cafeName: restaurant?.name || 'dingzi',
           ticketCode: ticket.ticketCode,
           subtitle: readySubtitle,
+          forceRestart: true,
         });
       } else if (ticket.status === 'collected' || ticket.status === 'no_show') {
         stopContinuousRinger();
@@ -380,15 +396,7 @@ function VirtualPagerContent() {
 
   const testPushMutation = useMutation({
     mutationFn: async () => {
-      if (ticket && restaurant) {
-        void preArmAudioOnUserGesture({ cafeName: restaurant.name, ticketCode: ticket.ticketCode });
-      }
       if (!alertsArmed) await handleArmLockScreen();
-      startContinuousRinger({
-        cafeName: restaurant?.name || 'Pager',
-        ticketCode: ticket?.ticketCode || 'TEST',
-        subtitle: 'Lock-screen speaker & vibration test active — tap Stop Ringing.',
-      });
       const res = await apiRequest('POST', '/api/public/push/test', { scope: `pager:${token}` });
       return res.json();
     },
@@ -652,85 +660,25 @@ function VirtualPagerContent() {
             })}
           </ol>
 
-          {/* Prominent 1-Tap Locked-Phone Ringing Banner (Guarantees speaker + Web Push work when locked) */}
-          {!isCollected && !audioArmed && (
-            <button
-              type="button"
-              onClick={handleArmLockScreen}
-              data-testid="banner-arm-locked-ring"
-              className="mb-4 w-full rounded-2xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white px-4 py-3 text-start flex items-center justify-between gap-3 shadow-md cursor-pointer transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-white/15 grid place-items-center shrink-0">
-                  <Volume2 className="w-5 h-5 text-[#C8FF42]" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <strong className="block text-sm font-bold leading-snug">
-                    {language === 'ar'
-                      ? 'اضغط هنا ليرن هاتفك حتى لو كانت الشاشة مقفلة'
-                      : 'Tap here so your phone rings even when locked'}
-                  </strong>
-                  <span className="block text-[11px] text-white/80">
-                    {language === 'ar'
-                      ? 'يفعّل رنين الخلفية والإشعارات الفورية والاهتزاز'
-                      : 'Activates background speaker ringer, vibration & lock-screen push'}
-                  </span>
-                </div>
-              </div>
-              <span className="px-3 py-1.5 rounded-xl bg-[#C8FF42] text-[#17132E] text-xs font-extrabold shrink-0">
-                {language === 'ar' ? 'تفعيل' : 'Enable'}
-              </span>
-            </button>
-          )}
-
-          {/* Integrated 1-Tap Sound & Lock-Screen Bar */}
+          {/* Unified Cross-Phone Lock-Screen Ringing & Push Readiness Cockpit (iPhone + Android + Every Mobile Browser) */}
           {!isCollected && (
-            <div className="mt-5 pt-4 border-t border-current/10 flex flex-col min-[460px]:flex-row gap-2 text-start">
-              <Button
-                type="button"
-                variant={alertsArmed ? 'secondary' : 'default'}
-                className={`w-full min-[460px]:flex-1 min-w-0 min-h-12 rounded-2xl font-semibold cursor-pointer gap-2 ${
-                  !alertsArmed && !isReady
-                    ? 'bg-[#6236FF] hover:bg-[#4B1FE0] text-white'
-                    : alertsArmed && isReady
-                      ? 'bg-[#241E42] text-white hover:bg-[#312959] border border-white/15'
-                      : ''
-                }`}
-                onClick={handleArmLockScreen}
-                data-testid="button-enable-pager-alerts"
-              >
-                {alertsArmed ? (
-                  <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Bell className="w-5 h-5 shrink-0" aria-hidden="true" />
-                )}
-                <span className="truncate">
-                  {alertsArmed ? t('Lock-Screen Ring Active') : t('Tap to Arm Lock-Screen Ring')}
-                </span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => testPushMutation.mutate()}
-                disabled={testPushMutation.isPending}
-                data-testid="button-test-pager-ring"
-                className={`w-full min-[460px]:w-auto min-h-11 min-[460px]:min-h-12 px-4 rounded-2xl font-semibold cursor-pointer gap-1.5 shrink-0 ${
-                  isReady ? 'border-white/25 bg-[#241E42] text-white hover:bg-[#312959]' : 'border-[#E5E2F2] bg-white text-[#17132E] hover:bg-[#F6F5FC]'
-                }`}
-              >
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-                <span>{t('Test Ring')}</span>
-              </Button>
-            </div>
-          )}
-          {!isCollected && (
-            <p className={`text-[11px] mt-2 leading-relaxed ${isReady ? 'text-white/75' : 'text-[#57507A]'}`}>
-              {alertsArmed
-                ? pushMode === 'web_push' || pushMode === 'native_push' || ticket.pushArmed
-                  ? t('Push + Lock-Screen Speaker Keep-Alive active — safe to lock your phone.')
-                  : pushNote || t('Lock-Screen Speaker Keep-Alive active — safe to lock your phone.')
-                : t('Tap once before locking your phone so your speaker & vibration ring when ready.')}
-            </p>
+            <PhoneRingerReadinessCard
+              cafeName={restaurant.name}
+              ticketCode={ticket.ticketCode}
+              audioArmed={audioArmed}
+              audioInterrupted={audioInterrupted}
+              pushActive={pushMode === 'web_push' || pushMode === 'native_push' || Boolean(ticket.pushArmed)}
+              pushNote={pushNote}
+              isReadySurface={isReady}
+              language={language}
+              onEnableAlerts={handleArmLockScreen}
+              onTestFullAlert={() => {
+                if (pushMode === 'web_push' || pushMode === 'native_push' || ticket.pushArmed) {
+                  testPushMutation.mutate();
+                }
+              }}
+              testingPending={testPushMutation.isPending}
+            />
           )}
           {!isCollected && !isSilentPreview && (
             <form

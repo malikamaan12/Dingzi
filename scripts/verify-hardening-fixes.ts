@@ -11,7 +11,7 @@ import {
   mergeFallbackPhoneIntoNotes,
   normalizeE164Phone,
 } from '../server/guestMessaging';
-import { getPushTransportStatus } from '../server/pushService';
+import { getPushTransportStatus, isAllowedPushEndpoint } from '../server/pushService';
 import { toPublicCafe } from '../server/hospitality/helpers';
 import { smartPollInterval } from '../client/src/lib/useRealtimeStream';
 import { checkBranchOrderingAvailability } from '../server/hospitality/operatingHours';
@@ -166,11 +166,19 @@ assert.equal(smartPollInterval(false, 8000), 8000);
 assert.equal(smartPollInterval(false, 8000, { stopped: true }), false);
 assert.equal(smartPollInterval(true, 8000, { stopped: true }), false);
 
-// 6. Honest Push Transport Status
+// 6. Honest Push Transport Status & Universal All-Phone Web Push Endpoint Allowlist (Apple, Google, Samsung, Huawei, Mozilla, Opera)
 const pushStatus = getPushTransportStatus();
 assert.equal(pushStatus.webPushVapid, true);
 assert.equal(typeof pushStatus.androidFcmV1, 'boolean');
 assert.equal(typeof pushStatus.appleApns, 'boolean');
+assert.equal(isAllowedPushEndpoint('https://web.push.apple.com/QG5x123'), true, 'Apple iOS Web Push must be allowed');
+assert.equal(isAllowedPushEndpoint('https://fcm.googleapis.com/fcm/send/abc'), true, 'Android Chrome FCM must be allowed');
+assert.equal(isAllowedPushEndpoint('https://eu-west.push.samsungosp.com/v1/abc'), true, 'Samsung Internet push must be allowed');
+assert.equal(isAllowedPushEndpoint('https://api.push.hicloud.com/v1/abc'), true, 'Huawei/Honor push must be allowed');
+assert.equal(isAllowedPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/abc'), true, 'Firefox push must be allowed');
+assert.equal(isAllowedPushEndpoint('https://msg.push.opera.com/v1/abc'), true, 'Opera Android push must be allowed');
+assert.equal(isAllowedPushEndpoint('https://evil.example/push'), false, 'Arbitrary host must be rejected (SSRF protection)');
+assert.equal(isAllowedPushEndpoint('http://169.254.169.254/latest/meta-data'), false, 'Metadata IP must be rejected');
 
 // 7. Modular Operating Hours & Busy Pause Availability
 const openBranch = {
@@ -370,14 +378,19 @@ assert.equal(samplePrintDoc.pageCount, 3, 'Cover + 1 content page + Back cover =
 assert.ok(samplePrintDoc.html.includes('size: 148mm 210mm'), 'Print CSS must emit exact A5 @page dimensions');
 
 const singleSheetDoc = buildPrintableMenuDocument({
-  venue: { id: '11111111-1111-1111-1111-111111111111', name: 'Urban Cafe', currency: 'QAR' } as any,
+  venue: { id: '11111111-1111-1111-1111-111111111111', name: 'Urban Cafe', currency: 'QAR', brandAccentHex: '#C8FF42' } as any,
   categories: [{ id: 'cat-1', restaurantId: '11111111-1111-1111-1111-111111111111', title: 'Coffee', order: 0, isVisible: true } as any],
-  items: [{ id: 'm1', categoryId: 'cat-1', name: 'Espresso', price: '16.00', discount: '0', isAvailable: true, hasMultiplePricing: false } as any],
+  items: [{ id: 'm1', categoryId: 'cat-1', name: 'Espresso', price: '16.00', discount: '20', specialDate: '2026-12-11', tags: ['Signature'], isAvailable: true, hasMultiplePricing: false } as any],
   variants: [],
-  config: { paperSize: 'dl_tent', pageMode: 'single_page' },
+  config: { paperSize: 'dl_tent', pageMode: 'single_page', itemStyle: 'modern_cards', showCropMarks: true, coverBgMode: 'brand_solid', theme: 'dingzi_modern' },
 });
 assert.equal(singleSheetDoc.pageCount, 1, 'Single-page mode must always emit 1 sheet');
+assert.equal(singleSheetDoc.pageLabels[0], 'Single Sheet');
 assert.ok(singleSheetDoc.html.includes('size: 99mm 210mm'), 'DL tent must emit 99mm x 210mm');
+assert.ok(singleSheetDoc.html.includes('pm-crop-tl'), 'Crop marks must render when showCropMarks=true');
+assert.ok(singleSheetDoc.html.includes('pm-price-old'), 'Discounted print items must show crossed-out original price');
+assert.ok(singleSheetDoc.html.includes('color: #17132E'), 'Bright brand_solid cover must auto-switch to dark #17132E ink');
+assert.equal(samplePrintDoc.pageLabels.length, 3, 'Multi-page booklet must emit pageLabels for page-by-page preview');
 
 // Media ACL extraction (including TV promo video/image + combo photos) & public /tv/ origin boundary
 const cfgMedia = extractVenueConfigMediaUrls({

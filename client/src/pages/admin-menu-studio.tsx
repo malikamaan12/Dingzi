@@ -54,6 +54,7 @@ import {
   type MenuAnimationStyle,
   type MenuLayoutStyle,
   type PrintCoverBgMode,
+  type PrintItemStyle,
   type PrintLogoFrame,
   type PrintLogoSize,
   type PrintPaperSize,
@@ -85,6 +86,7 @@ export default function AdminMenuStudioPage() {
   const [tvPreviewPreset, setTvPreviewPreset] = useState<(typeof TV_SIMULATOR_PRESETS)[number]['id']>('landscape_16_9');
   const [previewAnnouncement, setPreviewAnnouncement] = useState<TvLiveAnnouncement | null>(null);
   const [printPreviewDevice, setPrintPreviewDevice] = useState<'laptop' | 'mobile'>('laptop');
+  const [printPreviewPageIdx, setPrintPreviewPageIdx] = useState<number | null>(null);
   const [tvWallScreens, setTvWallScreens] = useState<number>(1);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const hiddenQrRef = useRef<HTMLDivElement>(null);
@@ -257,6 +259,27 @@ export default function AdminMenuStudioPage() {
       origin: typeof window !== 'undefined' ? window.location.origin : '',
     });
   }, [simulatedCafe, categories, items, variants, printCfg, liveMenuUrl, qrSvgHtml]);
+
+  const previewPrintDoc = useMemo(() => {
+    if (!simulatedCafe || printPreviewPageIdx === null) return printableDoc;
+    return buildPrintableMenuDocument({
+      venue: simulatedCafe as any,
+      categories,
+      items,
+      variants,
+      config: printCfg,
+      menuQrUrl: liveMenuUrl,
+      qrSvgHtml,
+      origin: typeof window !== 'undefined' ? window.location.origin : '',
+      previewPageIndex: printPreviewPageIdx,
+    });
+  }, [simulatedCafe, categories, items, variants, printCfg, liveMenuUrl, qrSvgHtml, printPreviewPageIdx, printableDoc]);
+
+  useEffect(() => {
+    if (printPreviewPageIdx !== null && printableDoc && printPreviewPageIdx >= printableDoc.pageCount) {
+      setPrintPreviewPageIdx(null);
+    }
+  }, [printPreviewPageIdx, printableDoc]);
 
   if (menuQuery.isLoading) return <p role="status">Loading TV &amp; Print Studio…</p>;
   if (!cafe || !simulatedCafe) {
@@ -779,6 +802,52 @@ export default function AdminMenuStudioPage() {
               <section className="manager-panel p-5 space-y-4">
                 <h2 className="text-base font-bold">1. Paper Size, Orientation &amp; Pages</h2>
 
+                {/* 1-Click Print Format Presets */}
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      {
+                        id: 'a5_booklet',
+                        label: 'A5 Café Booklet',
+                        patch: { paperSize: 'a5' as PrintPaperSize, orientation: 'portrait' as const, pageMode: 'multi_page' as const, columns: 1 as const, itemStyle: 'editorial_classic' as PrintItemStyle, includeCoverPage: true, includeBackCover: true },
+                      },
+                      {
+                        id: 'a4_single',
+                        label: 'A4 Single Sheet',
+                        patch: { paperSize: 'a4' as PrintPaperSize, orientation: 'portrait' as const, pageMode: 'single_page' as const, columns: 2 as const, itemStyle: 'cafe_minimal' as PrintItemStyle },
+                      },
+                      {
+                        id: 'dl_tent',
+                        label: 'DL Table Tent',
+                        patch: { paperSize: 'dl_tent' as PrintPaperSize, orientation: 'portrait' as const, pageMode: 'single_page' as const, columns: 1 as const, itemStyle: 'modern_cards' as PrintItemStyle },
+                      },
+                      {
+                        id: 'a3_poster',
+                        label: 'A3 Counter Poster',
+                        patch: { paperSize: 'a3' as PrintPaperSize, orientation: 'landscape' as const, pageMode: 'single_page' as const, columns: 3 as const, itemStyle: 'modern_cards' as PrintItemStyle },
+                      },
+                      {
+                        id: 'sq_menu',
+                        label: 'Square 210×210',
+                        patch: { paperSize: 'square_210' as PrintPaperSize, orientation: 'portrait' as const, pageMode: 'multi_page' as const, columns: 2 as const, itemStyle: 'editorial_classic' as PrintItemStyle },
+                      },
+                    ] as const
+                  ).map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      data-testid={`button-print-preset-${p.id}`}
+                      onClick={() => {
+                        setPrintPreviewPageIdx(null);
+                        setPrintCfg(prev => ({ ...prev, ...p.patch }));
+                      }}
+                      className="min-h-9 px-2.5 rounded-xl border border-[#6236FF]/30 bg-[#EFEAFF]/70 hover:bg-[#6236FF] hover:text-white text-[#4B1FE0] dark:bg-[#241E42] dark:text-[#C8FF42] text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="grid grid-cols-2 gap-3">
                   <div className="col-span-2">
                     <Label htmlFor="print-paper-size">Paper Size Preset</Label>
@@ -901,7 +970,21 @@ export default function AdminMenuStudioPage() {
                     </select>
                   </div>
 
-                  <div className="col-span-2">
+                  <div>
+                    <Label htmlFor="print-item-style">Item Layout Style</Label>
+                    <select
+                      id="print-item-style"
+                      className="manager-select w-full h-11 mt-1"
+                      value={printCfg.itemStyle}
+                      onChange={e => setPrintCfg(prev => ({ ...prev, itemStyle: e.target.value as PrintItemStyle }))}
+                    >
+                      <option value="editorial_classic">Editorial Dotted Leaders</option>
+                      <option value="modern_cards">Modern Soft Dish Cards</option>
+                      <option value="cafe_minimal">Specialty Minimal Grid</option>
+                    </select>
+                  </div>
+
+                  <div>
                     <Label htmlFor="print-lang">Menu Language</Label>
                     <select
                       id="print-lang"
@@ -967,6 +1050,8 @@ export default function AdminMenuStudioPage() {
                       ['showPhotos', 'Item Thumbnails'],
                       ['showDescriptions', 'Descriptions'],
                       ['showAllergens', 'Allergens'],
+                      ['showSpecialBadges', 'Special / Discount Tags'],
+                      ['showCropMarks', 'Print-Shop Crop Marks'],
                       ['showQrOnBack', 'Live Menu QR'],
                       ['includeBackCover', 'Back Cover Page'],
                     ] as const
@@ -1202,10 +1287,41 @@ export default function AdminMenuStudioPage() {
                 </div>
               </div>
 
-              <div className="rounded-3xl border bg-[#E5E2F2] dark:bg-[#17132E] p-3 sm:p-4 overflow-hidden shadow-inner">
-                {printableDoc && (() => {
-                  const logicalSheetW = Math.max(420, Math.round(printableDoc.widthMm * 3.78) + 84);
-                  const logicalSheetH = Math.max(540, Math.round(printableDoc.heightMm * 3.78) + 84);
+              <div className="rounded-3xl border bg-[#E5E2F2] dark:bg-[#17132E] p-3 sm:p-4 overflow-hidden shadow-inner space-y-3">
+                {/* Page-by-Page Navigator for Crisp Multi-Page Inspection */}
+                {printableDoc && printableDoc.pageCount > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Select print preview page">
+                    <button
+                      type="button"
+                      onClick={() => setPrintPreviewPageIdx(null)}
+                      className={`min-h-9 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                        printPreviewPageIdx === null
+                          ? 'bg-[#6236FF] text-white border-[#6236FF]'
+                          : 'bg-white/90 text-[#17132E] border-[#E5E2F2] hover:bg-white'
+                      }`}
+                    >
+                      All Pages ({printableDoc.pageCount})
+                    </button>
+                    {printableDoc.pageLabels.map((lbl, idx) => (
+                      <button
+                        key={`${lbl}-${idx}`}
+                        type="button"
+                        onClick={() => setPrintPreviewPageIdx(idx)}
+                        className={`min-h-9 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                          printPreviewPageIdx === idx
+                            ? 'bg-[#17132E] text-[#C8FF42] border-[#17132E]'
+                            : 'bg-white/90 text-[#17132E] border-[#E5E2F2] hover:bg-white'
+                        }`}
+                      >
+                        {idx + 1}. {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {previewPrintDoc && (() => {
+                  const logicalSheetW = Math.max(420, Math.round(previewPrintDoc.widthMm * 3.78) + 84);
+                  const logicalSheetH = Math.max(540, Math.round(previewPrintDoc.heightMm * 3.78) + 84);
                   const frameMaxH = printPreviewDevice === 'mobile' ? 560 : 720;
                   return (
                     <div
@@ -1225,7 +1341,7 @@ export default function AdminMenuStudioPage() {
                       >
                         <iframe
                           title="Print Menu Live Preview"
-                          srcDoc={printableDoc.html}
+                          srcDoc={previewPrintDoc.html}
                           className="w-full h-full rounded-2xl bg-white border-0"
                         />
                       </ScaledViewportStage>

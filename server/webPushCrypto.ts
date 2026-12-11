@@ -12,12 +12,18 @@ export interface VapidKeyBundle {
 
 const ALLOWED_PUSH_HOST_SUFFIXES = [
   'fcm.googleapis.com',
+  'android.googleapis.com',
+  'jmt17.google.com',
   'updates.push.services.mozilla.com',
   'web.push.apple.com',
   '.push.apple.com',
   '.notify.windows.com',
   '.push.services.mozilla.com',
-  'android.googleapis.com',
+  '.push.samsungosp.com',
+  '.spp.samsung.com',
+  '.push.hicloud.com',
+  '.push-api.cloud.huawei.com',
+  '.push.opera.com',
 ];
 
 export function isAllowedPushEndpoint(endpointUrl: string): boolean {

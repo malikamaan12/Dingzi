@@ -313,7 +313,9 @@ export async function dispatchPushAlertToScopes(
                     ttl: '300s',
                     notification: {
                       channel_id: 'pager_critical_alarm',
+                      notification_priority: 'PRIORITY_MAX',
                       sound: 'default',
+                      default_sound: true,
                       visibility: 'PUBLIC',
                       default_vibrate_timings: false,
                       vibrate_timings: ['0s', '0.5s', '0.15s', '0.5s', '0.15s', '0.8s'],
