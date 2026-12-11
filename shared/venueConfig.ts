@@ -1,4 +1,22 @@
 import { z } from 'zod';
+import {
+  COVER_DISPLAY_MODES,
+  DEFAULT_PRINT_MENU_CONFIG,
+  DEFAULT_TV_DISPLAY_CONFIG,
+  MENU_ANIMATION_STYLES,
+  MENU_LAYOUT_STYLES,
+  printMenuConfigSchema,
+  resolvePrintMenuConfig,
+  resolveTvDisplayConfig,
+  tvDisplayConfigSchema,
+  type CoverDisplayMode,
+  type MenuAnimationStyle,
+  type MenuLayoutStyle,
+  type PrintMenuConfig,
+  type ResolvedPrintMenuConfig,
+  type ResolvedTvDisplayConfig,
+  type TvDisplayConfig,
+} from './menuShowcase';
 
 export const SUPPORTED_CURRENCIES = [
   'QAR',
@@ -185,6 +203,19 @@ export const venueConfigSchema = z
     loyaltyRewardLabel: z.string().trim().max(120).optional(),
     loyaltyRewardLabelAr: z.string().trim().max(120).optional(),
     staffDefaultLanguage: z.enum(['en', 'ar']).optional(),
+
+    // Live Guest Menu Presentation, Cover Thumbnail, Custom Background & Animations
+    menuLayoutStyle: z.enum(MENU_LAYOUT_STYLES).optional(),
+    allowGuestLayoutSwitch: z.boolean().optional(),
+    menuBackgroundImageUrl: z.string().trim().max(260).optional(),
+    menuBackgroundOpacity: z.number().min(0).max(0.85).optional(),
+    menuAnimationStyle: z.enum(MENU_ANIMATION_STYLES).optional(),
+    coverDisplayMode: z.enum(COVER_DISPLAY_MODES).optional(),
+    coverPosterUrl: z.string().trim().max(260).optional(),
+
+    // Adaptive Digital TV Menu Board & Multi-Size Print Menu Studio
+    tvDisplay: tvDisplayConfigSchema.optional(),
+    printMenu: printMenuConfigSchema.optional(),
   })
   .strict();
 
@@ -263,6 +294,15 @@ export interface ResolvedVenueConfig {
   loyaltyRewardLabel: string;
   loyaltyRewardLabelAr: string;
   staffDefaultLanguage: 'en' | 'ar';
+  menuLayoutStyle: MenuLayoutStyle;
+  allowGuestLayoutSwitch: boolean;
+  menuBackgroundImageUrl: string;
+  menuBackgroundOpacity: number;
+  menuAnimationStyle: MenuAnimationStyle;
+  coverDisplayMode: CoverDisplayMode;
+  coverPosterUrl: string;
+  tvDisplay: ResolvedTvDisplayConfig;
+  printMenu: ResolvedPrintMenuConfig;
 }
 
 export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
@@ -338,6 +378,15 @@ export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
   loyaltyRewardLabel: 'Free signature drink',
   loyaltyRewardLabelAr: 'مشروب مميز مجاني',
   staffDefaultLanguage: 'en',
+  menuLayoutStyle: 'card',
+  allowGuestLayoutSwitch: true,
+  menuBackgroundImageUrl: '',
+  menuBackgroundOpacity: 0.16,
+  menuAnimationStyle: 'subtle',
+  coverDisplayMode: 'hero_media',
+  coverPosterUrl: '',
+  tvDisplay: { ...DEFAULT_TV_DISPLAY_CONFIG },
+  printMenu: { ...DEFAULT_PRINT_MENU_CONFIG },
 };
 
 export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfig {
@@ -353,6 +402,8 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
       acceptedVenueTenders: [...DEFAULT_VENUE_CONFIG.acceptedVenueTenders],
       tipPresetPercents: [...DEFAULT_VENUE_CONFIG.tipPresetPercents],
       itemDailyStock: {},
+      tvDisplay: resolveTvDisplayConfig(null),
+      printMenu: resolvePrintMenuConfig(null),
     };
   }
   return {
@@ -443,6 +494,15 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
     loyaltyRewardLabel: raw.loyaltyRewardLabel || DEFAULT_VENUE_CONFIG.loyaltyRewardLabel,
     loyaltyRewardLabelAr: raw.loyaltyRewardLabelAr || DEFAULT_VENUE_CONFIG.loyaltyRewardLabelAr,
     staffDefaultLanguage: raw.staffDefaultLanguage ?? DEFAULT_VENUE_CONFIG.staffDefaultLanguage,
+    menuLayoutStyle: raw.menuLayoutStyle ?? DEFAULT_VENUE_CONFIG.menuLayoutStyle,
+    allowGuestLayoutSwitch: raw.allowGuestLayoutSwitch ?? DEFAULT_VENUE_CONFIG.allowGuestLayoutSwitch,
+    menuBackgroundImageUrl: (raw.menuBackgroundImageUrl || '').trim(),
+    menuBackgroundOpacity: raw.menuBackgroundOpacity ?? DEFAULT_VENUE_CONFIG.menuBackgroundOpacity,
+    menuAnimationStyle: raw.menuAnimationStyle ?? DEFAULT_VENUE_CONFIG.menuAnimationStyle,
+    coverDisplayMode: raw.coverDisplayMode ?? DEFAULT_VENUE_CONFIG.coverDisplayMode,
+    coverPosterUrl: (raw.coverPosterUrl || '').trim(),
+    tvDisplay: resolveTvDisplayConfig(raw.tvDisplay as TvDisplayConfig | null | undefined),
+    printMenu: resolvePrintMenuConfig(raw.printMenu as PrintMenuConfig | null | undefined),
   };
 }
 

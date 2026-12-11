@@ -22,6 +22,7 @@ import {
   Network,
   Plus,
   SlidersHorizontal,
+  Tv,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import {
@@ -141,6 +142,14 @@ const adminMenuItems: NavItem[] = [
     icon: FolderOpen,
     group: 'Menu & Floor',
     roles: MANAGER_ROLES,
+  },
+  {
+    title: "TV & Print Studio",
+    url: "/admin/menu-studio",
+    icon: Tv,
+    group: 'Menu & Floor',
+    roles: MANAGER_ROLES,
+    testId: "link-menu-studio",
   },
   {
     title: "Global Menu Library",

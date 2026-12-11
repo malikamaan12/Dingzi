@@ -4,18 +4,25 @@ import { useRoute } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
+  BookOpen,
   Clock3,
   Coffee,
   Dices,
   Flame,
+  Grid2x2,
   Heart,
+  Image as ImageIcon,
+  LayoutGrid,
   Leaf,
+  List,
   MapPin,
   Minus,
   Phone,
   Plus,
+  Rows3,
   Search,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from 'lucide-react';
 import GuestHospitalityBar from '@/components/hospitality/GuestHospitalityBar';
@@ -43,6 +50,13 @@ import {
   useMenuLanguage,
 } from '@/lib/menuLanguage';
 import { resolveVenueConfig } from '@shared/venueConfig';
+import {
+  MENU_ANIMATION_STYLES,
+  MENU_LAYOUT_METADATA,
+  MENU_LAYOUT_STYLES,
+  type MenuAnimationStyle,
+  type MenuLayoutStyle,
+} from '@shared/menuShowcase';
 import type { MenuItem, PriceVariant, PublicHospitalityConfig, PublicMenuData } from '@shared/schema';
 import {
   customizationTotal,
@@ -58,7 +72,9 @@ import './customer-menu-responsive.css';
 import './customer-menu-arabic.css';
 import './customer-menu-polish.css';
 import './customer-menu-compact.css';
+import './customer-menu-showcase.css';
 import { GuestMenuFiltersDialog, MenuCover, MenuImage, Price } from '@/components/menu/GuestMenuParts';
+import { OpenBookMenuView } from '@/components/menu/OpenBookMenuView';
 import { getMenuData, keepMenuDuringReconnect, MenuLoadError } from '@/lib/menuRefresh';
 
 const EMPTY_MODIFIER_GROUPS: MenuItem['modifierGroups'] = [];
@@ -96,6 +112,18 @@ function CustomerMenuContent() {
   const initialBayId = searchParams?.get('bay') || null;
   const rawAction = searchParams?.get('action') || searchParams?.get('tab') || null;
   const initialAction = rawAction === 'book' ? 'reserve' : rawAction;
+  const queryLayoutParam = searchParams?.get('layout') as MenuLayoutStyle | null;
+  const queryAnimParam = searchParams?.get('animate') as MenuAnimationStyle | null;
+  const [guestLayoutOverride, setGuestLayoutOverride] = useState<MenuLayoutStyle | null>(() =>
+    queryLayoutParam && (MENU_LAYOUT_STYLES as readonly string[]).includes(queryLayoutParam)
+      ? queryLayoutParam
+      : null,
+  );
+  const [guestAnimOverride, setGuestAnimOverride] = useState<MenuAnimationStyle | null>(() =>
+    queryAnimParam && (MENU_ANIMATION_STYLES as readonly string[]).includes(queryAnimParam)
+      ? queryAnimParam
+      : null,
+  );
 
   const [now, setNow] = useState(Date.now());
   const menuRef = useRef<HTMLDivElement>(null);
@@ -483,17 +511,35 @@ function CustomerMenuContent() {
       : '0.00';
   const activeMultipliedTotal = (Number(activeUnitTotal) * itemQty).toFixed(2);
 
+  const activeLayout: MenuLayoutStyle = guestLayoutOverride || venueCfg.menuLayoutStyle || 'card';
+  const activeAnim: MenuAnimationStyle = guestAnimOverride ?? venueCfg.menuAnimationStyle ?? 'subtle';
+  const effectiveMotionOn = motion.enabled && activeAnim !== 'none';
+  const customBgUrl = venueCfg.menuBackgroundImageUrl || '';
+  const customBgOpacity = Math.max(0.05, Math.min(0.85, venueCfg.menuBackgroundOpacity ?? 0.16));
+
   return (
     <MenuCustomTranslationsProvider customTranslations={venueCfg.customTranslations}>
       <div
         ref={menuRef}
-        className="guest-menu guest-live guest-simple"
+        className={`guest-menu guest-live guest-simple${customBgUrl ? ' has-custom-bg' : ''}`}
         lang={language}
         dir={dir}
         style={liveCafeStyle(restaurant.theme, restaurant.brandAccentHex)}
-        data-motion={motion.enabled ? 'on' : 'off'}
+        data-layout={activeLayout}
+        data-anim={activeAnim}
+        data-motion={effectiveMotionOn ? 'on' : 'off'}
         data-page-visible={motion.pageVisible}
       >
+        {customBgUrl && (
+          <>
+            <div
+              className="guest-custom-bg-layer"
+              style={{ backgroundImage: `url(${customBgUrl})`, opacity: customBgOpacity }}
+              aria-hidden="true"
+            />
+            <div className="guest-custom-bg-scrim" aria-hidden="true" />
+          </>
+        )}
         <div className="guest-atmosphere" aria-hidden="true">
           <span />
           <span />
@@ -618,7 +664,12 @@ function CustomerMenuContent() {
           )}
 
           <ActiveGuestPassesBar restaurantId={restaurant.id} />
-          <MenuCover cafe={restaurant} motion={motion.enabled && motion.pageVisible} />
+          <MenuCover
+            cafe={restaurant}
+            motion={effectiveMotionOn && motion.pageVisible}
+            coverDisplayMode={venueCfg.coverDisplayMode}
+            coverPosterUrl={venueCfg.coverPosterUrl}
+          />
 
           <GuestHospitalityBar
             restaurant={restaurant}
@@ -677,12 +728,93 @@ function CustomerMenuContent() {
           />
 
           <main id="guest-menu-list" className="guest-main">
+            {venueCfg.allowGuestLayoutSwitch && !menuQuery.isLoading && filtered.length > 0 && (
+              <div
+                className="mb-4 flex items-center justify-between gap-2 flex-wrap rounded-2xl border border-[#E5E2F2] bg-white/90 backdrop-blur-sm px-2.5 py-2"
+                data-testid="guest-layout-switcher"
+              >
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
+                  {(
+                    [
+                      ['card', LayoutGrid],
+                      ['list', List],
+                      ['thumbnail', Rows3],
+                      ['bento', Grid2x2],
+                      ['book', BookOpen],
+                      ['magazine', ImageIcon],
+                    ] as const
+                  ).map(([styleKey, Icon]) => {
+                    const selected = activeLayout === styleKey;
+                    const meta = MENU_LAYOUT_METADATA[styleKey];
+                    return (
+                      <button
+                        key={styleKey}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`button-guest-layout-${styleKey}`}
+                        onClick={() => setGuestLayoutOverride(styleKey)}
+                        className={`min-h-10 px-2.5 sm:px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[#6236FF] text-white shadow-xs'
+                            : 'text-[#57507A] hover:text-[#17132E] hover:bg-[#EFEAFF]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{language === 'ar' ? meta.labelAr : meta.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={activeAnim !== 'none'}
+                  data-testid="button-guest-toggle-animation"
+                  onClick={() =>
+                    setGuestAnimOverride(prev => {
+                      const current = prev ?? venueCfg.menuAnimationStyle ?? 'subtle';
+                      return current === 'none' ? 'showcase' : 'none';
+                    })
+                  }
+                  className={`min-h-10 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 border transition-colors cursor-pointer ${
+                    activeAnim !== 'none'
+                      ? 'bg-[#EFEAFF] text-[#4B1FE0] border-[#6236FF]/30'
+                      : 'bg-[#F6F5FC] text-[#57507A] border-[#E5E2F2]'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {language === 'ar'
+                      ? activeAnim !== 'none'
+                        ? 'عرض متحرك: تشغيل'
+                        : 'عرض متحرك: إيقاف'
+                      : activeAnim !== 'none'
+                        ? 'Animated On'
+                        : 'Static View'}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {menuQuery.isLoading ? (
               <div className="guest-grid" aria-label={t('Loading menu')}>
                 {[0, 1, 2, 3].map(i => (
                   <div className="guest-card-skeleton" key={i} />
                 ))}
               </div>
+            ) : filtered.length && activeLayout === 'book' ? (
+              <OpenBookMenuView
+                restaurant={restaurant}
+                categories={menuQuery.data?.categories || []}
+                items={filtered}
+                variantsByItem={byItem}
+                today={today}
+                currencySymbolAr={venueCfg.currencySymbolAr}
+                orderingEnabled={orderingEnabled}
+                cartQtyByItemId={cartQtyByItemId}
+                canQuickAddItem={canQuickAddItem}
+                onOpenItem={openItem}
+                onQuickAdd={item => handleQuickStepItem(item, 1)}
+              />
             ) : filtered.length ? (
               <div className="guest-sections">
                 {(menuQuery.data?.categories || []).map(c => {

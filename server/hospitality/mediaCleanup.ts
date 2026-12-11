@@ -29,7 +29,13 @@ export async function cleanupUnusedMediaUrl(oldUrl?: string | null, replacementU
     db
       .select({ id: restaurants.id })
       .from(restaurants)
-      .where(or(eq(restaurants.logoUrl, canonicalUrl), eq(restaurants.coverMediaUrl, canonicalUrl)))
+      .where(
+        or(
+          eq(restaurants.logoUrl, canonicalUrl),
+          eq(restaurants.coverMediaUrl, canonicalUrl),
+          sql`${restaurants.venueConfig}::text LIKE ${'%' + canonicalUrl + '%'}`,
+        ),
+      )
       .limit(1),
     db.select({ id: menuItems.id }).from(menuItems).where(eq(menuItems.imageUrl, canonicalUrl)).limit(1),
     db.select({ id: globalMenuItems.id }).from(globalMenuItems).where(eq(globalMenuItems.imageUrl, canonicalUrl)).limit(1),
@@ -58,7 +64,7 @@ export async function pruneOrphanMediaObjects(minAgeHours = 24, maxBatch = 80): 
     .from(mediaObjects)
     .where(
       sql`${mediaObjects.createdAt} < ${cutoff}
-        AND NOT EXISTS (SELECT 1 FROM restaurants r WHERE r.logo_url = '/objects/' || ${mediaObjects.id} OR r.cover_media_url = '/objects/' || ${mediaObjects.id})
+        AND NOT EXISTS (SELECT 1 FROM restaurants r WHERE r.logo_url = '/objects/' || ${mediaObjects.id} OR r.cover_media_url = '/objects/' || ${mediaObjects.id} OR coalesce(r.venue_config::text, '') LIKE '%/objects/' || ${mediaObjects.id} || '%')
         AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_url = '/objects/' || ${mediaObjects.id})
         AND NOT EXISTS (SELECT 1 FROM global_menu_items g WHERE g.image_url = '/objects/' || ${mediaObjects.id})`,
     )
@@ -102,7 +108,7 @@ export function mountMediaCleanupRoutes(app: Express) {
           })
           .from(mediaObjects)
           .where(
-            sql`NOT EXISTS (SELECT 1 FROM restaurants r WHERE r.logo_url = '/objects/' || ${mediaObjects.id} OR r.cover_media_url = '/objects/' || ${mediaObjects.id})
+            sql`NOT EXISTS (SELECT 1 FROM restaurants r WHERE r.logo_url = '/objects/' || ${mediaObjects.id} OR r.cover_media_url = '/objects/' || ${mediaObjects.id} OR coalesce(r.venue_config::text, '') LIKE '%/objects/' || ${mediaObjects.id} || '%')
               AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_url = '/objects/' || ${mediaObjects.id})
               AND NOT EXISTS (SELECT 1 FROM global_menu_items g WHERE g.image_url = '/objects/' || ${mediaObjects.id})`,
           ),

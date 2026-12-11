@@ -43,6 +43,7 @@ const AdminStation = lazy(() => import('@/pages/admin-station'));
 const AdminRestaurant = lazy(() => import('@/pages/admin-restaurant'));
 const AdminCategories = lazy(() => import('@/pages/admin-categories'));
 const AdminMenu = lazy(() => import('@/pages/admin-menu'));
+const AdminMenuStudio = lazy(() => import('@/pages/admin-menu-studio'));
 const MenuLibrary = lazy(() => import('@/pages/menu-library'));
 const PlatformAccounts = lazy(() => import('@/pages/platform-accounts'));
 const AccessHistory = lazy(() => import('@/pages/access-history'));
@@ -327,6 +328,7 @@ function StaffRouter() {
         <Route path="/admin/restaurant"><AdminLayout><AdminRestaurant /></AdminLayout></Route>
         <Route path="/admin/categories"><AdminLayout><AdminCategories /></AdminLayout></Route>
         <Route path="/admin/menu"><AdminLayout><AdminMenu /></AdminLayout></Route>
+        <Route path="/admin/menu-studio"><AdminLayout><AdminMenuStudio /></AdminLayout></Route>
         <Route path="/admin/settings"><AdminLayout><CafeSettings /></AdminLayout></Route>
         <Route path="/admin/library"><AdminLayout><MenuLibrary /></AdminLayout></Route>
         <Route path="/admin/pagers"><AdminLayout><AdminPagers /></AdminLayout></Route>

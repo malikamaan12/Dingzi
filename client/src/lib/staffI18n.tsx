@@ -124,6 +124,8 @@ const STAFF_DICTIONARY: Readonly<Record<string, { en: string; ar: string }>> = {
   },
   'Menu Categories & KDS Routing': { en: 'Menu Categories & KDS Routing', ar: 'فئات القائمة وتوجيه المطبخ' },
   'Create category': { en: 'Create category', ar: 'إضافة فئة جديدة' },
+  'TV & Print Studio': { en: 'TV & Print Studio', ar: 'شاشات TV وطباعة القائمة' },
+  'TV, Print & Live Menu Studio': { en: 'TV, Print & Live Menu Studio', ar: 'استوديو شاشات TV وطباعة وعرض القائمة' },
 };
 
 interface StaffLanguageContextValue {

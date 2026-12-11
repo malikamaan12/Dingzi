@@ -3,6 +3,7 @@ import { storage } from './storage';
 import { db } from './db';
 import { categories, restaurants, menuItems, menuItemPriceVariants, diningZones, diningTables, serviceBays, aggregatorLinks, smartTags, sessions, tenants, users, insertMenuItemSchema, insertPriceVariantSchema, cafeProfileSchema, passwordSchema } from '@shared/schema';
 import { CATEGORY_MENU_GROUPS } from '@shared/venueConfig';
+import { extractVenueConfigMediaUrls } from '@shared/menuShowcase';
 import { toPublicCafe } from './hospitality/helpers';
 import { eq, and, ne, sql } from 'drizzle-orm';
 import { isAuthenticated } from './localAuth';
@@ -81,6 +82,15 @@ export function mountCafeControls(app: Express) {
             }
             catch { return res.status(400).json({ message: 'Choose media uploaded by your café account' }); }
           }
+          for (const cfgUrl of extractVenueConfigMediaUrls(parsed.venueConfig as Record<string, any> | undefined)) {
+            try {
+              const media = new ObjectStorageService();
+              await media.trySetObjectEntityAclPolicy(cfgUrl, { owner: cafe?.userId || user.id, visibility: 'public' });
+              await media.mediaType(cfgUrl, true);
+            } catch {
+              return res.status(400).json({ message: 'Choose background/poster images uploaded by your café account' });
+            }
+          }
           if ('coverMediaUrl' in parsed && !parsed.coverMediaUrl) parsed.coverMediaType = null;
           const expectedUpdatedAt = req.body.expectedUpdatedAt === undefined ? undefined : z.string().datetime().parse(req.body.expectedUpdatedAt);
           req.body = { ...parsed, userId: cafe?.userId || user.id, expectedUpdatedAt };
@@ -125,18 +135,29 @@ export function mountCafeControls(app: Express) {
       }
       const { userId: _ignoredUserId, expectedUpdatedAt, ...profile } = req.body;
       const data = cafeProfileSchema.parse(profile);
-      const { result, previousLogoUrl, previousCoverUrl } = await db.transaction(async tx => {
+      const { result, previousLogoUrl, previousCoverUrl, previousCfgUrls } = await db.transaction(async tx => {
         const [current] = await tx.select().from(restaurants).where(eq(restaurants.id, managed.id)).for('update');
         if (!current) throw Object.assign(new Error('Café not found'), { status: 404 });
         if (expectedUpdatedAt && current.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()) throw Object.assign(new Error('This café profile changed after you opened it. Reload before saving.'), { status: 409 });
         const [cafe] = await tx.update(restaurants).set({ ...data, version: (current.version || 1) + 1, updatedAt: new Date() }).where(eq(restaurants.id, current.id)).returning();
-        return { result: cafe, previousLogoUrl: current.logoUrl, previousCoverUrl: current.coverMediaUrl };
+        return {
+          result: cafe,
+          previousLogoUrl: current.logoUrl,
+          previousCoverUrl: current.coverMediaUrl,
+          previousCfgUrls: extractVenueConfigMediaUrls(current.venueConfig as Record<string, any> | null),
+        };
       });
       if (previousLogoUrl && previousLogoUrl !== result.logoUrl) {
         deferRequestTask(cleanupUnusedMediaUrl(previousLogoUrl, result.logoUrl));
       }
       if (previousCoverUrl && previousCoverUrl !== result.coverMediaUrl) {
         deferRequestTask(cleanupUnusedMediaUrl(previousCoverUrl, result.coverMediaUrl));
+      }
+      const nextCfgUrls = new Set(extractVenueConfigMediaUrls(result.venueConfig as Record<string, any> | null));
+      for (const oldUrl of previousCfgUrls) {
+        if (!nextCfgUrls.has(oldUrl)) {
+          deferRequestTask(cleanupUnusedMediaUrl(oldUrl, null));
+        }
       }
       res.json(result);
     } catch(e: any) {

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'wouter';
 import { useMutation } from '@tanstack/react-query';
 import {
   Check,
@@ -622,6 +623,17 @@ export default function AdminRestaurant() {
                     Remove Cover
                   </Button>
                 )}
+              </div>
+              <div className="mt-3 rounded-2xl border bg-[#F6F5FC] dark:bg-muted/40 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs">
+                  <strong className="block text-sm text-foreground">TV Menu Board, Print Booklets &amp; Live Menu Layouts</strong>
+                  <span className="text-muted-foreground">
+                    Configure List/Thumb/Card/Bento/Open-Book layouts, video poster thumbnails, custom page backgrounds, TV boards, and multi-size printed menus.
+                  </span>
+                </div>
+                <Button type="button" asChild variant="outline" className="min-h-10 rounded-xl cursor-pointer shrink-0">
+                  <Link href="/admin/menu-studio">Open TV &amp; Print Studio →</Link>
+                </Button>
               </div>
             </div>
           </section>

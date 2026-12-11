@@ -58,31 +58,108 @@ export function Price({
   );
 }
 
-export function MenuCover({ cafe, motion }: { cafe: PublicCafe; motion: boolean }) {
+export function MenuCover({
+  cafe,
+  motion,
+  coverDisplayMode = 'hero_media',
+  coverPosterUrl,
+}: {
+  cafe: PublicCafe;
+  motion: boolean;
+  coverDisplayMode?: 'hero_media' | 'thumbnail_banner' | 'minimal';
+  coverPosterUrl?: string | null;
+}) {
   const { language, t, label } = useMenuLanguage();
   const cafeDisplayName = localizedEntityText(language, cafe.name, cafe.nameAr, label);
+  const cuisineDisplay = localizedEntityText(language, cafe.cuisineType || '', cafe.cuisineTypeAr, label);
+  const hoursDisplay = localizedEntityText(language, cafe.openingHours || '', cafe.openingHoursAr);
   const video = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(motion);
+
+  useEffect(() => {
+    setPlaying(motion);
+  }, [motion]);
+
   useEffect(() => {
     if (!video.current) return;
-    if (motion) void video.current.play().catch(() => {});
+    if (playing) void video.current.play().catch(() => {});
     else video.current.pause();
-  }, [motion, cafe.coverMediaUrl]);
-  if (!cafe.coverMediaUrl) return null;
+  }, [playing, cafe.coverMediaUrl]);
+
+  const effectiveMediaUrl = cafe.coverMediaUrl || coverPosterUrl || '';
+  if (coverDisplayMode === 'minimal' || !effectiveMediaUrl) return null;
+
+  const isVideo = Boolean(cafe.coverMediaUrl && cafe.coverMediaType === 'video');
+
+  if (coverDisplayMode === 'thumbnail_banner') {
+    return (
+      <div className="guest-cover-thumb-banner" data-testid="guest-cover-thumbnail-banner">
+        <div className="guest-cover-thumb-media">
+          {isVideo ? (
+            <video
+              ref={video}
+              src={cafe.coverMediaUrl!}
+              poster={coverPosterUrl || undefined}
+              muted
+              playsInline
+              loop
+              preload="metadata"
+              aria-label={t('{name} welcome video', { name: cafeDisplayName })}
+            />
+          ) : (
+            <img
+              src={coverPosterUrl || effectiveMediaUrl}
+              alt={t('{name} atmosphere', { name: cafeDisplayName })}
+            />
+          )}
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <strong className="block text-base font-display font-extrabold text-[#17132E] truncate">
+            {cafeDisplayName}
+          </strong>
+          {cuisineDisplay && <span className="block text-xs text-[#57507A] truncate">{cuisineDisplay}</span>}
+          {hoursDisplay && <span className="block text-[11px] font-mono text-[#57507A] truncate">{hoursDisplay}</span>}
+        </div>
+        {isVideo && (
+          <button
+            type="button"
+            onClick={() => setPlaying(p => !p)}
+            aria-label={playing ? 'Pause cover video' : 'Play cover video'}
+            className="min-h-11 min-w-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] grid place-items-center cursor-pointer shrink-0 hover:bg-[#EFEAFF]"
+          >
+            {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="guest-menu-cover">
-      {cafe.coverMediaType === 'video' ? (
-        <video
-          ref={video}
-          src={cafe.coverMediaUrl}
-          muted
-          playsInline
-          loop
-          controls
-          preload="metadata"
-          aria-label={t('{name} welcome video', { name: cafeDisplayName })}
-        />
+    <div className="guest-menu-cover guest-cover-video-wrap" data-testid="guest-cover-hero">
+      {isVideo ? (
+        <>
+          <video
+            ref={video}
+            src={cafe.coverMediaUrl!}
+            poster={coverPosterUrl || undefined}
+            muted
+            playsInline
+            loop
+            preload="metadata"
+            aria-label={t('{name} welcome video', { name: cafeDisplayName })}
+          />
+          <button
+            type="button"
+            className="guest-cover-play-pill"
+            onClick={() => setPlaying(p => !p)}
+            aria-label={playing ? 'Pause cover video' : 'Play cover video'}
+          >
+            {playing ? <Pause size={14} /> : <Play size={14} />}
+            <span>{playing ? (language === 'ar' ? 'إيقاف' : 'Pause') : language === 'ar' ? 'تشغيل' : 'Play'}</span>
+          </button>
+        </>
       ) : (
-        <img src={cafe.coverMediaUrl} alt={t('{name} atmosphere', { name: cafeDisplayName })} />
+        <img src={effectiveMediaUrl} alt={t('{name} atmosphere', { name: cafeDisplayName })} />
       )}
     </div>
   );

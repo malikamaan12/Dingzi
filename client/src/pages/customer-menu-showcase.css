@@ -1,0 +1,305 @@
+/* ── Custom Page Background Layer ─────────────────────────────────────────── */
+.guest-menu.has-custom-bg {
+  position: relative;
+  isolation: isolate;
+}
+.guest-custom-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.guest-custom-bg-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(246, 245, 252, 0.88) 100%
+  );
+}
+.guest-menu.has-custom-bg .guest-shell {
+  position: relative;
+  z-index: 2;
+}
+
+/* ── Cover Display Variants (Hero Video/Image vs Thumbnail Banner) ───────── */
+.guest-cover-video-wrap {
+  position: relative;
+}
+.guest-cover-play-pill {
+  position: absolute;
+  bottom: 12px;
+  inset-inline-end: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(23, 19, 46, 0.82);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: transform 180ms ease, background 180ms ease;
+}
+.guest-cover-play-pill:hover {
+  background: #6236ff;
+}
+.guest-cover-thumb-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid #e5e2f2;
+  box-shadow: 0 4px 14px rgba(23, 19, 46, 0.05);
+}
+.guest-cover-thumb-media {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  border-radius: 16px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid #e5e2f2;
+  background: #f6f5fc;
+}
+.guest-cover-thumb-media img,
+.guest-cover-thumb-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ── Live Layout Mode: LIST ──────────────────────────────────────────────── */
+.guest-menu[data-layout='list'] .guest-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guest-menu[data-layout='list'] .guest-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 12px 14px;
+  min-height: 76px;
+  border-radius: 16px;
+}
+.guest-menu[data-layout='list'] .guest-image-open {
+  display: none;
+}
+.guest-menu[data-layout='list'] .guest-item-body {
+  padding: 0;
+  padding-inline-end: 46px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.guest-menu[data-layout='list'] .guest-item-top {
+  min-width: 0;
+  flex: 1;
+}
+.guest-menu[data-layout='list'] .guest-card-bottom {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  flex-shrink: 0;
+}
+.guest-menu[data-layout='list'] .guest-heart {
+  top: 50%;
+  transform: translateY(-50%);
+  inset-inline-end: 10px;
+}
+.guest-menu[data-layout='list'] .guest-quick-add-slot {
+  position: static;
+  margin-inline-start: 6px;
+  z-index: 3;
+}
+
+/* ── Live Layout Mode: THUMBNAIL ROWS ────────────────────────────────────── */
+.guest-menu[data-layout='thumbnail'] .guest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.guest-menu[data-layout='thumbnail'] .guest-item {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  padding: 10px;
+  gap: 12px;
+  border-radius: 18px;
+}
+.guest-menu[data-layout='thumbnail'] .guest-image-open {
+  width: 92px;
+  height: 92px;
+  min-height: 92px;
+  flex: 0 0 92px;
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  align-self: center;
+}
+.guest-menu[data-layout='thumbnail'] .guest-item-body {
+  padding: 2px 4px;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.guest-menu[data-layout='thumbnail'] .guest-heart {
+  top: 8px;
+  inset-inline-end: 8px;
+}
+
+/* ── Live Layout Mode: BENTO GRID ────────────────────────────────────────── */
+.guest-menu[data-layout='bento'] .guest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (min-width: 900px) {
+  .guest-menu[data-layout='bento'] .guest-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.guest-menu[data-layout='bento'] .guest-item:first-child,
+.guest-menu[data-layout='bento'] .guest-item:nth-child(5n + 1) {
+  grid-column: span 2;
+}
+.guest-menu[data-layout='bento'] .guest-item:first-child .guest-image-open,
+.guest-menu[data-layout='bento'] .guest-item:nth-child(5n + 1) .guest-image-open {
+  aspect-ratio: 16 / 9;
+}
+
+/* ── Live Layout Mode: MAGAZINE FULL-BLEED SHOWCASE ─────────────────────── */
+.guest-menu[data-layout='magazine'] .guest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+}
+.guest-menu[data-layout='magazine'] .guest-item {
+  position: relative;
+  min-height: 290px;
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: #17132e;
+}
+.guest-menu[data-layout='magazine'] .guest-image-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  z-index: 0;
+}
+.guest-menu[data-layout='magazine'] .guest-image-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(23, 19, 46, 0.08) 25%, rgba(23, 19, 46, 0.88) 100%);
+}
+.guest-menu[data-layout='magazine'] .guest-item-body {
+  position: relative;
+  z-index: 2;
+  padding: 16px;
+  color: #ffffff;
+}
+.guest-menu[data-layout='magazine'] .guest-card-name,
+.guest-menu[data-layout='magazine'] .guest-price strong,
+.guest-menu[data-layout='magazine'] .guest-price strong small {
+  color: #ffffff !important;
+}
+.guest-menu[data-layout='magazine'] .guest-card-desc,
+.guest-menu[data-layout='magazine'] .guest-price > span,
+.guest-menu[data-layout='magazine'] .guest-prep-meta {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+.guest-menu[data-layout='magazine'] .guest-card-bottom {
+  border-top-color: rgba(255, 255, 255, 0.16);
+}
+
+/* ── Tasteful Showcase Animations (Strictly respects reduced-motion) ─────── */
+@keyframes dingziRevealUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes dingziKenBurns {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+@keyframes dingziBookFlip {
+  from {
+    opacity: 0;
+    transform: perspective(1200px) rotateY(-4deg) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0deg) translateY(0);
+  }
+}
+
+.guest-menu[data-motion='on'][data-anim='subtle'] .guest-item {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 180ms ease;
+}
+.guest-menu[data-motion='on'][data-anim='subtle'] .guest-item:hover {
+  transform: translateY(-2px);
+}
+
+.guest-menu[data-motion='on'][data-anim='editorial'] .guest-item,
+.guest-menu[data-motion='on'][data-anim='showcase'] .guest-item {
+  animation: dingziRevealUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+.guest-menu[data-motion='on'][data-anim='editorial'] .guest-item:hover,
+.guest-menu[data-motion='on'][data-anim='showcase'] .guest-item:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 30px rgba(23, 19, 46, 0.1);
+}
+.guest-menu[data-motion='on'][data-anim='showcase'] .guest-menu-cover > img {
+  animation: dingziKenBurns 14s ease-in-out infinite alternate;
+}
+.guest-menu[data-motion='on'][data-anim='editorial'] .guest-book-spread,
+.guest-menu[data-motion='on'][data-anim='showcase'] .guest-book-spread {
+  animation: dingziBookFlip 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guest-menu .guest-item,
+  .guest-menu .guest-menu-cover > img,
+  .guest-menu .guest-book-spread {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

@@ -52,12 +52,14 @@ async function run() {
   assert.equal('posOutboundWebhookUrl' in cfg, false, 'Public bundle must not leak posOutboundWebhookUrl');
   assert.equal('kitchenPrinterUrl' in cfg, false, 'Public bundle must not leak kitchenPrinterUrl');
 
-  // 5. Guest SPA shell & Staff Login SPA shell load fast with HTTP 200
-  const [guestPageRes, staffLoginRes] = await Promise.all([
+  // 5. Guest SPA shell, Digital TV Menu Board & Staff Login SPA shell load fast with HTTP 200
+  const [guestPageRes, tvBoardRes, staffLoginRes] = await Promise.all([
     fetchWithTimeout(`${MENU_ORIGIN}/v/${encodeURIComponent(firstVenue.slug)}`),
+    fetchWithTimeout(`${MENU_ORIGIN}/tv/${encodeURIComponent(firstVenue.slug)}`),
     fetchWithTimeout(`${STAFF_ORIGIN}/login`),
   ]);
   assert.equal(guestPageRes.status, 200, 'Guest storefront slug route must return 200');
+  assert.equal(tvBoardRes.status, 200, 'Public Digital TV Menu Board /tv/:slug must return 200');
   assert.equal(staffLoginRes.status, 200, 'Staff /login route must return 200');
   const guestHtml = await guestPageRes.text();
   assert.ok(guestHtml.includes('id="root"'), 'Guest SPA root container missing');

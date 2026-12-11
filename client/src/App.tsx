@@ -14,6 +14,7 @@ const VirtualPagerPage = lazy(() => import('@/pages/virtual-pager'));
 const GuestWaitlistPage = lazy(() => import('@/pages/guest-waitlist'));
 const GuestBookingPage = lazy(() => import('@/pages/guest-booking'));
 const ClearQrScreenPage = lazy(() => import('@/pages/clear-qr-screen'));
+const TvMenuBoardPage = lazy(() => import('@/pages/tv-menu-board'));
 const VenueBySlugEntry = lazy(() =>
   import('@/pages/venue-slug-entry').then(m => ({ default: m.VenueBySlugEntry })),
 );
@@ -37,6 +38,7 @@ function Router() {
     location.startsWith('/menu/') ||
     location.startsWith('/v/') ||
     location.startsWith('/screen/') ||
+    location.startsWith('/tv/') ||
     location.startsWith('/pager/') ||
     location.startsWith('/waitlist/') ||
     location.startsWith('/booking/') ||
@@ -52,6 +54,7 @@ function Router() {
           <Route path="/menu/:id" component={CustomerMenu} />
           <Route path="/v/:slug" component={VenueBySlugEntry} />
           <Route path="/screen/:slugOrId" component={ClearQrScreenPage} />
+          <Route path="/tv/:slugOrId" component={TvMenuBoardPage} />
           <Route path="/pager/:token" component={VirtualPagerPage} />
           <Route path="/waitlist/:token" component={GuestWaitlistPage} />
           <Route path="/booking/:token" component={GuestBookingPage} />

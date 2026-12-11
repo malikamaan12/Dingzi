@@ -21,6 +21,14 @@ import { extractMediaId } from '../server/hospitality/mediaCleanup';
 import { encodeZatcaTlvQr, decodeZatcaTlvQr } from '../shared/zatcaQr';
 import { computeSeatSubChecks, expandOrderUnits } from '../shared/splitBill';
 import { resolveVenueConfig } from '../shared/venueConfig';
+import {
+  computeAdaptiveTvGrid,
+  extractVenueConfigMediaUrls,
+  partitionTvSlides,
+  resolvePrintDimensionsMm,
+} from '../shared/menuShowcase';
+import { buildPrintableMenuDocument } from '../client/src/lib/printMenuEngine';
+import { publicMenuRequestAllowed } from '../server/publicMenuBoundary';
 import { configuredOwnerQuotaBytes } from '../server/workerMediaStore';
 
 // 1. SkipCash API v1 HMAC-SHA256 Base64 & Native Webhook Verification
@@ -291,5 +299,102 @@ assert.equal(summedSeatTotals, 9975, 'Sum of prorated seat totals must match gra
 assert.equal(seatChecks[0].collapsedLines.length, 2);
 assert.equal(seatChecks[1].units.length, 1);
 
-console.log('PASS: All 12 modular verification suites passed (Gateways, Messaging, Redaction, Polling, Hours/Pause, Tenders/CSV, TOTP 2FA, Storage Quota/Cleanup, ZATCA TLV QR, Split Bill by Seat).');
+// 13. Adaptive TV Menu Board, Multi-Size Print Menu Engine, Live Showcase Config & Public /tv/ Boundary
+const tvPortrait = computeAdaptiveTvGrid({ viewportWidth: 1080, viewportHeight: 1920, orientation: 'auto', density: 'balanced' });
+const tvLandscape = computeAdaptiveTvGrid({ viewportWidth: 1920, viewportHeight: 1080, orientation: 'auto', density: 'balanced' });
+const tvUltrawide = computeAdaptiveTvGrid({ viewportWidth: 2560, viewportHeight: 1080, orientation: 'auto', density: 'balanced' });
+assert.equal(tvPortrait.effectiveAspect, 'portrait');
+assert.equal(tvPortrait.columns, 1);
+assert.equal(tvLandscape.effectiveAspect, 'landscape');
+assert.equal(tvLandscape.columns, 3);
+assert.equal(tvUltrawide.effectiveAspect, 'ultrawide');
+assert.equal(tvUltrawide.columns, 4);
+
+const tvWallSlides1 = partitionTvSlides(
+  [
+    { categoryId: 'c1', title: 'Coffee', items: [1, 2, 3] },
+    { categoryId: 'c2', title: 'Cold Drinks', items: [4, 5, 6] },
+    { categoryId: 'c3', title: 'Bakery', items: [7, 8, 9] },
+  ],
+  { boardIndex: 1, boardCount: 3, itemsPerSlide: 12 },
+);
+const tvWallSlides3 = partitionTvSlides(
+  [
+    { categoryId: 'c1', title: 'Coffee', items: [1, 2, 3] },
+    { categoryId: 'c2', title: 'Cold Drinks', items: [4, 5, 6] },
+    { categoryId: 'c3', title: 'Bakery', items: [7, 8, 9] },
+  ],
+  { boardIndex: 3, boardCount: 3, itemsPerSlide: 12 },
+);
+assert.equal(tvWallSlides1[0][0].categoryId, 'c1');
+assert.equal(tvWallSlides3[0][0].categoryId, 'c3');
+
+// Print Menu Engine: custom dimensions, landscape flip, cover page, single vs multi-page, active filtering
+const customDims = resolvePrintDimensionsMm({
+  paperSize: 'custom',
+  orientation: 'landscape',
+  customWidthMm: 180,
+  customHeightMm: 260,
+});
+assert.deepEqual(customDims, { widthMm: 260, heightMm: 180 });
+
+const samplePrintDoc = buildPrintableMenuDocument({
+  venue: {
+    id: '11111111-1111-1111-1111-111111111111',
+    name: 'Urban Cafe',
+    nameAr: 'مقهى أوربان',
+    slug: 'urban-cafe',
+    currency: 'QAR',
+    logoUrl: '/objects/22222222-2222-2222-2222-222222222222',
+  } as any,
+  categories: [{ id: 'cat-1', restaurantId: '11111111-1111-1111-1111-111111111111', title: 'Coffee', titleAr: 'قهوة', order: 0, isVisible: true } as any],
+  items: [
+    { id: 'm1', categoryId: 'cat-1', name: 'Flat White', nameAr: 'فلات وايت', price: '22.00', discount: '0', isAvailable: true, hasMultiplePricing: false } as any,
+    { id: 'm2', categoryId: 'cat-1', name: 'Sold Out Cake', price: '30.00', discount: '0', isAvailable: false, hasMultiplePricing: false } as any,
+  ],
+  variants: [],
+  config: {
+    paperSize: 'a5',
+    orientation: 'portrait',
+    pageMode: 'multi_page',
+    includeCoverPage: true,
+    includeBackCover: true,
+    activeItemsOnly: true,
+  },
+  origin: 'https://dingzi-menu.amaanmalik12.workers.dev',
+});
+assert.equal(samplePrintDoc.itemCount, 1, 'Active-only print menu must exclude unavailable items');
+assert.equal(samplePrintDoc.pageCount, 3, 'Cover + 1 content page + Back cover = 3 pages');
+assert.ok(samplePrintDoc.html.includes('size: 148mm 210mm'), 'Print CSS must emit exact A5 @page dimensions');
+
+const singleSheetDoc = buildPrintableMenuDocument({
+  venue: { id: '11111111-1111-1111-1111-111111111111', name: 'Urban Cafe', currency: 'QAR' } as any,
+  categories: [{ id: 'cat-1', restaurantId: '11111111-1111-1111-1111-111111111111', title: 'Coffee', order: 0, isVisible: true } as any],
+  items: [{ id: 'm1', categoryId: 'cat-1', name: 'Espresso', price: '16.00', discount: '0', isAvailable: true, hasMultiplePricing: false } as any],
+  variants: [],
+  config: { paperSize: 'dl_tent', pageMode: 'single_page' },
+});
+assert.equal(singleSheetDoc.pageCount, 1, 'Single-page mode must always emit 1 sheet');
+assert.ok(singleSheetDoc.html.includes('size: 99mm 210mm'), 'DL tent must emit 99mm x 210mm');
+
+// Media ACL extraction & public /tv/ origin boundary
+const cfgMedia = extractVenueConfigMediaUrls({
+  coverPosterUrl: '/objects/11111111-1111-1111-1111-111111111111',
+  menuBackgroundImageUrl: '/objects/22222222-2222-2222-2222-222222222222',
+  tvDisplay: { backgroundImageUrl: '/objects/33333333-3333-3333-3333-333333333333' },
+  printMenu: { coverBackgroundUrl: '/objects/44444444-4444-4444-4444-444444444444' },
+});
+assert.equal(cfgMedia.length, 4, 'All 4 venueConfig uploaded media URLs must be extracted for ACL/orphan safety');
+assert.equal(
+  publicMenuRequestAllowed(new Request('https://dingzi-menu.amaanmalik12.workers.dev/tv/urban-cafe')),
+  true,
+  'Public guest Worker must allow /tv/:slug signage route',
+);
+assert.equal(
+  publicMenuRequestAllowed(new Request('https://dingzi-menu.amaanmalik12.workers.dev/admin/menu-studio')),
+  false,
+  'Public guest Worker must continue blocking /admin/menu-studio',
+);
+
+console.log('PASS: All 13 modular verification suites passed (Gateways, Messaging, Redaction, Polling, Hours/Pause, Tenders/CSV, TOTP 2FA, Storage Quota/Cleanup, ZATCA TLV QR, Split Bill by Seat, Adaptive TV Board, Multi-Size Print Menu Engine & Live Showcase).');
 process.exit(0);
