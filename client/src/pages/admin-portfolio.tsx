@@ -258,7 +258,9 @@ export default function AdminPortfolioPage() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="text-sm font-display">
-                dingzi {(saasBillingQuery.data.tenant.planTier || 'growth').toUpperCase()} Subscription
+                dingzi{' '}
+                <span className="capitalize">{(saasBillingQuery.data.tenant.planTier || 'growth').toLowerCase()}</span>{' '}
+                Plan
               </strong>
               <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] text-[11px] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] dark:border-[#6236FF]/35">
                 <span className="capitalize">{saasBillingQuery.data.tenant.billingCycle}</span> · {saasBillingQuery.data.tenant.monthlyRateQar} QAR/mo
@@ -295,9 +297,9 @@ export default function AdminPortfolioPage() {
                   onClick={() => printSaasTaxInvoice(inv, groupName)}
                   className="min-h-11 rounded-xl cursor-pointer gap-1.5 font-mono text-xs"
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#6236FF]" />
+                  <Printer className="w-3.5 h-3.5 text-primary" />
                   <span>
-                    {inv.invoiceNumber} ({inv.status})
+                    {inv.invoiceNumber} (<span className="capitalize">{inv.status}</span>)
                   </span>
                 </Button>
               ))}

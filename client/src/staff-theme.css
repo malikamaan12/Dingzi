@@ -2,6 +2,7 @@
 
 .staff-surface {
   --primary: 253 100% 61%;
+  --primary-text: 254 100% 82%;
   --primary-foreground: 0 0% 100%;
   --ring: 254 76% 50%;
   --background: 249 42% 11%;
@@ -46,6 +47,7 @@
 
 .staff-surface[data-staff-theme="light"] {
   --primary: 253 100% 61%;
+  --primary-text: 254 76% 50%;
   --primary-foreground: 0 0% 100%;
   --ring: 254 76% 50%;
   --background: 249 54% 97%;
@@ -380,6 +382,11 @@
   width: calc(100% - 24px);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
+}
+
+/* Ensure luminous WCAG AA/AAA contrast (7.1:1+) for primary text & icons on Midnight Indigo dark surfaces */
+.staff-surface:not([data-staff-theme="light"]) .text-primary {
+  color: hsl(var(--primary-text));
 }
 
 .staff-surface .library-currency {

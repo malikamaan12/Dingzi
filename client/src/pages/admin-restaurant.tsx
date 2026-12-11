@@ -248,14 +248,14 @@ export default function AdminRestaurant() {
       <div className="manager-profile-grid">
         <fieldset disabled={save.isPending || Boolean(uploading)} className="space-y-5 min-w-0">
           <Tabs defaultValue="identity" className="space-y-5">
-            <TabsList className="flex flex-wrap h-auto gap-1 p-1 rounded-2xl w-fit">
-              <TabsTrigger value="identity" className="min-h-10 rounded-xl cursor-pointer">
+            <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar h-auto gap-1 p-1 rounded-2xl max-w-full w-fit justify-start">
+              <TabsTrigger value="identity" className="min-h-10 rounded-xl cursor-pointer whitespace-nowrap shrink-0">
                 Identity &amp; Hours
               </TabsTrigger>
-              <TabsTrigger value="brand" className="min-h-10 rounded-xl cursor-pointer">
+              <TabsTrigger value="brand" className="min-h-10 rounded-xl cursor-pointer whitespace-nowrap shrink-0">
                 Theme &amp; Media
               </TabsTrigger>
-              <TabsTrigger value="config" className="min-h-10 rounded-xl cursor-pointer">
+              <TabsTrigger value="config" className="min-h-10 rounded-xl cursor-pointer whitespace-nowrap shrink-0">
                 Labels &amp; Receipts
               </TabsTrigger>
             </TabsList>

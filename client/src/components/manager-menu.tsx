@@ -863,7 +863,7 @@ export function ManagerMenu({ dashboard = false }: { dashboard?: boolean }) {
 
                   <div>
                     <Label className="flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                      <AlertTriangle className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                       Allergen Warnings
                     </Label>
                     <div className="flex flex-wrap gap-2 mt-2">

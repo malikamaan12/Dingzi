@@ -258,7 +258,7 @@ export function QrNfcScannerModal({
   async function handleStartNfcTap() {
     setErrorMsg(null);
     setNfcListening(true);
-    setStatusMsg('Hold the back of your phone near the Dingzi NFC coaster or table tag…');
+    setStatusMsg('Hold the back of your phone near the dingzi NFC coaster or table tag…');
     const stop = await startNfcTagTapListener(
       payload => {
         void resolveCodeOrPayload(payload);
@@ -280,7 +280,7 @@ export function QrNfcScannerModal({
             <span>{t('Scan QR or Tap NFC')}</span>
           </DialogTitle>
           <DialogDescription>
-            {t('Point your camera at any Dingzi table, curbside bay, menu, or reusable pager coaster.')}
+            {t('Point your camera at any dingzi table, curbside bay, menu, or reusable pager coaster.')}
           </DialogDescription>
         </DialogHeader>
 
@@ -316,7 +316,7 @@ export function QrNfcScannerModal({
                   <Camera className="w-6 h-6" aria-hidden="true" />
                 </div>
                 <p className="text-xs text-white/80 max-w-xs mx-auto">
-                  {statusMsg || t('Tap Start Camera to scan a Dingzi QR code, or tap your phone directly on any NFC coaster.')}
+                  {statusMsg || t('Tap Start Camera to scan a dingzi QR code, or tap your phone directly on any NFC coaster.')}
                 </p>
                 {caps.hasCameraApi && (
                   <Button
@@ -366,9 +366,9 @@ export function QrNfcScannerModal({
                 <span>{nfcListening ? t('Ready for NFC Tap…') : t('Tap NFC Coaster')}</span>
               </Button>
             ) : (
-              <div className="rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 py-2 text-[11px] text-[#57507A] flex items-center gap-2">
-                <Wifi className="w-4 h-4 text-[#4B1FE0] rotate-90 shrink-0" aria-hidden="true" />
-                <span>{t('Tip: Hold the top of your phone near any Dingzi NFC coaster to open instantly.')}</span>
+              <div className="rounded-xl border border-[#E5E2F2] dark:border-border bg-[#F6F5FC] dark:bg-muted px-3 py-2 text-[11px] text-[#57507A] dark:text-muted-foreground flex items-center gap-2">
+                <Wifi className="w-4 h-4 text-[#4B1FE0] dark:text-[#C4B5FD] rotate-90 shrink-0" aria-hidden="true" />
+                <span>{t('Tip: Hold the top of your phone near any dingzi NFC coaster to open instantly.')}</span>
               </div>
             )}
           </div>
@@ -386,7 +386,7 @@ export function QrNfcScannerModal({
                 aria-label={t('Select venue')}
                 value={activeBranchId}
                 onChange={e => setSelectedVenueId(e.target.value)}
-                className="w-full min-h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-base sm:text-sm font-medium text-[#17132E]"
+                className="w-full min-h-11 rounded-xl border border-[#E5E2F2] dark:border-border bg-[#F6F5FC] dark:bg-background px-3 text-base sm:text-sm font-medium text-[#17132E] dark:text-foreground"
               >
                 {venues.map(v => (
                   <option key={v.id} value={v.id}>

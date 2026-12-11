@@ -89,16 +89,18 @@ export default function AdminAnalyticsPage() {
         </p>
       </div>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
         {cards.map(c => (
-          <div key={c.label} className="manager-panel p-5 flex items-start justify-between gap-3">
-            <div>
-              <span className="text-xs font-medium text-muted-foreground">{c.label}</span>
-              <strong className="block text-[28px] leading-tight font-bold tabular-nums mt-1">{c.value}</strong>
-              <span className="text-xs text-muted-foreground mt-1 block">{c.sub}</span>
+          <div key={c.label} className="manager-panel p-4 sm:p-5 flex flex-col justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground leading-snug">{c.label}</span>
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-primary/10 text-primary grid place-items-center shrink-0">
+                <c.icon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
+              </div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary grid place-items-center shrink-0">
-              <c.icon className="w-5 h-5" />
+            <div className="space-y-1 min-w-0">
+              <strong className="block text-xl sm:text-[26px] leading-tight font-bold tabular-nums">{c.value}</strong>
+              <span className="text-xs text-muted-foreground block leading-snug">{c.sub}</span>
             </div>
           </div>
         ))}
@@ -141,7 +143,7 @@ export default function AdminAnalyticsPage() {
                 {hourlyBuckets.map(bucket => {
                   const prep = bucket.avgPrepMins || 0;
                   const pct = Math.max(6, Math.round((prep / maxHourPrep) * 100));
-                  const barTone = prep > 15 ? 'bg-destructive' : prep > 10 ? 'bg-amber-500' : prep > 0 ? 'bg-[#C8FF42]' : 'bg-muted';
+                  const barTone = prep > 15 ? 'bg-destructive' : prep > 10 ? 'bg-[#6236FF]' : prep > 0 ? 'bg-[#C8FF42]' : 'bg-muted';
                   return (
                     <div key={`prep-${bucket.hour}`} className="flex flex-col items-center gap-1 h-full justify-end">
                       <div
@@ -211,7 +213,7 @@ export default function AdminAnalyticsPage() {
                     </div>
                     <div className="flex items-center gap-1.5 font-mono shrink-0">
                       <span className="px-2 py-0.5 rounded bg-muted">QR {tag.qrScans}</span>
-                      <span className="px-2 py-0.5 rounded bg-[#EFEAFF] text-[#4B1FE0] font-bold">
+                      <span className="px-2 py-0.5 rounded bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] font-bold">
                         NFC {tag.nfcTaps}
                       </span>
                     </div>

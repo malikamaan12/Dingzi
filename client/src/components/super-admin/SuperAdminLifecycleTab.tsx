@@ -13,7 +13,6 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
-import { OpenCafeAccount } from '@/components/open-cafe-account';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -165,7 +164,7 @@ export function SuperAdminLifecycleTab({ restaurant }: { restaurant: Restaurant 
               className={
                 onboarding?.completionPct === 100
                   ? 'bg-[#C8FF42] text-[#17132E] hover:bg-[#C8FF42] border-0 font-mono font-extrabold text-sm px-3 py-1'
-                  : 'bg-[#EFEAFF] text-[#4B1FE0] border-0 font-mono font-bold text-sm px-3 py-1'
+                  : 'bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] border-0 font-mono font-bold text-sm px-3 py-1'
               }
               data-testid="badge-onboarding-readiness-pct"
             >
@@ -180,10 +179,9 @@ export function SuperAdminLifecycleTab({ restaurant }: { restaurant: Restaurant 
               data-testid="button-print-venue-setup-sheet"
               className="min-h-11 rounded-xl cursor-pointer gap-1.5"
             >
-              <Printer className="w-4 h-4 text-[#6236FF]" />
+              <Printer className="w-4 h-4 text-primary" />
               <span>{printingSetup ? 'Preparing…' : 'Print QR & Setup Sheet'}</span>
             </Button>
-            <OpenCafeAccount id={restaurant.id} name={restaurant.name} />
           </div>
         </div>
 
@@ -201,7 +199,7 @@ export function SuperAdminLifecycleTab({ restaurant }: { restaurant: Restaurant 
                 <div
                   key={item.id}
                   className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-sm ${
-                    item.done ? 'bg-muted/20' : 'border-amber-500/40 bg-amber-500/5'
+                    item.done ? 'bg-muted/20' : 'border-[#6236FF]/35 bg-[#EFEAFF]/40 dark:bg-[#312959]/45'
                   }`}
                 >
                   {item.done ? (
@@ -313,7 +311,7 @@ export function SuperAdminLifecycleTab({ restaurant }: { restaurant: Restaurant 
                 {isSuspended ? (
                   <PlayCircle className="w-4 h-4 text-[#6236FF]" />
                 ) : (
-                  <PauseCircle className="w-4 h-4 text-amber-600" />
+                  <PauseCircle className="w-4 h-4 text-primary" aria-hidden="true" />
                 )}
                 <span>{isSuspended ? 'Venue Currently Paused' : 'Option B · Pause Venue & Close Active Queue'}</span>
               </strong>

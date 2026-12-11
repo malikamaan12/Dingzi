@@ -6,7 +6,7 @@ import {
   Plus,
   Receipt,
   RotateCcw,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -125,7 +125,7 @@ export function VenueConfigStudio({ value, currency, onChange }: VenueConfigStud
               placeholder="A"
               className="h-11 font-mono uppercase"
             />
-            <span className="text-[11px] text-muted-foreground">Issues `{resolved.pagerTicketPrefix}-001`</span>
+            <span className="text-[11px] text-muted-foreground font-mono">Issues {resolved.pagerTicketPrefix}-001</span>
           </div>
           <div>
             <Label htmlFor="vc-waitlist-prefix">Waitlist Ticket Prefix</Label>
@@ -136,7 +136,7 @@ export function VenueConfigStudio({ value, currency, onChange }: VenueConfigStud
               placeholder="W"
               className="h-11 font-mono uppercase"
             />
-            <span className="text-[11px] text-muted-foreground">Issues `{resolved.waitlistTicketPrefix}-001`</span>
+            <span className="text-[11px] text-muted-foreground font-mono">Issues {resolved.waitlistTicketPrefix}-001</span>
           </div>
           <div>
             <Label htmlFor="vc-pos-prefix">POS Order Prefix</Label>
@@ -147,7 +147,7 @@ export function VenueConfigStudio({ value, currency, onChange }: VenueConfigStud
               placeholder="POS"
               className="h-11 font-mono uppercase"
             />
-            <span className="text-[11px] text-muted-foreground">Issues `{resolved.posOrderPrefix}-...`</span>
+            <span className="text-[11px] text-muted-foreground font-mono">Issues {resolved.posOrderPrefix}-...</span>
           </div>
         </div>
 
@@ -505,7 +505,7 @@ export function VenueConfigStudio({ value, currency, onChange }: VenueConfigStud
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-primary" />
+              <SlidersHorizontal className="w-5 h-5 text-primary" aria-hidden="true" />
               <span>Storefront Copy, Discovery Wheel &amp; Translations</span>
             </h2>
             <p className="text-xs text-muted-foreground">
@@ -626,7 +626,7 @@ export function VenueConfigStudio({ value, currency, onChange }: VenueConfigStud
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <Label htmlFor="vc-waitlist-ready-en">Table Ready Message (EN · supports `{'{mins}'}`)</Label>
+            <Label htmlFor="vc-waitlist-ready-en">Table Ready Message (EN · supports {'{mins}'})</Label>
             <Input
               id="vc-waitlist-ready-en"
               value={value.waitlistReadySubtitle ?? DEFAULT_VENUE_CONFIG.waitlistReadySubtitle}
@@ -635,7 +635,7 @@ export function VenueConfigStudio({ value, currency, onChange }: VenueConfigStud
             />
           </div>
           <div>
-            <Label htmlFor="vc-waitlist-ready-ar">Table Ready Message (AR · supports `{'{mins}'}`)</Label>
+            <Label htmlFor="vc-waitlist-ready-ar">Table Ready Message (AR · supports {'{mins}'})</Label>
             <Input
               id="vc-waitlist-ready-ar"
               dir="rtl"

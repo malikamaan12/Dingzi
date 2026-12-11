@@ -198,7 +198,7 @@ function HomeDirectoryContent() {
         className="sticky top-0 z-30 border-b border-[#E5E2F2] bg-white/95 backdrop-blur-md"
       >
         <div className="mx-auto max-w-5xl flex items-center justify-between gap-2 px-3.5 sm:px-6 h-16">
-          <Link href="/" className="flex items-center min-w-0 shrink-0 cursor-pointer" aria-label="dingzi home">
+          <Link href="/" className="flex items-center min-h-11 min-w-0 shrink-0 cursor-pointer" aria-label="dingzi home">
             <DingziWordmark tone="light" size={30} className="!p-0 !gap-2 [&_span.text-2xl]:text-xl sm:[&_span.text-2xl]:text-2xl" />
           </Link>
 
@@ -368,11 +368,11 @@ function HomeDirectoryContent() {
                           cafe.cuisineTypeAr,
                         )}
                       </p>
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <div className="flex items-center gap-1.5 pt-1 overflow-x-auto no-scrollbar">
                         {capabilities.map(cap => (
                           <span
                             key={cap}
-                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F6F5FC] border border-[#E5E2F2]/80 text-[11px] font-medium text-[#57507A]"
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F6F5FC] border border-[#E5E2F2]/80 text-[11px] font-medium text-[#57507A] whitespace-nowrap shrink-0"
                           >
                             {cap}
                           </span>

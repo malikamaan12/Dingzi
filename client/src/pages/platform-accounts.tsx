@@ -251,8 +251,8 @@ export default function PlatformAccounts() {
       {tenantList.length > 0 && (
         <section className="manager-panel p-5 space-y-4" data-testid="panel-super-tenants">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-bold text-lg flex items-center gap-2">
-              <Network className="w-5 h-5 text-[#6236FF]" />
+            <h2 className="font-bold text-lg flex items-start gap-2">
+              <Network className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
               <span>Tenant Organizations &amp; Branch Quotas ({tenantList.length})</span>
             </h2>
           </div>
@@ -265,10 +265,10 @@ export default function PlatformAccounts() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="text-sm flex items-center gap-1.5">
-                          <Building2 className="w-4 h-4 text-[#6236FF]" />
+                          <Building2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                           <span>{tenant.name}</span>
                         </strong>
-                        <Badge variant={tenant.status === 'active' ? 'outline' : 'destructive'}>
+                        <Badge variant={tenant.status === 'active' ? 'outline' : 'destructive'} className="capitalize">
                           {tenant.status}
                         </Badge>
                       </div>

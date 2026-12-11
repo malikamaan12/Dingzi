@@ -256,7 +256,7 @@ export function MenuCsvImportDialog({
             <div className="space-y-3 rounded-2xl border p-4 bg-card" data-testid="csv-import-preview">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border-0 font-mono">
+                  <Badge className="bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] border-0 font-mono">
                     <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
                     {parsed.rows.length} Valid Items
                   </Badge>
@@ -271,7 +271,7 @@ export function MenuCsvImportDialog({
                   )}
                 </div>
                 {parsed.rows.length > 250 && (
-                  <span className="text-xs text-amber-600 font-semibold">
+                  <span className="text-xs text-[#4B1FE0] dark:text-[#C4B5FD] font-semibold">
                     First 250 rows will be imported in this batch.
                   </span>
                 )}

@@ -517,7 +517,7 @@ export default function AdminQRCode() {
                               <QrCode className="w-3 h-3" />
                               {tag.qrScans}
                             </span>
-                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFEAFF] text-[#4B1FE0] font-bold">
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] font-bold">
                               <Wifi className="w-3 h-3 rotate-90" />
                               {tag.nfcTaps}
                             </span>

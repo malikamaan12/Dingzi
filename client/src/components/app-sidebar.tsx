@@ -240,7 +240,11 @@ export function AppSidebar({ user }: AppSidebarProps) {
 
   const filteredAdminItems = adminMenuItems.filter(item => {
     if (item.url === '/admin/portfolio') {
-      return effectiveRole === 'tenant_owner' || effectiveRole === 'super_admin' || hasMultiBranchAccess;
+      return (
+        effectiveRole === 'tenant_owner' ||
+        effectiveRole === 'super_admin' ||
+        (effectiveRole === 'branch_manager' && hasMultiBranchAccess)
+      );
     }
     if (effectiveRole === 'host_cashier') {
       if (item.url === '/admin/tables' && user?.capabilities?.canManageTables === false) return false;

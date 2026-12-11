@@ -866,7 +866,7 @@ export default function AdminFrontDeskPage() {
                         </Badge>
                       )}
                       {entry.guestResponse === 'on_my_way' && (
-                        <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border-0 font-bold">
+                        <Badge className="bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] border-0 font-bold">
                           On Their Way
                         </Badge>
                       )}
@@ -926,7 +926,7 @@ export default function AdminFrontDeskPage() {
                           {res.partySize} {res.partySize === 1 ? 'guest' : 'guests'}
                         </Badge>
                         {res.status === 'seated' && (
-                          <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border-0">Seated</Badge>
+                          <Badge className="bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] border-0">Seated</Badge>
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground inline-flex items-center gap-1 font-mono">

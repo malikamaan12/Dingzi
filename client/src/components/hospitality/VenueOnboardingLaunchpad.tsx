@@ -8,7 +8,7 @@ import {
   Monitor,
   Palette,
   Printer,
-  Sparkles,
+  Rocket,
   UtensilsCrossed,
   Volume2,
   X,
@@ -149,7 +149,7 @@ export function VenueOnboardingLaunchpad({
       >
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C8FF42] text-[#17132E] text-xs font-bold shrink-0">
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Launchpad · {completionPct}%</span>
           </span>
           <p className="text-xs sm:text-sm text-white/90 font-medium">
@@ -192,7 +192,7 @@ export function VenueOnboardingLaunchpad({
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C8FF42] text-[#17132E] text-xs font-extrabold">
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Day-1 Go-Live Launchpad</span>
             </span>
             <span className="font-mono text-xs text-white/75">

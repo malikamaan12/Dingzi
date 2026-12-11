@@ -261,25 +261,25 @@ export default function SuperAdminRestaurantDetail() {
       </div>
 
       <Tabs defaultValue={initialTab} className="w-full space-y-5">
-        <TabsList className="flex flex-wrap h-auto gap-1 p-1.5 rounded-2xl">
-          <TabsTrigger value="lifecycle" data-testid="tab-lifecycle" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <ShieldAlert className="h-4 w-4" />
+        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar h-auto gap-1 p-1.5 rounded-2xl max-w-full w-fit justify-start">
+          <TabsTrigger value="lifecycle" data-testid="tab-lifecycle" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
             <span>Onboarding &amp; Offboarding</span>
           </TabsTrigger>
-          <TabsTrigger value="profile" data-testid="tab-profile" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <Building2 className="h-4 w-4" />
+          <TabsTrigger value="profile" data-testid="tab-profile" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <Building2 className="h-4 w-4 shrink-0" />
             <span>Profile &amp; Cover</span>
           </TabsTrigger>
-          <TabsTrigger value="menu" data-testid="tab-menu" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <UtensilsCrossed className="h-4 w-4" />
+          <TabsTrigger value="menu" data-testid="tab-menu" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <UtensilsCrossed className="h-4 w-4 shrink-0" />
             <span>Menu &amp; Categories</span>
           </TabsTrigger>
-          <TabsTrigger value="qr" data-testid="tab-qr" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <QrCode className="h-4 w-4" />
+          <TabsTrigger value="qr" data-testid="tab-qr" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <QrCode className="h-4 w-4 shrink-0" />
             <span>Menu QR</span>
           </TabsTrigger>
-          <TabsTrigger value="access" data-testid="tab-access" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <Key className="h-4 w-4" />
+          <TabsTrigger value="access" data-testid="tab-access" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <Key className="h-4 w-4 shrink-0" />
             <span>Owner Access</span>
           </TabsTrigger>
         </TabsList>
@@ -447,7 +447,7 @@ export default function SuperAdminRestaurantDetail() {
               <CardTitle>Primary Owner Account &amp; Password Reset</CardTitle>
               <CardDescription>
                 View the assigned owner login or issue a fresh password. For multi-branch roles and Station PINs, open{' '}
-                <Link href="/super-admin/accounts" className="text-[#4B1FE0] font-semibold underline">
+                <Link href="/super-admin/accounts" className="text-[#4B1FE0] dark:text-[#C4B5FD] font-semibold underline">
                   Accounts &amp; Roles
                 </Link>
                 .

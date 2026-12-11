@@ -273,7 +273,7 @@ export function SaasBillingPanel() {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <strong className="text-base">{t.name}</strong>
-                  <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] uppercase text-[11px]">
+                  <Badge className="bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C4B5FD] border border-[#E5E2F2] dark:border-[#6236FF]/35 capitalize text-[11px]">
                     {t.planTier} · {t.billingCycle}
                   </Badge>
                   <Badge

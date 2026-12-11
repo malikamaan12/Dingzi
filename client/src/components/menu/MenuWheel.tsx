@@ -81,12 +81,12 @@ export default function MenuWheel({ items, theme, motionEnabled, scope, maxSlots
             const slot = currentItems.get(snapshot.id) || snapshot;
             const angle = (i + .5) * 360 / slots.length;
             const radians = (angle - 90) * Math.PI / 180;
-            const x = 160 + 103 * Math.cos(radians);
-            const y = 160 + 103 * Math.sin(radians);
+            const x = 160 + 109 * Math.cos(radians);
+            const y = 160 + 109 * Math.sin(radians);
             return <g key={slot.id} data-menu-id={slot.id} data-menu-name={slot.name} data-slot={i} className={resultId === slot.id ? 'is-winner' : ''}>
               {slots.length === 1 ? <circle className="menu-wheel-sector" cx="160" cy="160" r="151" fill={COLORS[i]}/> : <path className="menu-wheel-sector" d={sectorPath(i, slots.length)} fill={COLORS[i]}/>}
-              <foreignObject x={x - 42} y={y - 40} width="84" height="80" className="menu-wheel-label" style={{ transform: `rotate(${-rotation}deg)`, transformOrigin: `${x}px ${y}px` }}>
-                <div className="menu-wheel-food" dir={dir}>{slot.imageUrl ? <img src={slot.imageUrl} alt=""/> : <span><Coffee size={24}/></span>}<strong>{itemText(slot)}</strong></div>
+              <foreignObject x={x - 37} y={y - 34} width="74" height="68" className="menu-wheel-label" style={{ transform: `rotate(${-rotation}deg)`, transformOrigin: `${x}px ${y}px` }}>
+                <div className="menu-wheel-food" dir={dir}>{slot.imageUrl ? <img src={slot.imageUrl} alt=""/> : <span><Coffee size={20}/></span>}<strong>{itemText(slot)}</strong></div>
               </foreignObject>
             </g>;
           })}</svg>

@@ -20,8 +20,8 @@ import {
   Palette,
   QrCode,
   Receipt,
+  Rocket,
   Settings,
-  Sparkles,
   Store,
   Truck,
   UserCog,
@@ -401,7 +401,7 @@ export default function AdminDashboard() {
                 data-testid="button-reopen-onboarding-guide"
                 className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs sm:text-sm"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#6236FF] dark:text-[#C8FF42]" />
+                <Rocket className="w-3.5 h-3.5 text-[#6236FF] dark:text-[#C8FF42]" aria-hidden="true" />
                 <span>Launch Guide</span>
               </Button>
             )}
@@ -429,14 +429,14 @@ export default function AdminDashboard() {
         aria-label="Live branch operations pulse"
         role="status"
         aria-live="polite"
-        className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
+        className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
       >
         {pulseCards.map(card => {
           const Icon = card.icon;
           return (
             <Link key={card.title} href={card.href}>
               <article
-                className={`manager-panel p-5 h-full flex items-start justify-between gap-3 transition-all duration-150 hover:border-primary/35 hover:shadow-sm cursor-pointer ${
+                className={`manager-panel p-4 sm:p-5 h-full flex flex-col justify-between gap-2 transition-all duration-150 hover:border-primary/35 hover:shadow-sm cursor-pointer ${
                   card.readySignal
                     ? 'border-[#C8FF42]/70 dark:border-[#C8FF42]/50'
                     : card.overdueSignal
@@ -444,23 +444,25 @@ export default function AdminDashboard() {
                       : ''
                 }`}
               >
-                <div className="space-y-1.5 min-w-0">
-                  <span className="text-xs font-medium text-muted-foreground block">{card.title}</span>
-                  <strong className="text-2xl sm:text-[28px] leading-none font-bold font-mono tracking-tight block truncate">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground leading-snug">{card.title}</span>
+                  <div
+                    className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl grid place-items-center shrink-0 ${
+                      card.readySignal
+                        ? 'bg-[#C8FF42] text-[#17132E]'
+                        : card.overdueSignal
+                          ? 'bg-[#FF4D6D]/12 text-[#FF4D6D]'
+                          : 'bg-accent text-accent-foreground dark:bg-[#6236FF]/20 dark:text-[#C4B5FD]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
+                  </div>
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <strong className="text-xl sm:text-[26px] leading-tight font-bold font-mono tracking-tight tabular-nums block">
                     {card.value}
                   </strong>
-                  <span className="text-xs text-muted-foreground block pt-0.5">{card.sub}</span>
-                </div>
-                <div
-                  className={`w-10 h-10 rounded-xl grid place-items-center shrink-0 ${
-                    card.readySignal
-                      ? 'bg-[#C8FF42] text-[#17132E]'
-                      : card.overdueSignal
-                        ? 'bg-[#FF4D6D]/12 text-[#FF4D6D]'
-                        : 'bg-accent text-accent-foreground dark:bg-[#6236FF]/20 dark:text-[#C4B5FD]'
-                  }`}
-                >
-                  <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+                  <span className="text-xs text-muted-foreground block leading-snug">{card.sub}</span>
                 </div>
               </article>
             </Link>
@@ -665,7 +667,7 @@ export default function AdminDashboard() {
             <div className="manager-panel p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-primary" aria-hidden="true" />
+                  <Rocket className="w-4 h-4 text-primary" aria-hidden="true" />
                   <h2 className="font-bold text-base">Branch Launch Readiness</h2>
                 </div>
                 <span className="font-mono text-xs font-semibold px-2.5 py-1 rounded-full bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/20 dark:text-[#C4B5FD]">

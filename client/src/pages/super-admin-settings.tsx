@@ -70,17 +70,17 @@ export default function SuperAdminSettingsPage() {
       className="space-y-6 max-w-5xl"
       data-testid="page-super-admin-settings"
     >
-      <div className="manager-section-heading pb-4 border-b border-border">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-border">
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight flex items-center gap-2.5">
-            <SlidersHorizontal className="w-6 h-6 text-primary" />
+            <SlidersHorizontal className="w-6 h-6 text-primary shrink-0" aria-hidden="true" />
             <span>Platform CMS &amp; Provisioning Defaults</span>
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Control all bilingual public directory headlines, pager lookup copy, staff login messaging, and new-tenant provisioning defaults from the backend.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -108,11 +108,11 @@ export default function SuperAdminSettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold flex items-center gap-2">
-              <Globe className="w-5 h-5 text-primary" />
-              <span>Public Directory (`/`) Bilingual Copy</span>
+              <Globe className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
+              <span>Public Directory Bilingual Copy</span>
             </h2>
             <p className="text-xs text-muted-foreground">
-              Shown on the public venue discovery homepage in English and Arabic (`dir="rtl"`).
+              Shown on the public venue discovery homepage in English and Arabic (RTL).
             </p>
           </div>
           <label className="flex items-center gap-2.5 text-sm font-medium cursor-pointer">
@@ -120,7 +120,7 @@ export default function SuperAdminSettingsPage() {
               checked={draft.showStaffSignInLinkOnDirectory}
               onCheckedChange={showStaffSignInLinkOnDirectory => update({ showStaffSignInLinkOnDirectory })}
             />
-            <span>Show Staff Console Link on `/`</span>
+            <span>Show Staff Console Link on Directory</span>
           </label>
         </div>
 
@@ -295,8 +295,8 @@ export default function SuperAdminSettingsPage() {
       <section className="manager-panel p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <KeyRound className="w-5 h-5 text-primary" />
-            <span>Staff &amp; Reception Sign-In Portal (`/login`)</span>
+            <KeyRound className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
+            <span>Staff &amp; Reception Sign-In Portal (/login)</span>
           </h2>
           <p className="text-xs text-muted-foreground">
             Customize the welcome headline, subtitle, and support instructions shown to Tenant Admins and Reception/Prep staff.

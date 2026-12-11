@@ -904,7 +904,7 @@ export default function AdminOrdersPage() {
                       key={p.id}
                       type="button"
                       onClick={() => setPosPromoCode(prev => (prev === p.code ? '' : p.code))}
-                      className={`min-h-8 px-2.5 rounded-full text-[11px] font-mono font-bold border cursor-pointer ${
+                      className={`min-h-10 px-3 rounded-full text-xs font-mono font-bold border cursor-pointer ${
                         posPromoCode === p.code
                           ? 'bg-[#6236FF] text-white border-[#6236FF]'
                           : 'bg-muted/40 text-foreground border-border'

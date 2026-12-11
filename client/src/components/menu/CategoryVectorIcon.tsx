@@ -4,10 +4,10 @@ import {
   Flame,
   GlassWater,
   IceCreamCone,
+  LayoutGrid,
   Leaf,
   Pizza,
   Sandwich,
-  Sparkles,
   UtensilsCrossed,
 } from 'lucide-react';
 
@@ -31,6 +31,6 @@ export function CategoryVectorIcon({
   if (/juice|fruit|mocktail|water|refresh/.test(name)) return <GlassWater size={size} className={className} aria-hidden="true" />;
   if (/coffee|tea|karak|espresso/.test(name)) return <Coffee size={size} className={className} aria-hidden="true" />;
   if (/potato|fries|nugget|corn|popcorn/.test(name)) return <Flame size={size} className={className} aria-hidden="true" />;
-  if (/all|special|extra/.test(name)) return <Sparkles size={size} className={className} aria-hidden="true" />;
+  if (/all|special|extra/.test(name)) return <LayoutGrid size={size} className={className} aria-hidden="true" />;
   return <UtensilsCrossed size={size} className={className} aria-hidden="true" />;
 }

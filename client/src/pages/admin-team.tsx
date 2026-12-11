@@ -305,7 +305,7 @@ export default function AdminTeamPage() {
       </div>
 
       {tenantBranches.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="hidden md:flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground font-semibold me-1">Active Branch:</span>
           {tenantBranches.map(b => {
             const isCurrent = user?.cafeContext?.id === b.id;

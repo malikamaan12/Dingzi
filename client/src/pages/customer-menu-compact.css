@@ -81,7 +81,7 @@
 .guest-filter-scroll>label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:600;color:hsl(var(--foreground)/.75);min-width:0}
 .guest-compact-filters select{min-height:44px;max-width:100%;width:100%;padding:9px 10px;border-radius:11px;font-size:16px}
 .guest-compact-filters .guest-panel-motion{min-height:44px;padding:7px 0;font-size:11px;max-width:100%;text-align:start}
-.guest-compact-filters .guest-panel-actions{flex-shrink:0;padding:12px 18px max(14px,env(safe-area-inset-bottom));border-top:1px solid hsl(var(--primary)/.1);background:#ffffffe8;gap:8px;flex-wrap:nowrap}
+.guest-compact-filters .guest-panel-actions{flex-shrink:0;padding:12px 18px max(14px,env(safe-area-inset-bottom));border-top:1px solid #E5E2F2;background:#FFFFFF;gap:8px;flex-wrap:nowrap}
 .guest-compact-filters .guest-panel-actions button{min-height:44px;padding:9px 12px;font-size:12px;border-radius:12px;line-height:1.4}
 .guest-compact-filters.guest-filter-panel>button:last-child,.guest-compact-wheel.menu-wheel-dialog>button:last-child{top:8px;right:9px;left:auto;min-width:44px;min-height:44px;z-index:4;background:#ffffffb8;opacity:1}
 .guest-compact-filters.guest-filter-panel[dir=rtl]>button:last-child,.guest-compact-wheel.menu-wheel-dialog[dir=rtl]>button:last-child{right:auto;left:9px}
@@ -101,7 +101,7 @@
 .guest-compact-wheel .menu-wheel-shortlist button{min-height:48px;gap:6px;padding:6px;border-radius:11px;text-align:start}
 .guest-compact-wheel .menu-wheel-shortlist strong{min-width:0;font-size:10px;overflow-wrap:anywhere}
 .guest-compact-wheel .menu-wheel-shortlist img,.guest-compact-wheel .menu-wheel-shortlist button>span{width:28px;height:28px;border-radius:8px}
-.menu-wheel-footer{flex-shrink:0;padding:12px 18px max(14px,env(safe-area-inset-bottom));border-top:1px solid hsl(var(--primary)/.1);background:#ffffffe8}
+.menu-wheel-footer{flex-shrink:0;padding:12px 18px max(14px,env(safe-area-inset-bottom));border-top:1px solid #E5E2F2;background:#FFFFFF}
 .guest-compact-wheel .menu-wheel-actions{gap:8px}
 .guest-compact-wheel .menu-wheel-actions button{min-height:44px;border-radius:12px;font-size:12px;padding:9px 12px;min-width:0;line-height:1.4}
 .guest-compact-wheel .menu-wheel-spin{white-space:normal}
@@ -125,3 +125,4 @@
 .guest-compact-detail.guest-glass-detail[data-state=closed],.guest-compact-filters.guest-filter-panel[data-state=closed],.guest-compact-wheel.menu-wheel-dialog[data-state=closed]{animation:guest-compact-out .12s ease-in both}
 @keyframes guest-compact-in{from{opacity:0}to{opacity:1}}
 @keyframes guest-compact-out{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){.guest-compact-detail,.guest-compact-filters,.guest-compact-wheel{animation:none!important;transition:none!important}}

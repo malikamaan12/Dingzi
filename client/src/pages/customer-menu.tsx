@@ -6,6 +6,8 @@ import {
   ArrowUpRight,
   Clock3,
   Coffee,
+  Dices,
+  Flame,
   Heart,
   Leaf,
   MapPin,
@@ -14,7 +16,6 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from 'lucide-react';
 import GuestHospitalityBar from '@/components/hospitality/GuestHospitalityBar';
@@ -617,7 +618,7 @@ function CustomerMenuContent() {
                         : 'border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] hover:bg-[#EFEAFF] hover:border-[#CBC5E8]'
                     }`}
                   >
-                    <Sparkles className={`w-3.5 h-3.5 shrink-0 ${filter === 'specials' ? 'text-[#C8FF42]' : 'text-[#6236FF]'}`} aria-hidden="true" />
+                    <Flame className={`w-3.5 h-3.5 shrink-0 ${filter === 'specials' ? 'text-[#C8FF42]' : 'text-[#6236FF]'}`} aria-hidden="true" />
                     <span>{t("Today's specials")}</span>
                   </button>
                 )}
@@ -645,7 +646,7 @@ function CustomerMenuContent() {
                     disabled={!filtered.length || hasMenuError}
                     className="inline-flex items-center gap-1.5 px-3.5 min-h-10 shrink-0 snap-start whitespace-nowrap rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E] text-xs font-semibold hover:bg-[#EFEAFF] hover:border-[#CBC5E8] transition-colors cursor-pointer disabled:opacity-40"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
+                    <Dices className="w-3.5 h-3.5 text-[#6236FF] shrink-0" aria-hidden="true" />
                     <span>{t("Can't decide?")}</span>
                   </button>
                 )}
@@ -696,7 +697,7 @@ function CustomerMenuContent() {
                                     <div className="guest-item-badges">
                                       {item.specialDate === today && (
                                         <span>
-                                          <Sparkles size={11} />
+                                          <Flame size={11} aria-hidden="true" />
                                           {t('Today only')}
                                         </span>
                                       )}

@@ -80,7 +80,7 @@ export default function CafeSettings() {
       </div>
 
       {(user?.role !== 'super_admin' || platformAccount) && (
-        <Card className="rounded-3xl">
+        <Card className="rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
               <KeyRound className="w-5 h-5 text-primary" />
@@ -139,7 +139,7 @@ export default function CafeSettings() {
       )}
 
       {!platformAccount && user?.role === 'super_admin' && user.cafeContext && (
-        <Card className="rounded-3xl">
+        <Card className="rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
               <UserCheck className="w-5 h-5 text-primary" />
@@ -159,7 +159,7 @@ export default function CafeSettings() {
 
       {!platformAccount && (
         <>
-          <Card className="rounded-3xl">
+          <Card className="rounded-2xl">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-lg">
                 <Download className="w-5 h-5 text-primary" />
@@ -168,7 +168,7 @@ export default function CafeSettings() {
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                Download your complete Dingzi branch configuration (profile, categories, menu items, variants, modifiers, dining zones, tables, curbside bays, aggregator links, and QR/NFC smart tags) as portable JSON. Payment secrets and passwords are never included.
+                Download your complete dingzi branch configuration (profile, categories, menu items, variants, modifiers, dining zones, tables, curbside bays, aggregator links, and QR/NFC smart tags) as portable JSON. Payment secrets and passwords are never included.
               </p>
               <Button
                 variant="outline"
@@ -182,7 +182,7 @@ export default function CafeSettings() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-3xl border-destructive/25">
+          <Card className="rounded-2xl border-destructive/25">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-lg text-destructive">
                 <ShieldAlert className="w-5 h-5" />

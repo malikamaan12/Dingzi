@@ -286,21 +286,21 @@ export default function AdminDeliveryAndCommercePage() {
       </div>
 
       <Tabs defaultValue="commerce" className="space-y-5">
-        <TabsList className="flex flex-wrap h-auto gap-1 p-1 rounded-2xl w-fit">
-          <TabsTrigger value="commerce" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <CreditCard className="w-4 h-4" />
+        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar h-auto gap-1 p-1 rounded-2xl max-w-full w-fit justify-start">
+          <TabsTrigger value="commerce" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <CreditCard className="w-4 h-4 shrink-0" />
             <span>Ordering &amp; Booking</span>
           </TabsTrigger>
-          <TabsTrigger value="payments" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <KeyRound className="w-4 h-4" />
+          <TabsTrigger value="payments" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <KeyRound className="w-4 h-4 shrink-0" />
             <span>Payments Vault</span>
           </TabsTrigger>
-          <TabsTrigger value="aggregators" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <Truck className="w-4 h-4" />
+          <TabsTrigger value="aggregators" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <Truck className="w-4 h-4 shrink-0" />
             <span>Delivery Apps ({aggregators.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="pos" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <Webhook className="w-4 h-4" />
+          <TabsTrigger value="pos" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <Webhook className="w-4 h-4 shrink-0" />
             <span>POS Auto-Sync</span>
           </TabsTrigger>
         </TabsList>
@@ -315,9 +315,9 @@ export default function AdminDeliveryAndCommercePage() {
             className="manager-panel p-4 sm:p-6 space-y-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-bold text-lg flex items-center gap-2">
-                <CreditCard className="w-5 h-5 text-primary" />
-                Branch Commerce, Booking Rules &amp; Feature Toggles
+              <h2 className="font-bold text-lg flex items-start gap-2">
+                <CreditCard className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                <span>Branch Commerce, Booking Rules &amp; Feature Toggles</span>
               </h2>
               <Button type="submit" className="w-full sm:w-auto min-h-11 rounded-xl cursor-pointer gap-2" disabled={saveCommerce.isPending}>
                 <Save className="w-4 h-4" />

@@ -172,7 +172,7 @@ export function NfcEncodeDialog({ target, onClose }: Props) {
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
                     : statusTone === 'error'
                       ? 'bg-destructive/10 border-destructive/30 text-destructive'
-                      : 'bg-[#EFEAFF] border-[#6236FF]/30 text-[#4B1FE0]'
+                      : 'bg-[#EFEAFF] border-[#6236FF]/30 text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C4B5FD]'
                 }`}
               >
                 <Wifi className={`w-4 h-4 shrink-0 mt-0.5 rotate-90 ${writing ? 'motion-safe:animate-pulse' : ''}`} />

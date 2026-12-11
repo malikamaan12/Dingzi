@@ -162,7 +162,7 @@ export function PromoCodesStudioDialog({ open, onOpenChange, currency }: Props) 
                 key={p.code}
                 type="button"
                 onClick={() => applyQuickPreset(p)}
-                className="min-h-9 px-3 rounded-full border border-[#E5E2F2] bg-[#F6F5FC] hover:bg-[#EFEAFF] text-[#4B1FE0] font-mono font-bold cursor-pointer"
+                className="min-h-10 px-3 rounded-full border border-[#E5E2F2] dark:border-border bg-[#F6F5FC] dark:bg-muted hover:bg-[#EFEAFF] dark:hover:bg-[#312959] text-[#4B1FE0] dark:text-[#C4B5FD] font-mono font-bold cursor-pointer"
               >
                 {p.code}
               </button>
@@ -352,7 +352,7 @@ export function PromoCodesStudioDialog({ open, onOpenChange, currency }: Props) 
                       <span className="px-2.5 py-1 rounded-lg bg-[#17132E] text-[#C8FF42] font-mono text-xs font-black">
                         {p.code}
                       </span>
-                      <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border-0 font-mono font-bold gap-1">
+                      <Badge className="bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] border-0 font-mono font-bold gap-1">
                         <Percent className="w-3 h-3" />
                         {p.discountType === 'percentage'
                           ? `${Number(p.discountValue)}% OFF`

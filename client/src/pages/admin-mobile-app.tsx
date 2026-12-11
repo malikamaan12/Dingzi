@@ -76,7 +76,7 @@ export default function AdminMobileAppPage() {
         <div className="manager-panel p-5">
           <span className="text-xs uppercase font-semibold text-muted-foreground">Current Runtime</span>
           <strong className="block text-2xl font-black mt-1">
-            {caps.isNativeApp ? `Native (${caps.nativePlatform})` : caps.isStandalonePwa ? 'Installed PWA' : 'Mobile / Web Browser'}
+            {caps.isNativeApp ? `Native (${caps.nativePlatform})` : caps.isStandalonePwa ? 'Installed PWA' : 'Web Browser'}
           </strong>
           <span className="text-xs text-muted-foreground mt-1 block">
             {caps.serviceWorkerSupported ? 'Service Worker Active' : 'Standard Web'}
@@ -147,17 +147,17 @@ export default function AdminMobileAppPage() {
         </h2>
         <div className="grid md:grid-cols-2 gap-4 text-sm">
           <div className="rounded-2xl border p-4 space-y-1.5">
-            <div className="flex items-center justify-between">
-              <strong>1. Encrypted VAPID Web Push (`sw.js`)</strong>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>1. Encrypted VAPID Web Push (sw.js)</strong>
               <Badge variant="secondary">Android · Desktop · iOS 16.4+ PWA</Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Sends RFC 8291 `Urgency: high` push frames that wake the OS lock screen with sound, vibration pattern, and interactive Open/Stop buttons even if the browser tab is closed.
+              Sends RFC 8291 high-urgency push frames that wake the OS lock screen with sound, vibration pattern, and interactive Open/Stop buttons even if the browser tab is closed.
             </p>
           </div>
 
           <div className="rounded-2xl border p-4 space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <strong>2. Lock-Screen Audio Keep-Alive + MediaSession</strong>
               <Badge variant="secondary">iOS Safari QR Scan (Zero Install)</Badge>
             </div>
@@ -167,7 +167,7 @@ export default function AdminMobileAppPage() {
           </div>
 
           <div className="rounded-2xl border p-4 space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <strong>3. Screen Wake Lock + Vibration Cadence</strong>
               <Badge variant="secondary">Counter &amp; Table Phones</Badge>
             </div>
@@ -177,12 +177,12 @@ export default function AdminMobileAppPage() {
           </div>
 
           <div className="rounded-2xl border p-4 space-y-1.5">
-            <div className="flex items-center justify-between">
-              <strong>4. Native Capacitor App (`com.dingzi.app`)</strong>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>4. Native Capacitor App (com.dingzi.app)</strong>
               <Badge variant="secondary">Google Play &amp; Apple App Store</Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Ships the identical Dingzi React bundle inside Capacitor iOS &amp; Android shells with Android `pager_critical_alarm` channels and iOS Time-Sensitive APNs alerts.
+              Ships the identical dingzi React bundle inside Capacitor iOS &amp; Android shells with dedicated Android critical alarm channels and iOS Time-Sensitive APNs alerts.
             </p>
           </div>
         </div>

@@ -197,7 +197,7 @@ export function StaffMemberEditorDialog({
                       setCapabilities({});
                     }}
                     className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
-                      staffRole === r ? 'border-[#6236FF] bg-[#EFEAFF] text-[#17132E]' : 'border-border bg-card'
+                      staffRole === r ? 'border-[#6236FF] bg-[#EFEAFF] text-[#17132E] dark:bg-[#312959] dark:text-white' : 'border-border bg-card'
                     }`}
                   >
                     <strong className="block font-bold">{STAFF_ROLE_META[r].label}</strong>

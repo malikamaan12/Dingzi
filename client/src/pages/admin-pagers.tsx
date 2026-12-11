@@ -341,10 +341,10 @@ export default function AdminPagersPage() {
           role="status"
           aria-live="polite"
           data-testid="banner-undo-last-bump"
-          className="rounded-2xl border-2 border-[#6236FF]/35 bg-[#EFEAFF] text-[#17132E] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+          className="rounded-2xl border-2 border-[#6236FF]/35 bg-[#EFEAFF] text-[#17132E] dark:bg-[#2A224F] dark:text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm"
         >
           <div className="flex items-center gap-2.5 text-sm">
-            <RotateCcw className="w-4 h-4 text-[#4B1FE0] shrink-0" aria-hidden="true" />
+            <RotateCcw className="w-4 h-4 text-[#4B1FE0] dark:text-[#C8FF42] shrink-0" aria-hidden="true" />
             <span>
               Ticket <strong className="font-mono font-black">{visibleLastBump.ticketCode}</strong> marked{' '}
               <strong className="uppercase">{visibleLastBump.action.replace('_', '-')}</strong>.
@@ -372,7 +372,7 @@ export default function AdminPagersPage() {
               type="button"
               aria-label="Dismiss undo notice"
               onClick={() => setLastBump(null)}
-              className="w-11 h-11 rounded-xl border border-[#4B1FE0]/20 hover:bg-white/70 grid place-items-center text-[#4B1FE0] cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl border border-[#4B1FE0]/20 dark:border-white/20 hover:bg-white/70 dark:hover:bg-white/10 grid place-items-center text-[#4B1FE0] dark:text-white cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -383,7 +383,7 @@ export default function AdminPagersPage() {
       {kioskMode && (
         <section className="rounded-3xl bg-[#17132E] text-white p-8 text-center space-y-5 shadow-2xl border-2 border-[#241E42]">
           <p className="text-xs uppercase tracking-[0.25em] text-[#C8FF42] font-extrabold">
-            Dingzi · Counter Virtual Pager Kiosk
+            dingzi · Counter Virtual Pager Kiosk
           </p>
           {issuedQrTicket || activeTickets[activeTickets.length - 1] ? (
             (() => {
@@ -498,7 +498,7 @@ export default function AdminPagersPage() {
                 value={invoiceNumber}
                 onChange={e => setInvoiceNumber(e.target.value)}
                 placeholder="e.g. INV-2048"
-                className="h-10 mt-1 rounded-xl font-mono uppercase"
+                className="h-10 mt-1 rounded-xl font-mono uppercase placeholder:normal-case"
                 required
                 data-testid="input-pos-invoice"
               />
@@ -589,7 +589,7 @@ export default function AdminPagersPage() {
                       {(ticket.recalledCount || 0) > 0 && (
                         <Badge
                           data-testid={`badge-recalled-${ticket.ticketCode}`}
-                          className="bg-[#EFEAFF] text-[#4B1FE0] hover:bg-[#EFEAFF] border border-[#6236FF]/30 font-semibold inline-flex items-center gap-1"
+                          className="bg-[#EFEAFF] text-[#4B1FE0] hover:bg-[#EFEAFF] dark:bg-[#312959] dark:text-[#C4B5FD] dark:hover:bg-[#312959] border border-[#6236FF]/30 font-semibold inline-flex items-center gap-1"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Recalled</span>
@@ -599,7 +599,7 @@ export default function AdminPagersPage() {
                       {boundCoaster && (
                         <Badge
                           data-testid={`badge-pager-coaster-${boundCoaster.tagCode}`}
-                          className="bg-[#EFEAFF] text-[#4B1FE0] hover:bg-[#EFEAFF] border border-[#6236FF]/30 font-mono font-bold inline-flex items-center gap-1"
+                          className="bg-[#EFEAFF] text-[#4B1FE0] hover:bg-[#EFEAFF] dark:bg-[#312959] dark:text-[#C8FF42] dark:hover:bg-[#312959] border border-[#6236FF]/30 font-mono font-bold inline-flex items-center gap-1"
                         >
                           <Wifi className="w-3 h-3 rotate-90" />
                           <span>{boundCoaster.tagCode}</span>

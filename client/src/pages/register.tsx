@@ -11,10 +11,10 @@ import {
   Download,
   ExternalLink,
   KeyRound,
+  Layers,
   Monitor,
   Palette,
   Printer,
-  Sparkles,
   Store,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -541,7 +541,7 @@ export default function Register() {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Onboard Café or Restaurant</h1>
               {linkedApp && (
-                <Badge className="bg-[#EFEAFF] text-[#4B1FE0] border border-[#E5E2F2] font-mono">
+                <Badge className="bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] border border-[#E5E2F2] dark:border-[#6236FF]/35 font-mono">
                   Application {linkedApp.referenceCode}
                 </Badge>
               )}
@@ -590,7 +590,7 @@ export default function Register() {
                   onClick={() => setTenantMode('new_tenant')}
                   className={`p-4 rounded-2xl border-2 text-start transition-colors cursor-pointer ${
                     tenantMode === 'new_tenant'
-                      ? 'border-[#6236FF] bg-[#EFEAFF]/50'
+                      ? 'border-[#6236FF] bg-[#EFEAFF]/50 dark:bg-[#312959]/60'
                       : 'border-border hover:bg-muted/40'
                   }`}
                 >
@@ -607,7 +607,7 @@ export default function Register() {
                   }}
                   className={`p-4 rounded-2xl border-2 text-start transition-colors cursor-pointer ${
                     tenantMode === 'existing_tenant'
-                      ? 'border-[#6236FF] bg-[#EFEAFF]/50'
+                      ? 'border-[#6236FF] bg-[#EFEAFF]/50 dark:bg-[#312959]/60'
                       : 'border-border hover:bg-muted/40'
                   }`}
                 >
@@ -699,7 +699,7 @@ export default function Register() {
                   {slugStatus && (
                     <span
                       className={`text-[11px] font-semibold ${
-                        slugStatus.available ? 'text-[#4B1FE0]' : 'text-amber-600'
+                        slugStatus.available ? 'text-[#4B1FE0] dark:text-[#C8FF42]' : 'text-destructive'
                       }`}
                     >
                       {slugStatus.available ? 'Available' : `Will use ${slugStatus.suggested}`}
@@ -776,7 +776,7 @@ export default function Register() {
                     type="button"
                     onClick={() => setTheme(opt.id)}
                     className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                      theme === opt.id ? 'border-[#6236FF] bg-[#EFEAFF] text-[#17132E]' : 'bg-background'
+                      theme === opt.id ? 'border-[#6236FF] bg-[#EFEAFF] text-[#17132E] dark:bg-[#312959] dark:text-white' : 'bg-background'
                     }`}
                   >
                     <span
@@ -864,7 +864,7 @@ export default function Register() {
                     onClick={() => setOrderingMode(modeId)}
                     className={`p-4 rounded-2xl border-2 text-start space-y-1 transition-colors cursor-pointer ${
                       orderingMode === modeId
-                        ? 'border-[#6236FF] bg-[#EFEAFF]/50'
+                        ? 'border-[#6236FF] bg-[#EFEAFF]/50 dark:bg-[#312959]/60'
                         : 'border-border hover:bg-muted/40'
                     }`}
                   >
@@ -890,7 +890,7 @@ export default function Register() {
                     data-testid={`button-starter-menu-${opt.id}`}
                     className={`p-3.5 rounded-2xl border-2 text-start transition-colors cursor-pointer ${
                       starterMenuTemplate === opt.id
-                        ? 'border-[#6236FF] bg-[#EFEAFF]/50'
+                        ? 'border-[#6236FF] bg-[#EFEAFF]/50 dark:bg-[#312959]/60'
                         : 'border-border hover:bg-muted/40'
                     }`}
                   >
@@ -904,7 +904,7 @@ export default function Register() {
             {/* Floor Tables, Curbside & Smart Coasters */}
             <div className="rounded-2xl border bg-muted/30 p-4 space-y-3.5">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#6236FF]" aria-hidden="true" />
+                <Layers className="w-4 h-4 text-primary" aria-hidden="true" />
                 <strong className="text-sm">Floor Tables, Curbside Bays &amp; Reusable NFC Coasters</strong>
               </div>
 
@@ -1056,7 +1056,7 @@ export default function Register() {
                         setShowPlainPassword(true);
                       }}
                       data-testid="button-generate-password"
-                      className="text-xs font-semibold text-[#4B1FE0] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-semibold text-[#4B1FE0] dark:text-[#C4B5FD] hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
                       <span>Generate Strong Password</span>
@@ -1144,7 +1144,7 @@ export default function Register() {
               <div
                 role="status"
                 aria-live="polite"
-                className="rounded-2xl bg-[#EFEAFF] text-[#4B1FE0] px-4 py-3 text-xs font-bold flex items-center gap-2"
+                className="rounded-2xl bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42] px-4 py-3 text-xs font-bold flex items-center gap-2"
               >
                 <Store className="w-4 h-4 animate-pulse shrink-0" />
                 <span>Provisioning isolated tenant, starter menu, floor tables &amp; tablet PINs…</span>

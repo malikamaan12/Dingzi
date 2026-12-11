@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  History,
   Inbox,
   Network,
   PauseCircle,
@@ -709,7 +708,13 @@ export default function SuperAdminDashboard() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button asChild variant="outline" className="min-h-11 rounded-xl cursor-pointer gap-1.5">
+            <Link href="/super-admin/settings">
+              <SlidersHorizontal className="w-4 h-4" />
+              <span>Platform CMS</span>
+            </Link>
+          </Button>
           <Button
             asChild
             data-testid="button-onboard-venue"
@@ -718,24 +723,6 @@ export default function SuperAdminDashboard() {
             <Link href="/super-admin/restaurants/new">
               <Plus className="w-4 h-4" />
               <span>Onboard Venue</span>
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="min-h-11 rounded-xl cursor-pointer gap-1.5">
-            <Link href="/super-admin/accounts">
-              <Users className="w-4 h-4" />
-              <span>Accounts &amp; PINs</span>
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="min-h-11 rounded-xl cursor-pointer gap-1.5">
-            <Link href="/super-admin/settings">
-              <SlidersHorizontal className="w-4 h-4" />
-              <span>Platform CMS</span>
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="min-h-11 rounded-xl cursor-pointer gap-1.5">
-            <Link href="/super-admin/access-history">
-              <History className="w-4 h-4" />
-              <span>Audit Log</span>
             </Link>
           </Button>
         </div>
@@ -798,17 +785,17 @@ export default function SuperAdminDashboard() {
 
       {/*Focused 3-Tab Operational Workspace */}
       <Tabs defaultValue="venues" className="space-y-4">
-        <TabsList className="flex flex-wrap h-auto gap-1 p-1.5 rounded-2xl w-fit">
-          <TabsTrigger value="venues" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <Building2 className="w-4 h-4" />
+        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar h-auto gap-1 p-1.5 rounded-2xl max-w-full w-fit justify-start">
+          <TabsTrigger value="venues" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <Building2 className="w-4 h-4 shrink-0" />
             <span>Venues ({restaurants?.length || 0})</span>
           </TabsTrigger>
           <TabsTrigger
             value="applications"
             data-testid="tab-onboarding-applications"
-            className="min-h-10 rounded-xl cursor-pointer gap-1.5"
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Inbox className="w-4 h-4" />
+            <Inbox className="w-4 h-4 shrink-0" />
             <span>Onboarding Requests</span>
             {(applicationsQuery.data?.pendingCount || 0) > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-[#C8FF42] text-[#17132E] font-mono text-[11px] font-black">
@@ -816,20 +803,20 @@ export default function SuperAdminDashboard() {
               </span>
             )}
           </TabsTrigger>
-          <TabsTrigger value="analytics" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <BarChart3 className="w-4 h-4" />
+          <TabsTrigger value="analytics" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <BarChart3 className="w-4 h-4 shrink-0" />
             <span>Branch Comparison</span>
           </TabsTrigger>
-          <TabsTrigger value="tenants" className="min-h-10 rounded-xl cursor-pointer gap-1.5">
-            <Network className="w-4 h-4" />
+          <TabsTrigger value="tenants" className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0">
+            <Network className="w-4 h-4 shrink-0" />
             <span>Brand Groups ({totals?.tenantGroupsCount ?? 0})</span>
           </TabsTrigger>
           <TabsTrigger
             value="billing"
             data-testid="tab-saas-billing"
-            className="min-h-10 rounded-xl cursor-pointer gap-1.5"
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Receipt className="w-4 h-4" />
+            <Receipt className="w-4 h-4 shrink-0" />
             <span>SaaS Billing</span>
           </TabsTrigger>
         </TabsList>

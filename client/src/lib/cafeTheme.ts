@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 
 export const cafeThemes = {
   e3: {
-    label: 'Dingzi · Electric Violet & Mist',
+    label: 'dingzi · Electric Violet & Mist',
     primary: '253 100% 61%',
     background: '249 54% 97%',
     foreground: '249 42% 13%',

@@ -191,7 +191,7 @@ export default function AdminTablesPage() {
       <div className="grid lg:grid-cols-12 gap-5">
         <section className="lg:col-span-6 rounded-2xl border bg-card p-5 space-y-4">
           <h2 className="font-bold text-base flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#6236FF]" />
+            <Users className="w-5 h-5 text-primary" aria-hidden="true" />
             <span>Walk-In Waitlist ({waitlist.length})</span>
           </h2>
 
@@ -262,8 +262,8 @@ export default function AdminTablesPage() {
                       <Button
                         type="button"
                         size="sm"
-                        variant="ghost"
-                        className="min-h-11 text-muted-foreground hover:text-destructive cursor-pointer"
+                        variant="outline"
+                        className="min-h-11 md:min-h-9 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer"
                         onClick={() => waitlistAction.mutate({ id: entry.id, action: 'expired' })}
                       >
                         Remove
@@ -278,7 +278,7 @@ export default function AdminTablesPage() {
 
         <section className="lg:col-span-6 rounded-2xl border bg-card p-5 space-y-4">
           <h2 className="font-bold text-base flex items-center gap-2">
-            <CalendarDays className="w-5 h-5 text-[#6236FF]" />
+            <CalendarDays className="w-5 h-5 text-primary" aria-hidden="true" />
             <span>Reservations ({reservations.length})</span>
           </h2>
 
@@ -292,7 +292,7 @@ export default function AdminTablesPage() {
                   <div key={res.id} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-[#EFEAFF] text-[#4B1FE0]">
+                        <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C8FF42]">
                           {table?.tableCode || 'Table'}
                         </span>
                         <span className="font-semibold text-sm">{res.guestName}</span>
@@ -331,8 +331,8 @@ export default function AdminTablesPage() {
                       <Button
                         type="button"
                         size="sm"
-                        variant="ghost"
-                        className="min-h-11 text-muted-foreground hover:text-destructive cursor-pointer"
+                        variant="outline"
+                        className="min-h-11 md:min-h-9 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer"
                         onClick={() => reservationStatus.mutate({ id: res.id, status: 'no_show' })}
                       >
                         No-Show

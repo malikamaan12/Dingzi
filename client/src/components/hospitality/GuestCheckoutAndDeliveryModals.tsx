@@ -210,24 +210,28 @@ export function GuestCheckoutAndDeliveryModals({
                 <button
                   type="button"
                   onClick={() => setCart([])}
-                  className="text-xs font-semibold text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+                  className="min-h-11 px-3 rounded-xl text-xs font-semibold text-[#57507A] hover:text-destructive hover:bg-destructive/5 transition-colors cursor-pointer"
                 >
-                  Clear bag
+                  {t('Clear bag')}
                 </button>
               )}
             </div>
             <SheetDescription>
               {restaurant.orderingMode === 'full_online_checkout'
-                ? `Secure online payment via ${(restaurant.paymentGateway || 'skipcash').toUpperCase()}`
-                : 'Sent straight to the kitchen — your phone rings as soon as your order is ready.'}
+                ? language === 'ar'
+                  ? `دفع إلكتروني آمن عبر ${restaurant.paymentGateway === 'sadad' ? 'سداد' : 'سكيب كاش'}`
+                  : `Secure online payment via ${restaurant.paymentGateway === 'sadad' ? 'Sadad' : 'SkipCash'}`
+                : language === 'ar'
+                  ? 'يصل طلبك للمطبخ فوراً وسيرن هاتفك لحظة الجاهزية.'
+                  : 'Sent straight to the kitchen — your phone rings as soon as your order is ready.'}
             </SheetDescription>
           </SheetHeader>
 
           {pendingGateway ? (
             <div className="mt-6 rounded-2xl border-2 border-primary/30 bg-card p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase px-2.5 py-1 rounded-lg bg-primary/10 text-primary">
-                  {pendingGateway.provider.toUpperCase()} Gateway
+                <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#EFEAFF] text-[#4B1FE0]">
+                  {pendingGateway.provider === 'sadad' ? 'Sadad' : 'SkipCash'} Gateway
                 </span>
                 <span className="font-mono text-xs text-muted-foreground">{pendingGateway.paymentReference}</span>
               </div>
@@ -415,11 +419,12 @@ export function GuestCheckoutAndDeliveryModals({
                     <div>
                       <Label className="text-xs">{t('Select Parking Bay')}</Label>
                       <select
-                        className="manager-select w-full h-11"
+                        aria-label={t('Select Parking Bay')}
+                        className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-sm text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0] cursor-pointer mt-1"
                         value={bayId}
                         onChange={e => setBayId(e.target.value)}
                       >
-                        <option value="">Will select upon arrival</option>
+                        <option value="">{language === 'ar' ? 'سأختار الموقف عند الوصول' : 'Will select upon arrival'}</option>
                         {bays.map(b => (
                           <option key={b.id} value={b.id}>
                             {b.code} — {b.label}
@@ -430,7 +435,8 @@ export function GuestCheckoutAndDeliveryModals({
                   )}
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     <select
-                      className="manager-select h-11 text-xs"
+                      aria-label={t('Vehicle Color')}
+                      className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-xs font-medium text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0] cursor-pointer"
                       value={vehColor}
                       onChange={e => setVehColor(e.target.value)}
                     >
@@ -441,7 +447,8 @@ export function GuestCheckoutAndDeliveryModals({
                       ))}
                     </select>
                     <select
-                      className="manager-select h-11 text-xs"
+                      aria-label={t('Vehicle Type')}
+                      className="w-full h-11 rounded-xl border border-[#E5E2F2] bg-[#F6F5FC] px-3 text-xs font-medium text-[#17132E] focus:outline-none focus:ring-2 focus:ring-[#4B1FE0] cursor-pointer"
                       value={vehType}
                       onChange={e => setVehType(e.target.value)}
                     >
@@ -486,7 +493,7 @@ export function GuestCheckoutAndDeliveryModals({
                       type="button"
                       aria-label="Remove promo code"
                       onClick={onClearPromo}
-                      className="w-8 h-8 rounded-lg hover:bg-white/70 grid place-items-center text-[#57507A] cursor-pointer"
+                      className="w-11 h-11 -my-2 -me-2 rounded-xl hover:bg-white/70 grid place-items-center text-[#57507A] cursor-pointer shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>

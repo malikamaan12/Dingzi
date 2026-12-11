@@ -22,7 +22,7 @@ export default function NotFound() {
         <Link href="/">
           <Button className="w-full min-h-11 rounded-2xl cursor-pointer gap-2">
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Explore Dingzi Venues</span>
+            <span>Explore dingzi Venues</span>
           </Button>
         </Link>
       </div>
