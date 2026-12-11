@@ -37,6 +37,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useManagerMenu, updateManagerMenu } from '@/lib/managerMenu';
 import { playStaffArrivalChime } from '@/lib/pagerAudio';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { flushOfflineQueue, resilientApiRequest } from '@/lib/offlineQueue';
+import { useStaffLanguage } from '@/lib/staffI18n';
 import {
   buildChitFromTicketAndOrder,
   connectWebSerialPrinter,
@@ -62,6 +64,7 @@ import { humanizeEnum } from '@/lib/formatOps';
 export default function AdminStationPage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { t } = useStaffLanguage();
   const menuQuery = useManagerMenu();
   const cafe = menuQuery.data?.restaurant;
   const menuItems = menuQuery.data?.items || [];
@@ -113,6 +116,9 @@ export default function AdminStationPage() {
 
   const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
     const t = ev.type || '';
+    if (t === 'stream.reconnected') {
+      void flushOfflineQueue();
+    }
     if (
       t === 'stream.reconnected' ||
       t.startsWith('pager.') ||
@@ -190,10 +196,22 @@ export default function AdminStationPage() {
       action: 'preparing' | 'ready' | 'collected' | 'recall';
       code: string;
     }) => {
-      const res = await apiRequest('POST', `/api/hospitality/pagers/${id}/transition`, { action });
-      return { data: await res.json(), action, id, code };
+      const outcome = await resilientApiRequest(
+        'POST',
+        `/api/hospitality/pagers/${id}/transition`,
+        { action },
+        { label: `Ticket ${code} → ${action}`, invalidateKeys: ['/api/hospitality/pagers', '/api/hospitality/orders'] },
+      );
+      return { outcome, action, id, code };
     },
-    onSuccess: ({ action, id, code }) => {
+    onSuccess: ({ outcome, action, id, code }) => {
+      if (outcome.queuedOffline) {
+        toast({
+          title: `Saved offline: ${code} → ${action}`,
+          description: 'Will sync automatically as soon as Wi-Fi reconnects.',
+        });
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
       if (action === 'collected') {
         setLastBumped({ id, code, expiresAt: Date.now() + 30_000 });
@@ -209,14 +227,18 @@ export default function AdminStationPage() {
 
   const toggleLineMutation = useMutation({
     mutationFn: async ({ ticketId, lineIndex }: { ticketId: string; lineIndex: number }) => {
-      const res = await apiRequest(
+      return resilientApiRequest(
         'POST',
         `/api/hospitality/pagers/${ticketId}/line-items/${lineIndex}/toggle`,
         {},
+        { label: `Toggle item #${lineIndex + 1}`, invalidateKeys: ['/api/hospitality/orders', '/api/hospitality/pagers'] },
       );
-      return res.json();
     },
-    onSuccess: () => {
+    onSuccess: outcome => {
+      if (outcome.queuedOffline) {
+        toast({ title: 'Item check saved offline', description: 'Queued for sync when reconnected.' });
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/orders'] });
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
     },
@@ -224,10 +246,18 @@ export default function AdminStationPage() {
 
   const snoozeItemMutation = useMutation({
     mutationFn: async ({ id, isAvailable }: { id: string; isAvailable: boolean }) => {
-      const res = await apiRequest('POST', `/api/hospitality/items/${id}/snooze`, { isAvailable });
-      return res.json();
+      return resilientApiRequest(
+        'POST',
+        `/api/hospitality/items/${id}/snooze`,
+        { isAvailable },
+        { label: isAvailable ? 'Restore item in stock' : '86 item sold out', invalidateKeys: ['/api/manager-menu'] },
+      );
     },
-    onSuccess: (_d, vars) => {
+    onSuccess: (outcome, vars) => {
+      if (outcome.queuedOffline) {
+        toast({ title: '86 stock change saved offline', description: 'Will update menu automatically on reconnect.' });
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: ['/api/manager-menu'] });
       toast({ title: vars.isAvailable ? 'Item restored In Stock' : "Item marked 86'd Sold Out" });
     },
@@ -235,10 +265,18 @@ export default function AdminStationPage() {
 
   const setDailyStockMutation = useMutation({
     mutationFn: async ({ id, dailyStock }: { id: string; dailyStock: number | null }) => {
-      const res = await apiRequest('PUT', `/api/hospitality/items/${id}/stock`, { dailyStock });
-      return res.json();
+      return resilientApiRequest(
+        'PUT',
+        `/api/hospitality/items/${id}/stock`,
+        { dailyStock },
+        { label: `Batch stock → ${dailyStock ?? 'unlimited'}`, invalidateKeys: ['/api/manager-menu'] },
+      );
     },
-    onSuccess: (_d, vars) => {
+    onSuccess: (outcome, vars) => {
+      if (outcome.queuedOffline) {
+        toast({ title: 'Batch stock saved offline', description: 'Queued for sync when Wi-Fi returns.' });
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: ['/api/manager-menu'] });
       toast({
         title:
@@ -353,17 +391,17 @@ export default function AdminStationPage() {
           <DingziMark size={36} />
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight leading-tight">
-              Active Prep Board ({prepTickets.length}) · On Pass ({readyTickets.length})
+              {t('Active Prep Board')} ({prepTickets.length}) · {t('On Pass')} ({readyTickets.length})
             </h1>
             <p className="text-xs text-white/65 mt-0.5 truncate flex items-center gap-2">
-              <span>{cafe?.name ? `${cafe.name} · ` : ''}Barista prep &amp; runner station</span>
+              <span>{cafe?.name ? `${cafe.name} · ` : ''}{t('Barista prep & runner station')}</span>
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                   streamConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
                 }`}
               >
                 {streamConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                <span>{streamConnected ? 'Live' : 'Reconnecting'}</span>
+                <span>{streamConnected ? t('Live') : t('Reconnecting')}</span>
               </span>
             </p>
           </div>
@@ -382,7 +420,7 @@ export default function AdminStationPage() {
               className="min-h-10 rounded-xl border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 font-semibold cursor-pointer gap-1.5 text-xs"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Clear Overdue ({staleTicketCount})</span>
+              <span>{t('Clear Overdue')} ({staleTicketCount})</span>
             </Button>
           )}
           {showUndo && (

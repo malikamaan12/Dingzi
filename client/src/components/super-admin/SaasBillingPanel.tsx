@@ -5,6 +5,7 @@ import {
   Clock,
   CreditCard,
   FileText,
+  HardDrive,
   Mail,
   Plus,
   Printer,
@@ -147,6 +148,17 @@ export function SaasBillingPanel() {
   const billingQuery = useQuery<SaasBillingResponse>({
     queryKey: ['/api/super-admin/saas-billing'],
   });
+  const storageStatsQuery = useQuery<{
+    backend: 'r2' | 'supabase' | 'local_disk';
+    totalObjects: number;
+    totalMb: number;
+    orphanObjects: number;
+    reclaimableMb: number;
+    ownerQuotaMb: number;
+  }>({
+    queryKey: ['/api/super-admin/storage/stats'],
+    staleTime: 60_000,
+  });
 
   const [editingTenant, setEditingTenant] = useState<EnrichedSaasTenant | null>(null);
   const [planTier, setPlanTier] = useState<'starter' | 'growth' | 'scale'>('growth');
@@ -193,6 +205,7 @@ export function SaasBillingPanel() {
       return res.json();
     },
     onSuccess: data => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/super-admin/storage/stats'] });
       toast({
         title: `Storage Cleanup Done`,
         description: `Scanned ${data.scanned} unreferenced object(s), removed ${data.deleted} orphan file(s).`,
@@ -303,6 +316,50 @@ export function SaasBillingPanel() {
           </span>
         </div>
       </div>
+
+      {/* Storage Engine & Quota Telemetry */}
+      {storageStatsQuery.data && (
+        <div
+          className="rounded-2xl border bg-[#F6F5FC] dark:bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          data-testid="panel-platform-storage-stats"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#EFEAFF] dark:bg-[#241E42] flex items-center justify-center shrink-0">
+              <HardDrive className="w-5 h-5 text-[#6236FF]" />
+            </div>
+            <div className="space-y-0.5 text-xs sm:text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-foreground">Object Storage Engine</strong>
+                <Badge className="bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#312959] dark:text-[#C4B5FD] border border-[#E5E2F2] dark:border-[#6236FF]/35 text-[11px]">
+                  {storageStatsQuery.data.backend === 'r2'
+                    ? 'Cloudflare R2 (Zero Egress)'
+                    : storageStatsQuery.data.backend === 'supabase'
+                      ? 'Supabase Storage + Edge Cache'
+                      : 'Local Disk (Dev)'}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                <strong className="font-mono text-foreground">{storageStatsQuery.data.totalObjects}</strong> files (
+                <strong className="font-mono text-foreground">{storageStatsQuery.data.totalMb} MB</strong>) ·{' '}
+                <strong className="font-mono text-foreground">{storageStatsQuery.data.orphanObjects}</strong> orphan(s) (
+                <strong className="font-mono text-foreground">{storageStatsQuery.data.reclaimableMb} MB</strong> reclaimable) · Branch quota:{' '}
+                <strong className="font-mono text-foreground">{storageStatsQuery.data.ownerQuotaMb} MB</strong>
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pruneOrphansMutation.isPending}
+            onClick={() => pruneOrphansMutation.mutate()}
+            className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{pruneOrphansMutation.isPending ? 'Pruning…' : 'Prune Orphan Media'}</span>
+          </Button>
+        </div>
+      )}
 
       {/* Tenant Subscription Plans & Quotas */}
       <Card className="rounded-2xl">

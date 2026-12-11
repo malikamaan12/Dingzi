@@ -5,6 +5,7 @@ import {
   type ResolvedVenueConfig,
   type VenueConfig,
 } from '@shared/venueConfig';
+import { encodeZatcaTlvQr } from '@shared/zatcaQr';
 import type { OrderLineItem } from '@shared/schema';
 
 export interface BrandReceiptVenue {
@@ -115,16 +116,27 @@ export function buildStandaloneReceiptHtml(params: {
   order: BrandReceiptOrderData;
   ticketCode?: string | null;
   qrUrl?: string | null;
+  zatcaQrSvgHtml?: string | null;
   mode?: 'customer_receipt' | 'kitchen_chit';
   origin?: string;
 }): string {
-  const { venue, order, ticketCode, qrUrl, mode = 'customer_receipt' } = params;
+  const { venue, order, ticketCode, qrUrl, zatcaQrSvgHtml, mode = 'customer_receipt' } = params;
   const origin = params.origin || (typeof window !== 'undefined' ? window.location.origin : '');
   const cfg = resolveVenueConfig(venue.venueConfig);
   const palette = resolveBrandReceiptPalette(venue.theme, venue.brandAccentHex);
   const paperWidth = cfg.receiptPaperWidth === '58mm' ? '58mm' : '80mm';
   const arCur = cfg.currencySymbolAr || CURRENCY_ARABIC_SYMBOLS[order.currency] || order.currency;
   const fees = computeReceiptFeeBreakdown(order, cfg);
+  const zatcaTlv =
+    cfg.receiptShowZatcaQr && cfg.receiptRegNumber.trim()
+      ? encodeZatcaTlvQr({
+          sellerName: venue.name,
+          vatNumber: cfg.receiptRegNumber,
+          timestamp: order.createdAt,
+          totalWithVat: fees.total,
+          vatAmount: fees.taxAmount,
+        })
+      : '';
   const formattedDate = (() => {
     try {
       return new Date(order.createdAt).toLocaleString('en-GB', {
@@ -301,6 +313,18 @@ export function buildStandaloneReceiptHtml(params: {
       </div>
 
       <div class="ftr">
+        ${
+          zatcaTlv
+            ? `<div style="margin-bottom:10px;padding:8px;border:1px dashed #E5E2F2;border-radius:10px;">
+                 <div style="font-size:10px;font-weight:700;color:#17132E;margin-bottom:4px;">GCC / ZATCA Tax E-Invoice QR · رمز الفاتورة الضريبية</div>
+                 ${
+                   zatcaQrSvgHtml
+                     ? `<div style="display:flex;justify-content:center;margin:4px 0;">${zatcaQrSvgHtml}</div>`
+                     : `<div style="font-family:monospace;font-size:8.5px;word-break:break-all;color:#57507A;">TLV: ${escapeHtml(zatcaTlv)}</div>`
+                 }
+               </div>`
+            : ''
+        }
         <div>${escapeHtml(cfg.receiptFooterNote)}</div>
         ${cfg.receiptFooterNoteAr ? `<div dir="rtl">${escapeHtml(cfg.receiptFooterNoteAr)}</div>` : ''}
         ${qrUrl && cfg.receiptShowQr ? `<div style="margin-top:8px;font-family:monospace;font-size:10px;word-break:break-all;">${escapeHtml(qrUrl)}</div>` : ''}
@@ -360,6 +384,7 @@ export function downloadBrandedReceiptHtml(params: {
   order: BrandReceiptOrderData;
   ticketCode?: string | null;
   qrUrl?: string | null;
+  zatcaQrSvgHtml?: string | null;
 }) {
   const html = buildStandaloneReceiptHtml(params);
   const slug = (params.venue.slug || params.venue.name || 'venue')

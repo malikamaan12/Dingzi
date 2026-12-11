@@ -3,7 +3,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import type { Restaurant, Category, MenuItem, PriceVariant } from '@shared/schema';
 import { notifyContentChanged } from './sessionSync';
-import { optimizeImageBeforeUpload } from './imageOptimizer';
+import { optimizeImageBeforeUpload, type ImageOptimizePreset } from './imageOptimizer';
 export interface ManagerMenuData { restaurant: Restaurant | null; categories: Category[]; items: MenuItem[]; variants: PriceVariant[] }
 export function useManagerMenu() {
   const { isAuthenticated, user } = useAuth();
@@ -23,12 +23,21 @@ export async function refreshCafe(scope: 'menu' | 'profile' | 'library' = 'menu'
     return key === '/api/manager-menu' || key.includes('/public') || key.startsWith('/api/super-admin/restaurants') || key.startsWith('/api/super-admin/menu-items') || key.startsWith('/api/super-admin/categories') || key.startsWith('/api/super-admin/price-variants') || key === '/api/cafes';
   } });
 }
-export async function uploadMedia(file: File): Promise<string> {
-  const prepared = await optimizeImageBeforeUpload(file);
+export async function uploadMedia(file: File, preset: ImageOptimizePreset = 'menu_item'): Promise<string> {
+  const prepared = await optimizeImageBeforeUpload(file, { preset });
   if (prepared.size > 5 * 1024 * 1024) throw new Error('Choose a file smaller than 5 MB');
   const { uploadURL } = await (await apiRequest('POST', '/api/objects/upload')).json();
   const response = await fetch(uploadURL, { method: 'PUT', body: prepared, headers: { 'Content-Type': prepared.type } });
-  if (!response.ok) throw new Error('Upload failed. Use JPEG, PNG, GIF, WebP, or MP4.');
+  if (!response.ok) {
+    let message = 'Upload failed. Use JPEG, PNG, GIF, WebP, or MP4.';
+    try {
+      const err = await response.json();
+      if (err?.message) message = err.message;
+    } catch {
+      // ignore non-json
+    }
+    throw new Error(message);
+  }
   return uploadURL.split('?')[0];
 }
 export function managerMoney(price: string | number, currency = 'QAR') {

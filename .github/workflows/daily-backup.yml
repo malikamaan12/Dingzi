@@ -1,0 +1,61 @@
+name: Dingzi Daily Cloud Database Backup
+
+on:
+  schedule:
+    # Runs every day at 03:00 UTC (06:00 Asia/Qatar)
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup-postgres:
+    name: Compressed Postgres Snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify DATABASE_URL secret is configured
+        run: |
+          if [ -z "${{ secrets.DATABASE_URL }}" ]; then
+            echo "::error::Missing DATABASE_URL repository secret. Add the Dingzi Supabase Postgres connection string under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL 16 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client gnupg
+
+      - name: Dump and compress database snapshot
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_GPG_PASSPHRASE: ${{ secrets.BACKUP_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p backups
+          STAMP=$(date -u +"%Y%m%d-%H%M%SZ")
+          OUT="backups/dingzi-db-${STAMP}.sql.gz"
+          pg_dump "$DATABASE_URL" --no-owner --no-privileges --format=plain | gzip -9 > "$OUT"
+          SIZE=$(stat -c%s "$OUT")
+          if [ "$SIZE" -lt 1024 ]; then
+            echo "::error::Backup file is unexpectedly small (${SIZE} bytes). Aborting."
+            exit 1
+          fi
+          sha256sum "$OUT" > "${OUT}.sha256"
+          if [ -n "${BACKUP_GPG_PASSPHRASE:-}" ]; then
+            gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$BACKUP_GPG_PASSPHRASE" -o "${OUT}.gpg" "$OUT"
+            rm -f "$OUT"
+            sha256sum "${OUT}.gpg" > "${OUT}.gpg.sha256"
+            echo "Encrypted backup created (${OUT}.gpg)"
+          else
+            echo "Compressed backup created (${OUT}, ${SIZE} bytes)"
+          fi
+
+      - name: Upload 30-day retained snapshot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dingzi-postgres-backup-${{ github.run_id }}
+          path: backups/*
+          retention-days: 30
+          if-no-files-found: error

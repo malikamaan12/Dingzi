@@ -177,7 +177,7 @@ export default function AdminRestaurant() {
     setUploading(kind);
     setError('');
     try {
-      const url = await uploadMedia(file);
+      const url = await uploadMedia(file, kind === 'logoUrl' ? 'logo' : 'cover');
       update({
         [kind]: url,
         ...(kind === 'coverMediaUrl'

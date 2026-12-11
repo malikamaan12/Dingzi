@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChefHat, CheckCircle2, Clock, Download, Printer, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LocalQrBox } from '@/components/hospitality/LocalQrBox';
@@ -13,6 +13,7 @@ import {
   type BrandReceiptVenue,
 } from '@/lib/printBrandedReceipt';
 import { CURRENCY_ARABIC_SYMBOLS, resolveVenueConfig, type ReceiptStyleSetting } from '@shared/venueConfig';
+import { encodeZatcaTlvQr } from '@shared/zatcaQr';
 
 export function BrandedReceiptSheet({
   venue,
@@ -37,9 +38,21 @@ export function BrandedReceiptSheet({
   const activeStyle: ReceiptStyleSetting = styleOverride || cfg.receiptStyle || 'editorial_brand';
   const [previewMode, setPreviewMode] = useState<'receipt' | 'kitchen'>('receipt');
   const [splitWays, setSplitWays] = useState<number>(1);
+  const zatcaQrContainerRef = useRef<HTMLDivElement | null>(null);
 
   const palette = resolveBrandReceiptPalette(venue.theme, venue.brandAccentHex);
   const fees = computeReceiptFeeBreakdown(order, cfg);
+  const zatcaPayload =
+    cfg.receiptShowZatcaQr && cfg.receiptRegNumber.trim()
+      ? encodeZatcaTlvQr({
+          sellerName: venue.name,
+          vatNumber: cfg.receiptRegNumber,
+          timestamp: order.createdAt,
+          totalWithVat: fees.total,
+          vatAmount: fees.taxAmount,
+        })
+      : '';
+  const getZatcaQrSvgHtml = () => zatcaQrContainerRef.current?.querySelector('svg')?.outerHTML || null;
   const arCur = cfg.currencySymbolAr || CURRENCY_ARABIC_SYMBOLS[order.currency] || order.currency;
   const isPaid = order.paymentStatus === 'paid';
   const isThermalStyle = activeStyle === 'classic_thermal';
@@ -414,8 +427,20 @@ export function BrandedReceiptSheet({
               </div>
             )}
 
-            {/* Scannable QR + Brand Footer + Monochrome dingzi Stamp */}
+            {/* Scannable QR + ZATCA Tax QR + Brand Footer + Monochrome dingzi Stamp */}
             <footer className="pt-2 text-center space-y-2.5">
+              {zatcaPayload && (
+                <div
+                  ref={zatcaQrContainerRef}
+                  data-testid="zatca-tax-qr-box"
+                  className="flex flex-col items-center gap-1.5 py-2 rounded-2xl bg-[#F6F5FC] border border-[#E5E2F2]"
+                >
+                  <LocalQrBox url={zatcaPayload} size={112} />
+                  <span className="text-[11px] font-semibold text-[#17132E]">
+                    GCC / ZATCA Tax QR · رمز الفاتورة الضريبية
+                  </span>
+                </div>
+              )}
               {qrUrl && cfg.receiptShowQr && (
                 <div className="flex flex-col items-center gap-1.5 py-1">
                   <LocalQrBox url={qrUrl} size={116} />
@@ -455,6 +480,7 @@ export function BrandedReceiptSheet({
                 order,
                 ticketCode,
                 qrUrl,
+                zatcaQrSvgHtml: getZatcaQrSvgHtml(),
                 mode: previewMode === 'kitchen' ? 'kitchen_chit' : 'customer_receipt',
               }),
             )
@@ -467,7 +493,15 @@ export function BrandedReceiptSheet({
         <Button
           type="button"
           data-testid="button-download-branded-receipt"
-          onClick={() => downloadBrandedReceiptHtml({ venue, order, ticketCode, qrUrl })}
+          onClick={() =>
+            downloadBrandedReceiptHtml({
+              venue,
+              order,
+              ticketCode,
+              qrUrl,
+              zatcaQrSvgHtml: getZatcaQrSvgHtml(),
+            })
+          }
           className="min-h-11 rounded-xl bg-[#17132E] hover:bg-[#241E42] text-white cursor-pointer gap-1.5 font-semibold"
         >
           <Download className="w-4 h-4" aria-hidden="true" />

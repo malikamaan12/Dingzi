@@ -1,8 +1,10 @@
 import type { Express } from 'express';
 import { eq, or, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { isSuperAdmin } from '../localAuth';
+import { isAuthenticated, isSuperAdmin } from '../localAuth';
+import { getManagedCafe } from '../accessControl';
 import { removeMedia } from '../mediaStore';
+import { workerRequests } from '../workerContext';
 import { globalMenuItems, mediaObjects, menuItems, restaurants } from '@shared/schema';
 
 const OBJECT_URL_RE = /^\/objects\/([a-f0-9-]{36})$/i;
@@ -75,6 +77,75 @@ export async function pruneOrphanMediaObjects(minAgeHours = 24, maxBatch = 80): 
 }
 
 export function mountMediaCleanupRoutes(app: Express) {
+  app.get('/api/super-admin/storage/stats', isSuperAdmin, async (_req, res, next) => {
+    try {
+      const workerEnv = workerRequests.getStore()?.env;
+      const backend =
+        workerEnv?.MEDIA_BUCKET && (workerEnv.MEDIA_STORAGE_PROVIDER || 'r2').toLowerCase() !== 'supabase'
+          ? 'r2'
+          : process.env.CAFE_RUNTIME === 'workers'
+            ? 'supabase'
+            : 'local_disk';
+      const quotaMb = Number(workerEnv?.MEDIA_OWNER_QUOTA_MB || process.env.MEDIA_OWNER_QUOTA_MB || 150) || 150;
+
+      const [[totals], [orphans]] = await Promise.all([
+        db
+          .select({
+            count: sql<number>`count(*)::int`,
+            totalBytes: sql<string>`coalesce(sum(${mediaObjects.size}), 0)`,
+          })
+          .from(mediaObjects),
+        db
+          .select({
+            count: sql<number>`count(*)::int`,
+            totalBytes: sql<string>`coalesce(sum(${mediaObjects.size}), 0)`,
+          })
+          .from(mediaObjects)
+          .where(
+            sql`NOT EXISTS (SELECT 1 FROM restaurants r WHERE r.logo_url = '/objects/' || ${mediaObjects.id} OR r.cover_media_url = '/objects/' || ${mediaObjects.id})
+              AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_url = '/objects/' || ${mediaObjects.id})
+              AND NOT EXISTS (SELECT 1 FROM global_menu_items g WHERE g.image_url = '/objects/' || ${mediaObjects.id})`,
+          ),
+      ]);
+
+      res.json({
+        backend,
+        totalObjects: totals?.count || 0,
+        totalMb: Number((Number(totals?.totalBytes || 0) / (1024 * 1024)).toFixed(2)),
+        orphanObjects: orphans?.count || 0,
+        reclaimableMb: Number((Number(orphans?.totalBytes || 0) / (1024 * 1024)).toFixed(2)),
+        ownerQuotaMb: quotaMb,
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.get('/api/hospitality/storage/stats', isAuthenticated, async (req: any, res, next) => {
+    try {
+      const cafe = await getManagedCafe(req);
+      if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const workerEnv = workerRequests.getStore()?.env;
+      const quotaMb = Number(workerEnv?.MEDIA_OWNER_QUOTA_MB || process.env.MEDIA_OWNER_QUOTA_MB || 150) || 150;
+      const [usage] = await db
+        .select({
+          count: sql<number>`count(*)::int`,
+          totalBytes: sql<string>`coalesce(sum(${mediaObjects.size}), 0)`,
+        })
+        .from(mediaObjects)
+        .where(eq(mediaObjects.ownerId, cafe.userId));
+      const usedMb = Number((Number(usage?.totalBytes || 0) / (1024 * 1024)).toFixed(2));
+      res.json({
+        objectCount: usage?.count || 0,
+        usedMb,
+        quotaMb,
+        percentUsed: Math.min(100, Math.round((usedMb / Math.max(1, quotaMb)) * 100)),
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
   app.post('/api/super-admin/media/prune-orphans', isSuperAdmin, async (req, res, next) => {
     try {
       const minAgeHours = Number(req.body?.minAgeHours ?? 24);

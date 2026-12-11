@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { DurableObjectNamespace, ExecutionContext } from '@cloudflare/workers-types';
+import type { DurableObjectNamespace, ExecutionContext, R2Bucket } from '@cloudflare/workers-types';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@shared/schema';
 
@@ -8,6 +8,9 @@ export interface WorkerEnvironment {
   HYPERDRIVE: { connectionString: string };
   ASSETS: { fetch(request: Request): Promise<Response> };
   BRANCH_HUB?: DurableObjectNamespace;
+  MEDIA_BUCKET?: R2Bucket;
+  MEDIA_STORAGE_PROVIDER?: 'r2' | 'supabase';
+  MEDIA_OWNER_QUOTA_MB?: string;
   SESSION_SECRET: string;
   PAYMENT_VAULT_KEY?: string;
   PIN_LOOKUP_PEPPER?: string;

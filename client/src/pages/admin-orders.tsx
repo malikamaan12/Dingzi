@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  Split,
   Tag,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -22,11 +23,13 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { useStaffLanguage } from '@/lib/staffI18n';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { useToast } from '@/hooks/use-toast';
 import { BrandedReceiptSheet } from '@/components/hospitality/BrandedReceiptSheet';
 import { PromoCodesStudioDialog } from '@/components/hospitality/PromoCodesStudioDialog';
+import { SplitByItemDialog } from '@/components/hospitality/SplitByItemDialog';
 import { escapeHtml, printHtmlSlip } from '@/lib/printBrandedReceipt';
 import { CounterPagerQrModal, type IssuedPagerHandoff } from '@/components/qr-nfc/CounterPagerQrModal';
 import { useAuth } from '@/hooks/useAuth';
@@ -48,6 +51,7 @@ import type { GuestOrder, PagerTicket, PromoCode } from '@shared/schema';
 export default function AdminOrdersPage() {
   const { toast } = useToast();
   const { user } = useAuth();
+  const { t } = useStaffLanguage();
   const menuQuery = useManagerMenu();
   const cafe = menuQuery.data?.restaurant;
   const venueCfg = resolveVenueConfig(cafe?.venueConfig);
@@ -62,6 +66,7 @@ export default function AdminOrdersPage() {
   const [refundTargetOrder, setRefundTargetOrder] = useState<GuestOrder | null>(null);
   const [settleTargetOrder, setSettleTargetOrder] = useState<GuestOrder | null>(null);
   const [editTargetOrder, setEditTargetOrder] = useState<GuestOrder | null>(null);
+  const [splitTargetOrder, setSplitTargetOrder] = useState<GuestOrder | null>(null);
   const [transferTableCode, setTransferTableCode] = useState<string | null>(null);
   const [refundAmountInput, setRefundAmountInput] = useState('');
   const [refundReasonInput, setRefundReasonInput] = useState('Customer requested adjustment');
@@ -315,7 +320,7 @@ export default function AdminOrdersPage() {
     <div className="space-y-6 max-w-6xl">
       <header className="flex flex-wrap items-center justify-between gap-4 pb-2 border-b">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Counter Orders &amp; Bills</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t('Counter Orders & Bills')}</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             Ring up walk-in orders, collect cash or card on unpaid bills, and print receipts.
           </p>
@@ -330,7 +335,7 @@ export default function AdminOrdersPage() {
               className="flex-1 sm:flex-none min-h-11 px-4 rounded-xl cursor-pointer gap-2"
             >
               <Tag className="w-4 h-4 text-[#6236FF]" />
-              <span>Promo Codes</span>
+              <span>{t('Promo Codes')}</span>
             </Button>
           )}
           <Button
@@ -341,7 +346,7 @@ export default function AdminOrdersPage() {
             className="flex-1 sm:flex-none min-h-11 px-4 rounded-xl cursor-pointer gap-2"
           >
             <FileSpreadsheet className="w-4 h-4 text-[#6236FF]" />
-            <span>Shift Z-Report &amp; CSV</span>
+            <span>{t('Shift Z-Report & CSV')}</span>
           </Button>
           <Button
             type="button"
@@ -350,7 +355,7 @@ export default function AdminOrdersPage() {
             className="flex-1 sm:flex-none min-h-11 px-5 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white font-semibold cursor-pointer gap-2"
           >
             <Plus className="w-4 h-4" />
-            <span>New Counter Order</span>
+            <span>{t('New Counter Order')}</span>
           </Button>
         </div>
       </header>
@@ -358,19 +363,19 @@ export default function AdminOrdersPage() {
       {/* Clean 3-Stat Strip */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5" role="status" aria-live="polite">
         <div className="manager-panel p-3 sm:p-4 min-w-0">
-          <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">Unpaid Bills</span>
+          <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">{t('Unpaid Bills')}</span>
           <strong className="block text-lg sm:text-2xl font-bold tabular-nums mt-1">{unpaidVenueCount}</strong>
         </div>
         <div className="manager-panel p-3 sm:p-4 min-w-0">
           <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">
-            Paid ({ordersQuery.data?.currency || cafe?.currency || 'QAR'})
+            {t('Paid')} ({ordersQuery.data?.currency || cafe?.currency || 'QAR'})
           </span>
           <strong className="block text-lg sm:text-2xl font-bold tabular-nums mt-1 text-foreground whitespace-nowrap">
             {paidTotal}
           </strong>
         </div>
         <div className="manager-panel p-3 sm:p-4 min-w-0">
-          <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">Total Orders</span>
+          <span className="text-[11px] sm:text-xs text-muted-foreground font-medium block truncate">{t('Total Orders')}</span>
           <strong className="block text-lg sm:text-2xl font-bold tabular-nums mt-1">{orders.length}</strong>
         </div>
       </div>
@@ -380,10 +385,10 @@ export default function AdminOrdersPage() {
         <div className="flex flex-wrap gap-1.5 sm:gap-2">
           {(
             [
-              ['all', 'All Orders'],
-              ['pay_at_venue', `Unpaid (${unpaidVenueCount})`],
-              ['paid', 'Paid'],
-              ['refunded', 'Refunded'],
+              ['all', t('All Orders')],
+              ['pay_at_venue', `${t('Unpaid')} (${unpaidVenueCount})`],
+              ['paid', t('Paid')],
+              ['refunded', t('Refunded')],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -531,7 +536,7 @@ export default function AdminOrdersPage() {
                       className="min-h-11 rounded-xl cursor-pointer gap-1.5"
                     >
                       <QrCode className="w-4 h-4 text-[#6236FF]" />
-                      <span>Guest QR</span>
+                      <span>{t('Guest QR')}</span>
                     </Button>
                   )}
 
@@ -544,7 +549,7 @@ export default function AdminOrdersPage() {
                         onClick={() => setEditTargetOrder(order)}
                         className="min-h-11 rounded-xl cursor-pointer text-xs"
                       >
-                        Edit Items
+                        {t('Edit Items')}
                       </Button>
                       {order.channel === 'dine_in' && order.tableCode && (
                         <Button
@@ -554,7 +559,7 @@ export default function AdminOrdersPage() {
                           onClick={() => setTransferTableCode(order.tableCode!)}
                           className="min-h-11 rounded-xl cursor-pointer text-xs"
                         >
-                          Move Table
+                          {t('Move Table')}
                         </Button>
                       )}
                       <Button
@@ -566,7 +571,7 @@ export default function AdminOrdersPage() {
                         className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
                       >
                         <CreditCard className="w-4 h-4" />
-                        <span>Settle</span>
+                        <span>{t('Settle')}</span>
                       </Button>
                     </>
                   )}
@@ -587,9 +592,21 @@ export default function AdminOrdersPage() {
                       className="min-h-11 rounded-xl cursor-pointer gap-1.5"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Refund</span>
+                      <span>{t('Refund')}</span>
                     </Button>
                   )}
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid={`button-split-bill-${order.orderNumber}`}
+                    onClick={() => setSplitTargetOrder(order)}
+                    className="min-h-11 rounded-xl cursor-pointer gap-1.5 text-xs"
+                  >
+                    <Split className="w-3.5 h-3.5 text-[#6236FF]" />
+                    <span>{t('Split Bill')}</span>
+                  </Button>
 
                   <Button
                     type="button"
@@ -599,7 +616,7 @@ export default function AdminOrdersPage() {
                     className="min-h-11 rounded-xl cursor-pointer gap-1.5"
                   >
                     <Receipt className="w-4 h-4" />
-                    <span>Receipt</span>
+                    <span>{t('Receipt')}</span>
                   </Button>
                 </div>
               </div>
@@ -1098,6 +1115,15 @@ export default function AdminOrdersPage() {
         open={promosStudioOpen}
         onOpenChange={setPromosStudioOpen}
         currency={cafe?.currency || 'QAR'}
+      />
+
+      <SplitByItemDialog
+        open={Boolean(splitTargetOrder)}
+        onOpenChange={open => {
+          if (!open) setSplitTargetOrder(null);
+        }}
+        order={splitTargetOrder}
+        venue={cafe || null}
       />
 
       <CounterPagerQrModal

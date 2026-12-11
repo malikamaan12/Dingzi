@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Download, KeyRound, ShieldAlert, UserCheck } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Download, HardDrive, KeyRound, ShieldAlert, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,6 +21,12 @@ export default function CafeSettings() {
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
+
+  const storageQuery = useQuery<{ objectCount: number; usedMb: number; quotaMb: number; percentUsed: number }>({
+    queryKey: ['/api/hospitality/storage/stats'],
+    enabled: !platformAccount && !!user && (user.role !== 'super_admin' || !!user.cafeContext),
+    staleTime: 60_000,
+  });
 
   async function changePassword(e: React.FormEvent) {
     e.preventDefault();
@@ -160,10 +167,37 @@ export default function CafeSettings() {
         </Card>
       )}
 
-      {(user?.role !== 'super_admin' || platformAccount) && <StaffMfaSecurityCard />}
-
       {!platformAccount && (
         <>
+          {storageQuery.data && (
+            <Card className="rounded-2xl" data-testid="card-branch-storage-quota">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                  <span className="flex items-center gap-2">
+                    <HardDrive className="w-5 h-5 text-[#6236FF]" />
+                    <span>Branch Media Storage</span>
+                  </span>
+                  <span className="font-mono text-sm font-bold text-muted-foreground">
+                    {storageQuery.data.usedMb} / {storageQuery.data.quotaMb} MB
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                <div className="h-2.5 w-full rounded-full bg-[#F6F5FC] dark:bg-muted overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      storageQuery.data.percentUsed >= 85 ? 'bg-destructive' : 'bg-[#6236FF]'
+                    }`}
+                    style={{ width: `${Math.max(2, storageQuery.data.percentUsed)}%` }}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  <strong className="font-mono text-foreground">{storageQuery.data.objectCount}</strong> optimized media asset(s) stored with WebP compression and 1-year edge caching. Replaced logos, covers, and item photos are automatically cleaned up.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
           <Card className="rounded-2xl">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-lg">

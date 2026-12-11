@@ -478,6 +478,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         coverMediaType: coverMediaType as "image" | "video" | "gif" | null,
       });
 
+      if (userRestaurant.coverMediaUrl && userRestaurant.coverMediaUrl !== objectPath) {
+        deferRequestTask(cleanupUnusedMediaUrl(userRestaurant.coverMediaUrl, objectPath));
+      }
+
       res.status(200).json({ objectPath, coverMediaType });
     } catch (error) {
       console.error("Error setting cover media:", safeError(error));

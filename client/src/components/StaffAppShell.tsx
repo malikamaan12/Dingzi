@@ -5,6 +5,7 @@ import '../staff-theme.css';
 import '../manager.css';
 import { StaffThemeProvider, StaffThemeToggle } from '@/components/staff-theme';
 import { StaffLanguageProvider, StaffLanguageToggle } from '@/lib/staffI18n';
+import { OfflineSyncPill } from '@/components/hospitality/OfflineSyncPill';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppSidebar } from '@/components/app-sidebar';
@@ -152,6 +153,7 @@ function AdminLayout({ children }: { children: React.ReactNode }) {
               <span />
               {user?.role === 'super_admin' ? 'Platform access' : user?.tenantContext ? user.tenantContext.name : 'Café workspace'}
             </span>
+            <OfflineSyncPill />
             <StaffLanguageToggle />
             <StaffThemeToggle />
             <DropdownMenu>

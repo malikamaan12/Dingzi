@@ -2,11 +2,12 @@ import { useState, useId } from "react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { optimizeImageBeforeUpload } from "@/lib/imageOptimizer";
+import { optimizeImageBeforeUpload, type ImageOptimizePreset } from "@/lib/imageOptimizer";
 
 interface ObjectUploaderProps {
   maxFileSize?: number;
   accept?: string;
+  preset?: ImageOptimizePreset;
   onGetUploadParameters: () => Promise<{
     method: "PUT";
     url: string;
@@ -19,6 +20,7 @@ interface ObjectUploaderProps {
 export function ObjectUploader({
   maxFileSize = 5242880,
   accept = "image/png,image/jpeg,image/gif,image/webp",
+  preset = "cover",
   onGetUploadParameters,
   onComplete,
   buttonClassName,
@@ -35,7 +37,7 @@ export function ObjectUploader({
     const file = files[0];
     setUploading(true);
     try {
-      const optimized = await optimizeImageBeforeUpload(file);
+      const optimized = await optimizeImageBeforeUpload(file, { preset });
       if (optimized.size > maxFileSize) {
         toast({
           title: "File too large",
@@ -55,7 +57,14 @@ export function ObjectUploader({
       });
 
       if (!response.ok) {
-        throw new Error("Upload failed");
+        let errMessage = "Upload failed";
+        try {
+          const payload = await response.json();
+          if (payload?.message) errMessage = payload.message;
+        } catch {
+          // ignore non-json
+        }
+        throw new Error(errMessage);
       }
 
       await onComplete?.({
@@ -74,7 +83,7 @@ export function ObjectUploader({
       console.error("Upload error:", error);
       toast({
         title: "Upload failed",
-        description: "Failed to upload file. Please try again.",
+        description: error instanceof Error ? error.message : "Failed to upload file. Please try again.",
         variant: "destructive",
       });
     } finally {

@@ -22,7 +22,14 @@ export async function removeMedia(id: string) {
   await Promise.allSettled([fs.unlink(path.join(root, id)), fs.unlink(path.join(root, id + '.json'))]);
 }
 export async function sendMedia(file: StoredMedia, res: Response) {
+  const etag = `"obj-${file.id}"`;
+  if (res.req.get('If-None-Match') === etag) {
+    res.status(304).set({ ETag: etag, 'Cache-Control': 'public, max-age=31536000, immutable' }).end();
+    return;
+  }
   res.setHeader('Content-Type', file.mime);
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(file.filename!);
 }

@@ -18,6 +18,10 @@ import { checkBranchOrderingAvailability } from '../server/hospitality/operating
 import { buildZReportCsv, encodeTenderReference, extractOrderTenderBreakdown } from '../server/hospitality/tenderAccounting';
 import { buildTotpOtpAuthUri, computeTotpAt, generateTotpSecret, verifyTotpCode } from '../server/totpSecurity';
 import { extractMediaId } from '../server/hospitality/mediaCleanup';
+import { encodeZatcaTlvQr, decodeZatcaTlvQr } from '../shared/zatcaQr';
+import { computeSeatSubChecks, expandOrderUnits } from '../shared/splitBill';
+import { resolveVenueConfig } from '../shared/venueConfig';
+import { configuredOwnerQuotaBytes } from '../server/workerMediaStore';
 
 // 1. SkipCash API v1 HMAC-SHA256 Base64 & Native Webhook Verification
 const skipSecret = 'test_skipcash_secret_key_2026_abcd';
@@ -243,9 +247,49 @@ assert.equal(verifyTotpCode(totpSecret, validTotp, nowMs), true);
 assert.equal(verifyTotpCode(totpSecret, '000000', nowMs) && validTotp !== '000000', false);
 assert.ok(buildTotpOtpAuthUri({ issuer: 'dingzi', accountName: 'owner@cafe.qa', secret: totpSecret }).startsWith('otpauth://totp/'));
 
-// 10. Media ID extraction for orphan storage cleanup
+// 10. Media ID extraction for orphan storage cleanup & configurable quota
 assert.equal(extractMediaId('/objects/11111111-1111-1111-1111-111111111111'), '11111111-1111-1111-1111-111111111111');
 assert.equal(extractMediaId('https://external.cdn/foo.jpg'), null);
+process.env.MEDIA_OWNER_QUOTA_MB = '200';
+assert.equal(configuredOwnerQuotaBytes(), 200 * 1024 * 1024);
+delete process.env.MEDIA_OWNER_QUOTA_MB;
 
-console.log('PASS: All modular fixes verified (SkipCash/Sadad, WhatsApp/SMS, redaction, polling, operating hours/pause, split tenders/CSV Z-report, TOTP 2FA, and media cleanup).');
+// 11. GCC / ZATCA Phase-1 TLV QR round-trip (UTF-8 Arabic + VAT precision)
+const zatcaB64 = encodeZatcaTlvQr({
+  sellerName: 'مقهى أوربان · Urban Cafe',
+  vatNumber: '310122393500003',
+  timestamp: '2026-12-11T15:30:00Z',
+  totalWithVat: '115.00',
+  vatAmount: '15.00',
+});
+assert.ok(zatcaB64.length > 20, 'ZATCA TLV Base64 must be non-empty');
+const decodedZatca = decodeZatcaTlvQr(zatcaB64);
+assert.ok(decodedZatca, 'ZATCA TLV must decode cleanly');
+assert.equal(decodedZatca.sellerName, 'مقهى أوربان · Urban Cafe');
+assert.equal(decodedZatca.vatNumber, '310122393500003');
+assert.equal(decodedZatca.totalWithVat, '115.00');
+assert.equal(decodedZatca.vatAmount, '15.00');
+assert.equal(resolveVenueConfig({}).receiptShowZatcaQr, true);
+
+// 12. Split Bill by Item — exact cent-preserving proration across seats
+const splitUnits = expandOrderUnits([
+  { menuItemId: 'i1', name: 'Spanish Latte', quantity: 3, unitPrice: '20.00', modifiers: [], lineTotal: '60.00' },
+  { menuItemId: 'i2', name: 'Saffron Cake', quantity: 1, unitPrice: '40.00', modifiers: [], lineTotal: '40.00' },
+]);
+assert.equal(splitUnits.length, 4, '3+1 quantities must expand to 4 assignable units');
+const seatChecks = computeSeatSubChecks({
+  units: splitUnits,
+  assignments: { '0-0': 1, '0-1': 2, '0-2': 3, '1-0': 1 },
+  seatCount: 3,
+  orderDiscountCents: 1000, // 10.00 discount
+  orderServiceCents: 500,   // 5.00 service
+  orderTaxCents: 475,       // 4.75 VAT
+  orderTotalCents: 9975,    // 99.75 grand total
+});
+const summedSeatTotals = seatChecks.reduce((s, c) => s + c.totalCents, 0);
+assert.equal(summedSeatTotals, 9975, 'Sum of prorated seat totals must match grand total to the exact cent');
+assert.equal(seatChecks[0].collapsedLines.length, 2);
+assert.equal(seatChecks[1].units.length, 1);
+
+console.log('PASS: All 12 modular verification suites passed (Gateways, Messaging, Redaction, Polling, Hours/Pause, Tenders/CSV, TOTP 2FA, Storage Quota/Cleanup, ZATCA TLV QR, Split Bill by Seat).');
 process.exit(0);

@@ -119,6 +119,7 @@ export const venueConfigSchema = z
     receiptFooterNoteAr: z.string().trim().max(180).optional(),
     receiptShowLogo: z.boolean().optional(),
     receiptShowQr: z.boolean().optional(),
+    receiptShowZatcaQr: z.boolean().optional(),
 
     // Catalog, Allergen & Curbside Option Presets
     defaultItemUnit: z.string().trim().min(1).max(30).optional(),
@@ -213,6 +214,7 @@ export interface ResolvedVenueConfig {
   receiptFooterNoteAr: string;
   receiptShowLogo: boolean;
   receiptShowQr: boolean;
+  receiptShowZatcaQr: boolean;
   defaultItemUnit: string;
   dietaryTagOptions: string[];
   allergenOptions: string[];
@@ -287,6 +289,7 @@ export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
   receiptFooterNoteAr: 'شكراً لزيارتكم — نسعد بلقائكم مجدداً.',
   receiptShowLogo: true,
   receiptShowQr: true,
+  receiptShowZatcaQr: true,
   defaultItemUnit: 'serving',
   dietaryTagOptions: ['Bestseller', 'New', 'Spicy', 'Vegetarian', 'Vegan', 'Gluten-Free'],
   allergenOptions: ['Dairy', 'Gluten', 'Nuts', 'Peanuts', 'Eggs', 'Soy', 'Sesame', 'Shellfish'],
@@ -376,6 +379,7 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
     receiptFooterNoteAr: raw.receiptFooterNoteAr || DEFAULT_VENUE_CONFIG.receiptFooterNoteAr,
     receiptShowLogo: raw.receiptShowLogo ?? DEFAULT_VENUE_CONFIG.receiptShowLogo,
     receiptShowQr: raw.receiptShowQr ?? DEFAULT_VENUE_CONFIG.receiptShowQr,
+    receiptShowZatcaQr: raw.receiptShowZatcaQr ?? DEFAULT_VENUE_CONFIG.receiptShowZatcaQr,
     defaultItemUnit: raw.defaultItemUnit || DEFAULT_VENUE_CONFIG.defaultItemUnit,
     dietaryTagOptions: raw.dietaryTagOptions?.length
       ? raw.dietaryTagOptions

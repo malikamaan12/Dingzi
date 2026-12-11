@@ -28,6 +28,8 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { flushOfflineQueue, resilientApiRequest } from '@/lib/offlineQueue';
+import { useStaffLanguage } from '@/lib/staffI18n';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { useToast } from '@/hooks/use-toast';
 import { playStaffArrivalChime } from '@/lib/pagerAudio';
@@ -48,6 +50,7 @@ interface LastBumpState {
 
 export default function AdminPagersPage() {
   const { toast } = useToast();
+  const { t } = useStaffLanguage();
   const menuQuery = useManagerMenu();
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -66,6 +69,9 @@ export default function AdminPagersPage() {
 
   const { connected: streamConnected } = useRealtimeStream('/api/hospitality/stream', ev => {
     const t = ev.type || '';
+    if (t === 'stream.reconnected') {
+      void flushOfflineQueue();
+    }
     if (
       t === 'stream.reconnected' ||
       t.startsWith('pager.') ||
@@ -120,6 +126,7 @@ export default function AdminPagersPage() {
       id,
       action,
       targetStatus,
+      ticketCode,
     }: {
       id: string;
       action: string;
@@ -129,10 +136,25 @@ export default function AdminPagersPage() {
     }) => {
       const payload: Record<string, unknown> = { action };
       if (targetStatus) payload.targetStatus = targetStatus;
-      const res = await apiRequest('POST', `/api/hospitality/pagers/${id}/transition`, payload);
-      return res.json();
+      return resilientApiRequest(
+        'POST',
+        `/api/hospitality/pagers/${id}/transition`,
+        payload,
+        {
+          label: `Pager ${ticketCode || id.slice(0, 6)} → ${action}`,
+          invalidateKeys: ['/api/hospitality/pagers', '/api/hospitality/smart-tags'],
+        },
+      );
     },
-    onSuccess: (data, vars) => {
+    onSuccess: (outcome, vars) => {
+      if (outcome.queuedOffline) {
+        toast({
+          title: `Saved offline: ${vars.ticketCode || 'Pager'} → ${vars.action}`,
+          description: 'Queued in local storage and will auto-sync on reconnect.',
+        });
+        return;
+      }
+      const data = outcome.data;
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/pagers'] });
       void queryClient.invalidateQueries({ queryKey: ['/api/hospitality/smart-tags'] });
 
@@ -334,7 +356,7 @@ export default function AdminPagersPage() {
       <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-border">
         <div>
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">
-            Virtual Pager &amp; Order Queue
+            {t('Virtual Pager & Order Queue')}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Issue 1-tap pagers, check off items as they prepare, buzz guest phones, and recall bumped tickets.
@@ -351,7 +373,7 @@ export default function AdminPagersPage() {
               className="min-h-10 rounded-xl cursor-pointer gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-300"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Clear Overdue ({staleTicketCount})</span>
+              <span>{t('Clear Overdue')} ({staleTicketCount})</span>
             </Button>
           )}
           <Button
@@ -368,7 +390,7 @@ export default function AdminPagersPage() {
               });
             }}
           >
-            Arm Device Push
+            {t('Arm Device Push')}
           </Button>
           <Button
             type="button"
@@ -377,7 +399,7 @@ export default function AdminPagersPage() {
             className="min-h-10 rounded-xl cursor-pointer"
             onClick={() => setKioskMode(v => !v)}
           >
-            {kioskMode ? 'Exit Counter Kiosk' : 'Counter Kiosk Display'}
+            {kioskMode ? t('Exit Counter Kiosk') : t('Counter Kiosk Display')}
           </Button>
           <Badge variant="secondary" className="px-3 py-1.5 text-xs font-semibold rounded-xl tabular-nums">
             {activeTickets.length} active

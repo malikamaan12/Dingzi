@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { useStaffLanguage } from '@/lib/staffI18n';
 import { useAuth } from '@/hooks/useAuth';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { useToast } from '@/hooks/use-toast';
@@ -26,6 +27,7 @@ import { publicExperienceOrigin } from '@shared/menuIdentity';
 export default function AdminTablesPage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { t } = useStaffLanguage();
   const menuQuery = useManagerMenu();
   const cafe = menuQuery.data?.restaurant;
 
@@ -150,9 +152,9 @@ export default function AdminTablesPage() {
     <div className="space-y-6 max-w-6xl">
       <header className="flex flex-wrap items-center justify-between gap-4 pb-2 border-b">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Tables &amp; Seating</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t('Tables & Seating')}</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Notify waiting guests, seat reservations, and view floor tables.
+            {t('Notify waiting guests, seat reservations, and view floor tables.')}
           </p>
         </div>
         {cafe && (

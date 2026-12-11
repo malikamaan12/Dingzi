@@ -27,6 +27,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useManagerMenu } from '@/lib/managerMenu';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { useStaffLanguage } from '@/lib/staffI18n';
 import { smartPollInterval, useRealtimeStream } from '@/lib/useRealtimeStream';
 import { formatEffectiveRoleTitle, resolveStaffCapabilities } from '@shared/rbac';
 import { resolveVenueConfig } from '@shared/venueConfig';
@@ -46,6 +47,7 @@ type DeskTab = 'pagers' | 'bills' | 'seating';
 export default function AdminFrontDeskPage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { t } = useStaffLanguage();
   const menuQuery = useManagerMenu();
   const cafe = menuQuery.data?.restaurant;
 
@@ -57,11 +59,11 @@ export default function AdminFrontDeskPage() {
 
   const availableTabs = useMemo(() => {
     const list: { id: DeskTab; label: string }[] = [];
-    if (caps.canIssuePagers) list.push({ id: 'pagers', label: 'Pagers & Pickup' });
-    if (caps.canSettlePos) list.push({ id: 'bills', label: 'Unpaid Bills' });
-    if (caps.canManageTables) list.push({ id: 'seating', label: 'Waitlist & Bookings' });
-    return list.length > 0 ? list : [{ id: 'pagers' as const, label: 'Pagers & Pickup' }];
-  }, [caps.canIssuePagers, caps.canSettlePos, caps.canManageTables]);
+    if (caps.canIssuePagers) list.push({ id: 'pagers', label: t('Pagers & Pickup') });
+    if (caps.canSettlePos) list.push({ id: 'bills', label: t('Unpaid Bills') });
+    if (caps.canManageTables) list.push({ id: 'seating', label: t('Waitlist & Bookings') });
+    return list.length > 0 ? list : [{ id: 'pagers' as const, label: t('Pagers & Pickup') }];
+  }, [caps.canIssuePagers, caps.canSettlePos, caps.canManageTables, t]);
 
   const [selectedTab, setSelectedTab] = useState<DeskTab | null>(null);
   const activeTab: DeskTab =
@@ -329,7 +331,7 @@ export default function AdminFrontDeskPage() {
           >
             <Link href="/admin/counter-display" data-testid="button-frontdesk-counter-screen">
               <Monitor className="w-4 h-4 text-[#6236FF]" />
-              <span>Customer QR Screen</span>
+              <span>{t('Customer QR Screen')}</span>
             </Link>
           </Button>
           {caps.canSettlePos && (
@@ -339,7 +341,7 @@ export default function AdminFrontDeskPage() {
             >
               <Link href="/admin/orders">
                 <Receipt className="w-4 h-4" />
-                <span>New Counter Order</span>
+                <span>{t('New Counter Order')}</span>
               </Link>
             </Button>
           )}
@@ -377,7 +379,7 @@ export default function AdminFrontDeskPage() {
             size="sm"
             className="min-h-10 rounded-xl bg-[#C8FF42] text-[#17132E] hover:bg-[#b8f230] font-bold cursor-pointer shrink-0 self-start sm:self-auto"
           >
-            <Link href="/admin/drive-thru">Dispatch Cars</Link>
+            <Link href="/admin/drive-thru">{t('Dispatch Cars')}</Link>
           </Button>
         </div>
       )}
@@ -441,7 +443,7 @@ export default function AdminFrontDeskPage() {
             className="rounded-2xl border bg-card p-4 sm:p-5 space-y-3"
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold">Give Guest a Pager</h2>
+              <h2 className="text-base font-bold">{t('Give Guest a Pager')}</h2>
               {idleCoasters.length > 0 && (
                 <span className="text-xs text-muted-foreground font-mono">
                   {idleCoasters.length} NFC coasters ready
@@ -452,7 +454,7 @@ export default function AdminFrontDeskPage() {
             <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
               <div className="flex-1">
                 <Label htmlFor="fd-guest-name" className="text-xs text-muted-foreground">
-                  Guest Name or Receipt # (optional)
+                  {t('Guest Name or Receipt # (optional)')}
                 </Label>
                 <Input
                   id="fd-guest-name"

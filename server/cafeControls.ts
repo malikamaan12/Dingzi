@@ -12,6 +12,8 @@ import { ObjectStorageService } from './localObjects';
 import { getManagedCafe, mediaOwner } from './accessControl';
 import { mountPricingControls } from './pricingControls';
 import { rateLimit } from './httpSecurity';
+import { cleanupUnusedMediaUrl } from './hospitality/mediaCleanup';
+import { deferRequestTask } from './workerContext';
 const profileFields = [
   'name','nameAr','slug','customDomain','theme','brandAccentHex','currency','timezone','logoUrl','coverMediaUrl','coverMediaType',
   'cuisineType','cuisineTypeAr','address','addressAr','phone','openingHours','openingHoursAr','openTime','closeTime',
@@ -123,13 +125,19 @@ export function mountCafeControls(app: Express) {
       }
       const { userId: _ignoredUserId, expectedUpdatedAt, ...profile } = req.body;
       const data = cafeProfileSchema.parse(profile);
-      const result = await db.transaction(async tx => {
+      const { result, previousLogoUrl, previousCoverUrl } = await db.transaction(async tx => {
         const [current] = await tx.select().from(restaurants).where(eq(restaurants.id, managed.id)).for('update');
         if (!current) throw Object.assign(new Error('Café not found'), { status: 404 });
         if (expectedUpdatedAt && current.updatedAt?.getTime() !== new Date(expectedUpdatedAt).getTime()) throw Object.assign(new Error('This café profile changed after you opened it. Reload before saving.'), { status: 409 });
         const [cafe] = await tx.update(restaurants).set({ ...data, version: (current.version || 1) + 1, updatedAt: new Date() }).where(eq(restaurants.id, current.id)).returning();
-        return cafe;
+        return { result: cafe, previousLogoUrl: current.logoUrl, previousCoverUrl: current.coverMediaUrl };
       });
+      if (previousLogoUrl && previousLogoUrl !== result.logoUrl) {
+        deferRequestTask(cleanupUnusedMediaUrl(previousLogoUrl, result.logoUrl));
+      }
+      if (previousCoverUrl && previousCoverUrl !== result.coverMediaUrl) {
+        deferRequestTask(cleanupUnusedMediaUrl(previousCoverUrl, result.coverMediaUrl));
+      }
       res.json(result);
     } catch(e: any) {
       if (e?.code === '23505' || e?.cause?.code === '23505') {
@@ -166,17 +174,22 @@ export function mountCafeControls(app: Express) {
       if (new Set(options.map(v => v.label.toLowerCase())).size !== options.length) return res.status(400).json({ message: 'Price option labels must be unique' });
       const values = { ...data, price: String(data.price), discount: String(data.discount || 0) };
       const revision = req.body.expectedUpdatedAt === undefined ? undefined : z.string().datetime().parse(req.body.expectedUpdatedAt);
-      const result = await db.transaction(async tx => {
+      const { result, previousImageUrl } = await db.transaction(async tx => {
+        let oldImg: string | null = null;
         if (id) {
           const [current] = await tx.select().from(menuItems).where(eq(menuItems.id, id)).for('update');
           if (!current) throw Object.assign(new Error('Item not found'), { status: 404 });
           if (revision && current.updatedAt?.getTime() !== new Date(revision).getTime()) throw Object.assign(new Error('This item changed after you opened it. Close the editor, refresh, and try again.'), { status: 409 });
+          oldImg = current.imageUrl ?? null;
         }
         const [item] = id ? await tx.update(menuItems).set({ ...values, updatedAt: new Date() }).where(eq(menuItems.id, id)).returning() : await tx.insert(menuItems).values(values).returning();
         await tx.delete(menuItemPriceVariants).where(eq(menuItemPriceVariants.menuItemId, item.id));
         const variants = options.length ? await tx.insert(menuItemPriceVariants).values(options.map((v, order) => ({ ...v, menuItemId: item.id, price: String(v.price), discount: String(v.discount || 0), order }))).returning() : [];
-        return { ...item, variants };
+        return { result: { ...item, variants }, previousImageUrl: oldImg };
       });
+      if (previousImageUrl && previousImageUrl !== result.imageUrl) {
+        deferRequestTask(cleanupUnusedMediaUrl(previousImageUrl, result.imageUrl));
+      }
       res.json(result);
     } catch (e) { if (e instanceof z.ZodError) return res.status(400).json({ message: e.issues.map(i => i.message).join(', ') }); next(e); }
   });

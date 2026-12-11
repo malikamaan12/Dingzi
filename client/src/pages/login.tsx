@@ -9,12 +9,14 @@ import { queryClient } from '@/lib/queryClient';
 import { notifySessionChanged } from '@/lib/sessionSync';
 import { StaffBrand } from '@/components/staff-brand';
 import { StaffThemeToggle } from '@/components/staff-theme';
+import { StaffLanguageToggle, useStaffLanguage } from '@/lib/staffI18n';
 import { defaultStaffHomePath } from '@/lib/roleHome';
 import { usePlatformConfig } from '@/lib/usePlatformConfig';
 
 const LAST_VENUE_STORAGE_KEY = 'dingzi-last-station-venue';
 
 export default function Login() {
+  const { t } = useStaffLanguage();
   const platformCfg = usePlatformConfig();
   const [mode, setMode] = useState<'email' | 'pin'>('email');
   const [email, setEmail] = useState('');
@@ -186,9 +188,12 @@ export default function Login() {
       <header className="staff-login-top">
         <span className="inline-flex items-center gap-1.5">
           <strong className="font-display font-bold lowercase text-foreground text-sm tracking-tight">dingzi</strong>
-          <span className="text-muted-foreground">· Hospitality Operations</span>
+          <span className="text-muted-foreground">· {t('Hospitality Operations')}</span>
         </span>
-        <StaffThemeToggle />
+        <div className="flex items-center gap-2">
+          <StaffLanguageToggle />
+          <StaffThemeToggle />
+        </div>
       </header>
       <main className="staff-login-stage">
         <section className="staff-login-card" aria-labelledby="staff-login-title">
@@ -215,7 +220,7 @@ export default function Login() {
               }`}
             >
               <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Work Email</span>
+              <span>{t('Work Email')}</span>
             </button>
             <button
               type="button"
@@ -230,7 +235,7 @@ export default function Login() {
               }`}
             >
               <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Station PIN</span>
+              <span>{t('Station PIN')}</span>
             </button>
           </div>
 
@@ -312,7 +317,7 @@ export default function Login() {
           ) : mode === 'email' ? (
             <form onSubmit={handleEmailSubmit} className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="email">Email address</Label>
+                <Label htmlFor="email">{t('Email address')}</Label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -331,7 +336,7 @@ export default function Login() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
+                <Label htmlFor="password">{t('Password')}</Label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -362,7 +367,7 @@ export default function Login() {
               {mfaRequired && (
                 <div className="space-y-1.5 rounded-xl border border-[#6236FF]/40 bg-[#EFEAFF]/40 dark:bg-[#241E42] p-3">
                   <Label htmlFor="totp-code" className="text-xs font-semibold">
-                    6-Digit Authenticator Code (2FA)
+                    {t('6-Digit Authenticator Code (2FA)')}
                   </Label>
                   <Input
                     id="totp-code"
@@ -389,18 +394,18 @@ export default function Login() {
                   className="text-xs font-medium text-primary hover:underline cursor-pointer"
                   data-testid="button-forgot-password"
                 >
-                  Forgot password?
+                  {t('Forgot password?')}
                 </button>
               </div>
               <Button type="submit" className="staff-sign-in" disabled={isLoading} data-testid="button-login-submit">
                 {isLoading ? (
                   <>
                     <Loader2 className="animate-spin" />
-                    Signing in…
+                    {t('Signing in…')}
                   </>
                 ) : (
                   <>
-                    Sign in to dingzi
+                    {t('Sign in to dingzi')}
                     <ArrowRight />
                   </>
                 )}
@@ -409,7 +414,7 @@ export default function Login() {
           ) : (
             <form onSubmit={handlePinSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="venue-code">Venue Slug or Name</Label>
+                <Label htmlFor="venue-code">{t('Venue Slug or Name')}</Label>
                 <div className="relative">
                   <Store className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -426,7 +431,7 @@ export default function Login() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="station-pin">6-Digit Reception / Station PIN</Label>
+                <Label htmlFor="station-pin">{t('6-Digit Reception / Station PIN')}</Label>
                 <Input
                   id="station-pin"
                   type="password"

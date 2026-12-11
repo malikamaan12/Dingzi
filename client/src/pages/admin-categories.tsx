@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { useMutation } from '@tanstack/react-query';
-import { Plus, Pencil, Trash2, ArrowUp, ArrowDown, FolderOpen, Clock, Eye, EyeOff } from 'lucide-react';
+import { Plus, Pencil, Trash2, ArrowUp, ArrowDown, FolderOpen, Clock, Eye, EyeOff, ChefHat } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,8 +10,27 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest } from '@/lib/queryClient';
 import { useManagerMenu, refreshCafe } from '@/lib/managerMenu';
-import { CATEGORY_MENU_GROUPS, type CategoryMenuGroupSetting } from '@shared/venueConfig';
+import { CATEGORY_MENU_GROUPS, resolveVenueConfig, type CategoryMenuGroupSetting } from '@shared/venueConfig';
+import { useStaffLanguage } from '@/lib/staffI18n';
 import type { Category } from '@shared/schema';
+
+const KDS_STATION_PRESETS = [
+  'Bar / Drinks',
+  'Hot Kitchen',
+  'Bakery & Sweets',
+  'Cold Bar',
+  'Grill / Oven',
+  'Expo / Packaging',
+  'General Prep',
+] as const;
+
+function autoStationForGroup(group?: string | null): string {
+  const g = (group || 'auto').toLowerCase();
+  if (g === 'drinks') return 'Bar / Drinks';
+  if (g === 'sweets') return 'Bakery & Sweets';
+  if (g === 'food' || g === 'snacks') return 'Hot Kitchen';
+  return 'General Prep';
+}
 
 const GROUP_LABELS: Record<CategoryMenuGroupSetting, string> = {
   auto: 'Auto-detect from title',
@@ -23,11 +42,14 @@ const GROUP_LABELS: Record<CategoryMenuGroupSetting, string> = {
 
 export default function AdminCategories() {
   const query = useManagerMenu(), { toast } = useToast();
+  const { t } = useStaffLanguage();
   const [editor, setEditor] = useState<{
     id?: string;
     title: string;
     titleAr: string;
     menuGroup: CategoryMenuGroupSetting;
+    kdsStation: string;
+    customStation: string;
     isVisible: boolean;
     availableFrom: string;
     availableUntil: string;
@@ -35,6 +57,7 @@ export default function AdminCategories() {
   const [deleting, setDeleting] = useState<Category | null>(null);
   const [error, setError] = useState('');
   const data = query.data, cafe = data?.restaurant;
+  const venueCfg = resolveVenueConfig(cafe?.venueConfig);
   const cats = [...(data?.categories || [])].sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
   const count = (id: string) => data?.items.filter(i => i.categoryId === id).length || 0;
   const fail = (e: Error) => toast({ title: 'Could not update categories', description: e.message, variant: 'destructive' });
@@ -56,16 +79,35 @@ export default function AdminCategories() {
         availableUntil: editor.availableUntil.trim() || null,
         ...(editor.id ? {} : { restaurantId: cafe.id, order: Math.max(-1, ...cats.map(c => c.order)) + 1 }),
       };
-      await apiRequest(
+      const savedRes = await apiRequest(
         editor.id ? 'PUT' : 'POST',
         editor.id ? `/api/categories/${editor.id}` : '/api/categories',
         payload,
       );
+      const savedCat = await savedRes.json().catch(() => null);
+      const targetId = editor.id || savedCat?.id;
+      if (targetId) {
+        const resolvedStation =
+          editor.kdsStation === '__custom__' ? editor.customStation.trim() : editor.kdsStation.trim();
+        const existingStations = { ...venueCfg.categoryStations };
+        const prevStation = existingStations[targetId] || '';
+        if (resolvedStation !== prevStation) {
+          if (resolvedStation) existingStations[targetId] = resolvedStation;
+          else delete existingStations[targetId];
+          await apiRequest('POST', '/api/restaurant', {
+            venueConfig: {
+              ...(cafe.venueConfig && typeof cafe.venueConfig === 'object' ? cafe.venueConfig : {}),
+              categoryStations: existingStations,
+            },
+          });
+        }
+      }
     },
     onSuccess: async () => {
       setEditor(null);
+      await refreshCafe('profile');
       await refreshCafe();
-      toast({ title: 'Category saved' });
+      toast({ title: 'Category & KDS station saved' });
     },
     onError: (e: Error) => setError(e.message),
   });
@@ -107,20 +149,31 @@ export default function AdminCategories() {
     <div className="space-y-6">
       <div className="manager-section-heading pb-4 border-b border-border">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">Menu Categories &amp; Daypart Schedules</h1>
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">
+            {t('Menu Categories & KDS Routing')}
+          </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {cats.length} categories · {data?.items.length} items. Toggle visibility or set optional Breakfast/Dinner time windows.
+            {cats.length} {t('Categories')} · {data?.items.length} {t('Menu Items')}. Map each category to a Kitchen Prep station or set Breakfast/Dinner hours.
           </p>
         </div>
         <Button
           className="min-h-11 cursor-pointer"
           onClick={() => {
             setError('');
-            setEditor({ title: '', titleAr: '', menuGroup: 'auto', isVisible: true, availableFrom: '', availableUntil: '' });
+            setEditor({
+              title: '',
+              titleAr: '',
+              menuGroup: 'auto',
+              kdsStation: '',
+              customStation: '',
+              isVisible: true,
+              availableFrom: '',
+              availableUntil: '',
+            });
           }}
         >
-          <Plus className="w-4 h-4 mr-2" aria-hidden="true" />
-          Create category
+          <Plus className="w-4 h-4 me-2" aria-hidden="true" />
+          {t('Create category')}
         </Button>
       </div>
 
@@ -144,6 +197,13 @@ export default function AdminCategories() {
                     {c.menuGroup}
                   </span>
                 )}
+                <span
+                  data-testid={`badge-kds-station-${c.id}`}
+                  className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-[#EFEAFF] text-[#4B1FE0] dark:bg-[#6236FF]/20 dark:text-[#D4C7FF] font-medium"
+                >
+                  <ChefHat className="w-3 h-3" aria-hidden="true" />
+                  {venueCfg.categoryStations[c.id] || `${autoStationForGroup(c.menuGroup)} (Auto)`}
+                </span>
                 {c.isVisible === false && (
                   <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
                     <EyeOff className="w-3 h-3" aria-hidden="true" /> Hidden
@@ -181,11 +241,15 @@ export default function AdminCategories() {
                 aria-label={`Edit ${c.title}`}
                 onClick={() => {
                   setError('');
+                  const mapped = venueCfg.categoryStations[c.id] || '';
+                  const isPreset = !mapped || (KDS_STATION_PRESETS as readonly string[]).includes(mapped);
                   setEditor({
                     id: c.id,
                     title: c.title,
                     titleAr: c.titleAr || '',
                     menuGroup: ((c.menuGroup as CategoryMenuGroupSetting | null) || 'auto'),
+                    kdsStation: isPreset ? mapped : '__custom__',
+                    customStation: isPreset ? '' : mapped,
                     isVisible: c.isVisible !== false,
                     availableFrom: c.availableFrom || '',
                     availableUntil: c.availableUntil || '',
@@ -258,6 +322,38 @@ export default function AdminCategories() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="category-kds-station">KDS Kitchen / Bar Prep Station</Label>
+              <select
+                id="category-kds-station"
+                data-testid="select-category-kds-station"
+                className="manager-select w-full h-11"
+                value={editor?.kdsStation ?? ''}
+                onChange={e =>
+                  setEditor(prev => (prev ? { ...prev, kdsStation: e.target.value } : prev))
+                }
+              >
+                <option value="">Auto ({autoStationForGroup(editor?.menuGroup)})</option>
+                {KDS_STATION_PRESETS.map(station => (
+                  <option key={station} value={station}>
+                    {station}
+                  </option>
+                ))}
+                <option value="__custom__">Custom station name…</option>
+              </select>
+              {editor?.kdsStation === '__custom__' && (
+                <Input
+                  maxLength={40}
+                  placeholder="e.g. Matcha Bar, Pastry Oven, Shawarma"
+                  value={editor.customStation}
+                  onChange={e =>
+                    setEditor(prev => (prev ? { ...prev, customStation: e.target.value } : prev))
+                  }
+                  className="h-11"
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
