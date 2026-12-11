@@ -1,5 +1,5 @@
 /* dingzi — Service Worker (PWA Shell + High-Urgency Lock-Screen Web Push + 1-Tap Acknowledge) */
-const CACHE_NAME = 'dingzi-pwa-shell-v4';
+const CACHE_NAME = 'dingzi-pwa-shell-v5';
 const PRECACHE_URLS = [
   '/manifest.webmanifest',
   '/brand/dingzi-favicon-192.png',

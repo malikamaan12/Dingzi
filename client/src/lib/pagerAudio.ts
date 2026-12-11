@@ -2,6 +2,8 @@
 // Synchronous AudioContext priming ensures iOS Safari & Android Chrome never lose user activation before async permissions.
 
 let sharedAudioCtx: AudioContext | null = null;
+let bgKeepAliveOsc: OscillatorNode | null = null;
+let bgKeepAliveGain: GainNode | null = null;
 
 function ensureAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -13,6 +15,42 @@ function ensureAudioContext(): AudioContext | null {
     void sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
+}
+
+/**
+ * Keeps a continuous sub-audible 18 Hz oscillator (-74 dBFS) connected inside AudioContext
+ * so iOS Safari and Android Chrome never suspend the WebAudio graph when the phone locks.
+ */
+export function startBackgroundAudioKeepAliveOsc(): boolean {
+  const ctx = ensureAudioContext();
+  if (!ctx) return false;
+  try {
+    if (!bgKeepAliveOsc) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 18;
+      gain.gain.value = 0.0002;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      bgKeepAliveOsc = osc;
+      bgKeepAliveGain = gain;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function stopBackgroundAudioKeepAliveOsc() {
+  try {
+    bgKeepAliveOsc?.stop();
+    bgKeepAliveOsc?.disconnect();
+    bgKeepAliveGain?.disconnect();
+  } catch {}
+  bgKeepAliveOsc = null;
+  bgKeepAliveGain = null;
 }
 
 /**
@@ -131,14 +169,30 @@ export function playPagerReadyAlert(
     Notification.permission === 'granted' &&
     document.hidden
   ) {
-    try {
-      new Notification(title, {
-        body,
-        icon: '/brand/dingzi-favicon-192.png',
-        badge: '/brand/dingzi-favicon-192.png',
-        tag: 'dingzi-foreground-pager',
-      });
-    } catch {}
+    const notifOptions: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
+      body,
+      icon: '/brand/dingzi-favicon-192.png',
+      badge: '/brand/dingzi-favicon-192.png',
+      tag: 'dingzi-locked-pager-alarm',
+      renotify: true,
+      requireInteraction: true,
+      silent: false,
+      vibrate: [300, 120, 300, 120, 500, 160, 600],
+    };
+    // Android Chrome & iOS PWA require ServiceWorkerRegistration.showNotification() (new Notification() throws TypeError on Android)
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.ready
+        .then(reg => reg.showNotification(title, notifOptions))
+        .catch(() => {
+          try {
+            new Notification(title, notifOptions);
+          } catch {}
+        });
+    } else {
+      try {
+        new Notification(title, notifOptions);
+      } catch {}
+    }
   }
 }
 

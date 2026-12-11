@@ -80,9 +80,9 @@ function GuestWaitlistContent() {
     refetchInterval: q => {
       const st = q.state.data?.entry?.status;
       if (st && ['seated', 'released', 'expired', 'cancelled'].includes(st)) return false;
-      return smartPollInterval(streamConnected, 8_000, { connectedMs: 45_000 });
+      return smartPollInterval(streamConnected, 6_000, { connectedMs: 15_000 });
     },
-    refetchIntervalInBackground: !streamStopped && !streamConnected,
+    refetchIntervalInBackground: !streamStopped,
   });
 
   const data = query.data;
@@ -124,17 +124,26 @@ function GuestWaitlistContent() {
 
   useEffect(() => {
     if (!token || !entry || !restaurant || audioArmed || !['waiting', 'ready'].includes(entry.status)) return;
-    const onFirstTouch = () => {
+    let armedLocally = false;
+    const onTrustedGesture = () => {
+      if (armedLocally) return;
       void armLockScreenAudioKeepAlive({ cafeName: restaurant.name, ticketCode: entry.ticketCode }).then(ok => {
-        if (ok) void reportGuestAudioKeepAliveArmed(`waitlist:${token}`);
+        if (ok) {
+          armedLocally = true;
+          void reportGuestAudioKeepAliveArmed(`waitlist:${token}`);
+          cleanup();
+        }
       });
     };
-    window.addEventListener('pointerdown', onFirstTouch, { once: true, passive: true });
-    window.addEventListener('keydown', onFirstTouch, { once: true });
-    return () => {
-      window.removeEventListener('pointerdown', onFirstTouch);
-      window.removeEventListener('keydown', onFirstTouch);
+    const cleanup = () => {
+      window.removeEventListener('touchend', onTrustedGesture);
+      window.removeEventListener('click', onTrustedGesture);
+      window.removeEventListener('keydown', onTrustedGesture);
     };
+    window.addEventListener('touchend', onTrustedGesture, { passive: true });
+    window.addEventListener('click', onTrustedGesture, { passive: true });
+    window.addEventListener('keydown', onTrustedGesture);
+    return cleanup;
   }, [token, entry?.ticketCode, entry?.status, restaurant?.name, audioArmed]);
 
   useEffect(() => {

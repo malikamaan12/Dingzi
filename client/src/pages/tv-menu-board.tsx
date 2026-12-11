@@ -320,6 +320,12 @@ export function TvMenuBoardSurface({
     () => distributeSectionsAcrossColumns(currentSections, effectiveColumns, safeRowsPerCol),
     [currentSections, effectiveColumns, safeRowsPerCol],
   );
+  const activeColumnBuckets = useMemo(() => {
+    const nonEmpty = columnBuckets.filter(col => col.length > 0);
+    return nonEmpty.length > 0 ? nonEmpty : columnBuckets.slice(0, 1);
+  }, [columnBuckets]);
+  const renderedColCount = Math.max(1, activeColumnBuckets.length);
+  const isDarkTheme = tvCfg.theme !== 'editorial_light';
 
   useEffect(() => {
     if (paused || totalSlides <= 1 || tvCfg.autoRotateSecs <= 0) return;
@@ -402,6 +408,7 @@ export function TvMenuBoardSurface({
 
   const isPortraitLike = viewport.height > viewport.width;
   const isCompactPhone = viewport.width <= 460;
+  const thumbPx = isCompactPhone ? 46 : tvCfg.density === 'dense' ? 48 : tvCfg.density === 'spacious' ? 68 : 56;
 
   return (
     <div
@@ -548,11 +555,11 @@ export function TvMenuBoardSurface({
         ) : (
           <div
             style={{
-              gridTemplateColumns: `repeat(${effectiveColumns}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${renderedColCount}, minmax(0, 1fr))`,
             }}
             className={`grid ${isCompactPhone ? 'gap-3' : 'gap-5'} ${isMobileHandheld ? '' : 'h-full'} items-start`}
           >
-            {columnBuckets.map((colSections, colIndex) => (
+            {activeColumnBuckets.map((colSections, colIndex) => (
               <div key={colIndex} className="flex flex-col gap-4 min-w-0">
                 {colSections.map((section, sIdx) => (
                   <section
@@ -561,22 +568,33 @@ export function TvMenuBoardSurface({
                       backgroundColor: tokens.surface,
                       borderColor: tokens.surfaceBorder,
                     }}
-                    className={`${isCompactPhone ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} border flex flex-col gap-2.5 min-w-0`}
+                    className={`${isCompactPhone ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} border flex flex-col gap-2.5 min-w-0 overflow-hidden`}
                   >
                     <div
                       style={{ borderColor: tokens.surfaceBorder }}
-                      className="flex items-baseline justify-between gap-2 pb-2 border-b"
+                      className="flex items-center justify-between gap-3 pb-2.5 border-b min-w-0"
                     >
-                      <h2
-                        style={{ color: tokens.accent }}
-                        className={`font-display font-extrabold tracking-tight truncate ${
-                          isCompactPhone ? 'text-base' : tvCfg.density === 'spacious' ? 'text-2xl' : 'text-xl'
-                        }`}
-                      >
-                        {isRtlOnly ? section.titleAr || section.title : section.title}
-                      </h2>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          style={{ backgroundColor: isDarkTheme ? tokens.priceColor : tokens.accent }}
+                          className="w-1.5 h-6 rounded-full shrink-0"
+                          aria-hidden="true"
+                        />
+                        <h2
+                          style={{ color: isDarkTheme ? '#FFFFFF' : tokens.accent }}
+                          className={`font-display font-extrabold tracking-tight truncate ${
+                            isCompactPhone ? 'text-base' : tvCfg.density === 'spacious' ? 'text-2xl' : 'text-xl'
+                          }`}
+                        >
+                          {isRtlOnly ? section.titleAr || section.title : section.title}
+                        </h2>
+                      </div>
                       {langMode === 'bilingual' && section.titleAr && (
-                        <span dir="rtl" style={{ color: tokens.muted }} className="text-sm font-bold shrink-0">
+                        <span
+                          dir="rtl"
+                          style={{ color: isDarkTheme ? tokens.priceColor : tokens.muted }}
+                          className="text-sm font-bold shrink-0"
+                        >
                           {section.titleAr}
                         </span>
                       )}
@@ -587,24 +605,39 @@ export function TvMenuBoardSurface({
                         <li
                           key={item.id}
                           style={{ borderColor: tokens.surfaceBorder }}
-                          className={`flex items-center gap-3 min-w-0 ${
-                            tvCfg.density === 'dense' ? 'py-1.5' : 'py-2.5'
+                          className={`flex items-center gap-3.5 min-w-0 overflow-hidden ${
+                            tvCfg.density === 'dense' ? 'py-2' : 'py-2.5'
                           }`}
                         >
                           {tvCfg.showPhotos && item.imageUrl && (
-                            <img
-                              src={item.imageUrl}
-                              alt=""
-                              className={`${
-                                isCompactPhone || tvCfg.density === 'dense' ? 'w-11 h-11' : 'w-13 h-13'
-                              } rounded-xl object-cover border border-white/10 shrink-0`}
-                            />
+                            <div
+                              style={{
+                                width: `${thumbPx}px`,
+                                height: `${thumbPx}px`,
+                                minWidth: `${thumbPx}px`,
+                                minHeight: `${thumbPx}px`,
+                                maxWidth: `${thumbPx}px`,
+                                maxHeight: `${thumbPx}px`,
+                              }}
+                              className="rounded-xl overflow-hidden border border-white/15 bg-black/20 shrink-0"
+                            >
+                              <img
+                                src={item.imageUrl}
+                                alt=""
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'cover',
+                                  display: 'block',
+                                }}
+                              />
+                            </div>
                           )}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
+                          <div className="min-w-0 flex-1 overflow-hidden">
+                            <div className="flex items-baseline justify-between gap-3 min-w-0">
+                              <div className="min-w-0 flex-1 flex items-baseline gap-2 flex-wrap">
                                 <strong
-                                  className={`font-bold leading-snug ${
+                                  className={`font-bold leading-snug truncate max-w-full ${
                                     isCompactPhone
                                       ? 'text-sm'
                                       : tvCfg.density === 'spacious'
@@ -615,14 +648,14 @@ export function TvMenuBoardSurface({
                                   {isRtlOnly ? item.nameAr || item.name : item.name}
                                 </strong>
                                 {langMode === 'bilingual' && item.nameAr && (
-                                  <span dir="rtl" style={{ color: tokens.muted }} className="text-xs font-medium">
+                                  <span dir="rtl" style={{ color: tokens.muted }} className="text-xs font-medium truncate">
                                     {item.nameAr}
                                   </span>
                                 )}
                                 {item.specialDate === today && (
                                   <span
                                     style={{ backgroundColor: tokens.badgeBg, color: tokens.badgeText }}
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0"
                                   >
                                     <Flame className="w-2.5 h-2.5" />
                                     Special

@@ -191,9 +191,9 @@ function VirtualPagerContent() {
     refetchInterval: q => {
       const st = q.state.data?.ticket?.status;
       if (st && ['collected', 'cancelled', 'no_show'].includes(st)) return false;
-      return smartPollInterval(streamConnected, 8_000, { connectedMs: 45_000 });
+      return smartPollInterval(streamConnected, 6_000, { connectedMs: 15_000 });
     },
-    refetchIntervalInBackground: !streamStopped && !streamConnected,
+    refetchIntervalInBackground: !streamStopped,
   });
 
   const data = pagerQuery.data;
@@ -257,21 +257,38 @@ function VirtualPagerContent() {
     };
   }, [token, isSilentPreview]);
 
-  // Auto-arm lock-screen speaker keep-alive on the guest's very first touch anywhere on the pass
+  // Auto-arm lock-screen speaker keep-alive on iOS Safari (touchend/click) and Android/Desktop;
+  // stays listening until playback actually unlocks so a non-activating event never drops arming.
   useEffect(() => {
     if (!token || !ticket || !restaurant || isSilentPreview || audioArmed || ticket.status === 'collected') return;
-    const onFirstTouch = () => {
+    let armedLocally = false;
+    const onTrustedGesture = () => {
+      if (armedLocally) return;
       void armLockScreenAudioKeepAlive({ cafeName: restaurant.name, ticketCode: ticket.ticketCode }).then(ok => {
-        if (ok) void reportGuestAudioKeepAliveArmed(`pager:${token}`);
+        if (ok) {
+          armedLocally = true;
+          void reportGuestAudioKeepAliveArmed(`pager:${token}`);
+          if (ticket.status === 'ready' && !ticket.acknowledgedAt && !isRinging) {
+            startContinuousRinger({
+              cafeName: restaurant.name,
+              ticketCode: ticket.ticketCode,
+              subtitle: readySubtitle,
+            });
+          }
+          cleanup();
+        }
       });
     };
-    window.addEventListener('pointerdown', onFirstTouch, { once: true, passive: true });
-    window.addEventListener('keydown', onFirstTouch, { once: true });
-    return () => {
-      window.removeEventListener('pointerdown', onFirstTouch);
-      window.removeEventListener('keydown', onFirstTouch);
+    const cleanup = () => {
+      window.removeEventListener('touchend', onTrustedGesture);
+      window.removeEventListener('click', onTrustedGesture);
+      window.removeEventListener('keydown', onTrustedGesture);
     };
-  }, [token, ticket?.ticketCode, ticket?.status, restaurant?.name, isSilentPreview, audioArmed]);
+    window.addEventListener('touchend', onTrustedGesture, { passive: true });
+    window.addEventListener('click', onTrustedGesture, { passive: true });
+    window.addEventListener('keydown', onTrustedGesture);
+    return cleanup;
+  }, [token, ticket?.ticketCode, ticket?.status, ticket?.acknowledgedAt, restaurant?.name, isSilentPreview, audioArmed, isRinging, readySubtitle]);
 
   useEffect(() => {
     if (!ticket?.status) return;
@@ -343,7 +360,10 @@ function VirtualPagerContent() {
     // Start audio keep-alive synchronously BEFORE awaiting Push permission so iOS Safari preserves user activation
     const audioPromise = preArmAudioOnUserGesture({ cafeName: restaurant.name, ticketCode: ticket.ticketCode });
     const subRes = await subscribeGuestLockScreenPush(`pager:${token}`);
-    await audioPromise;
+    const audioOk = await audioPromise;
+    if (audioOk) {
+      void reportGuestAudioKeepAliveArmed(`pager:${token}`);
+    }
     setPushMode(subRes.mode);
     setPushNote(subRes.reason || '');
     void queryClient.invalidateQueries({ queryKey: ['/api/public/pager', token] });
@@ -631,6 +651,37 @@ function VirtualPagerContent() {
               );
             })}
           </ol>
+
+          {/* Prominent 1-Tap Locked-Phone Ringing Banner (Guarantees speaker + Web Push work when locked) */}
+          {!isCollected && !audioArmed && (
+            <button
+              type="button"
+              onClick={handleArmLockScreen}
+              data-testid="banner-arm-locked-ring"
+              className="mb-4 w-full rounded-2xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white px-4 py-3 text-start flex items-center justify-between gap-3 shadow-md cursor-pointer transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-white/15 grid place-items-center shrink-0">
+                  <Volume2 className="w-5 h-5 text-[#C8FF42]" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-sm font-bold leading-snug">
+                    {language === 'ar'
+                      ? 'اضغط هنا ليرن هاتفك حتى لو كانت الشاشة مقفلة'
+                      : 'Tap here so your phone rings even when locked'}
+                  </strong>
+                  <span className="block text-[11px] text-white/80">
+                    {language === 'ar'
+                      ? 'يفعّل رنين الخلفية والإشعارات الفورية والاهتزاز'
+                      : 'Activates background speaker ringer, vibration & lock-screen push'}
+                  </span>
+                </div>
+              </div>
+              <span className="px-3 py-1.5 rounded-xl bg-[#C8FF42] text-[#17132E] text-xs font-extrabold shrink-0">
+                {language === 'ar' ? 'تفعيل' : 'Enable'}
+              </span>
+            </button>
+          )}
 
           {/* Integrated 1-Tap Sound & Lock-Screen Bar */}
           {!isCollected && (

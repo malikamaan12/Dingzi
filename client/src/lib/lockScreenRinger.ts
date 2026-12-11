@@ -10,7 +10,12 @@
 // 3. alarmEl is pre-loaded and gesture-primed separately with the rising 3-note marimba-bell WAV so calling
 //    alarmEl.play() while locked plays immediately at full speaker volume alongside WebAudio + Haptics.
 
-import { playPagerReadyAlert, primeAudioContextSync } from './pagerAudio';
+import {
+  playPagerReadyAlert,
+  primeAudioContextSync,
+  startBackgroundAudioKeepAliveOsc,
+  stopBackgroundAudioKeepAliveOsc,
+} from './pagerAudio';
 
 const AUTO_SILENCE_MS = 90_000;
 
@@ -18,6 +23,7 @@ let keepAliveWavUrl: string | null = null;
 let alarmWavUrl: string | null = null;
 let keepAliveEl: HTMLAudioElement | null = null;
 let alarmEl: HTMLAudioElement | null = null;
+let keepAliveSwappedToAlarm = false;
 let alarmPrimed = false;
 let isAudioKeepAliveArmed = false;
 let isRingingNow = false;
@@ -207,9 +213,14 @@ async function acquireWakeLock() {
 export function preArmAudioOnUserGesture(meta?: { cafeName: string; ticketCode: string }): Promise<boolean> {
   if (meta) activeMeta = meta;
   primeAudioContextSync();
+  startBackgroundAudioKeepAliveOsc();
 
   const ka = ensureKeepAliveElement();
   const al = ensureAlarmElement();
+  if (ka && keepAliveSwappedToAlarm && !isRingingNow) {
+    ka.src = getKeepAliveWavUrl();
+    keepAliveSwappedToAlarm = false;
+  }
 
   const kaPromise = ka
     ? ka
@@ -276,7 +287,30 @@ export function startContinuousRinger(meta: { cafeName: string; ticketCode: stri
     try {
       al.currentTime = 0;
     } catch {}
-    void al.play().catch(() => {});
+    const playPromise = al.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      void playPromise.catch(() => {
+        // Locked iOS/Android fallback: reuse the ALREADY-PLAYING keepAliveEl media session directly
+        if (ka && isRingingNow) {
+          keepAliveSwappedToAlarm = true;
+          ka.src = getAlarmWavUrl();
+          ka.muted = false;
+          ka.volume = 1.0;
+          ka.loop = true;
+          try {
+            ka.currentTime = 0;
+          } catch {}
+          void ka.play().catch(() => {});
+        }
+      });
+    }
+  } else if (ka) {
+    keepAliveSwappedToAlarm = true;
+    ka.src = getAlarmWavUrl();
+    ka.muted = false;
+    ka.volume = 1.0;
+    ka.loop = true;
+    void ka.play().catch(() => {});
   }
 
   playPagerReadyAlert(
@@ -358,15 +392,27 @@ export function stopContinuousRinger(keepMonitoringMeta?: { cafeName: string; ti
   if (keepMonitoringMeta) {
     activeMeta = keepMonitoringMeta;
     const ka = ensureKeepAliveElement();
-    if (ka && ka.paused) {
-      void ka
-        .play()
-        .then(() => setArmedState(true))
-        .catch(() => {});
+    if (ka) {
+      if (keepAliveSwappedToAlarm) {
+        ka.src = getKeepAliveWavUrl();
+        ka.loop = true;
+        keepAliveSwappedToAlarm = false;
+      }
+      if (ka.paused || keepAliveSwappedToAlarm) {
+        void ka
+          .play()
+          .then(() => setArmedState(true))
+          .catch(() => {});
+      }
     }
     updateMediaSession(`Pager ${keepMonitoringMeta.ticketCode} · On My Way`, keepMonitoringMeta.cafeName, 'playing');
   } else {
+    stopBackgroundAudioKeepAliveOsc();
     if (keepAliveEl) {
+      if (keepAliveSwappedToAlarm) {
+        keepAliveEl.src = getKeepAliveWavUrl();
+        keepAliveSwappedToAlarm = false;
+      }
       keepAliveEl.pause();
     }
     setArmedState(false);
