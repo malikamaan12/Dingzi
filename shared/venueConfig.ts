@@ -50,6 +50,27 @@ export type StarterMenuTemplateId = (typeof STARTER_MENU_TEMPLATES)[number];
 export const KITCHEN_PRINTER_MODES = ['browser_slip', 'web_serial', 'http_epos'] as const;
 export type KitchenPrinterMode = (typeof KITCHEN_PRINTER_MODES)[number];
 
+export const DEFAULT_VENUE_TENDERS = ['cash', 'card_pos', 'bank_transfer'] as const;
+
+export const TENDER_DISPLAY_LABELS: Readonly<Record<string, { en: string; ar: string }>> = {
+  cash: { en: 'Cash Drawer', ar: 'نقداً (الصندوق)' },
+  card_pos: { en: 'Card Terminal (POS)', ar: 'بطاقة (جهاز الدفع)' },
+  bank_transfer: { en: 'Bank Transfer / Fawran', ar: 'تحويل بنكي / فوران' },
+  skipcash: { en: 'SkipCash Online', ar: 'سكيب كاش أونلاين' },
+  sadad: { en: 'Sadad Online', ar: 'سداد أونلاين' },
+  external_pos: { en: 'External POS', ar: 'نقطة بيع خارجية' },
+  split: { en: 'Split Tender', ar: 'دفع مقسّم' },
+  venue_unspecified: { en: 'Venue (Unspecified)', ar: 'دفع بالفرع (غير محدد)' },
+};
+
+export function formatTenderLabel(tender: string, lang: 'en' | 'ar' = 'en'): string {
+  const entry = TENDER_DISPLAY_LABELS[tender.toLowerCase()];
+  if (entry) return entry[lang];
+  return tender
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
 export const venueConfigSchema = z
   .object({
     // Queue, Pagers, Waitlist & Reservation Rules
@@ -139,6 +160,30 @@ export const venueConfigSchema = z
     maxActiveUnpaidOrdersPerIp: z.number().int().min(1).max(30).optional(),
     posOutboundWebhookUrl: z.string().trim().max(400).optional(),
     categoryStations: z.record(z.string().max(64), z.string().trim().max(40)).optional(),
+
+    // Operating Hours Guard & 1-Tap Busy Pause
+    enforceOperatingHours: z.boolean().optional(),
+    ordersPaused: z.boolean().optional(),
+    ordersPausedUntil: z.string().trim().max(64).optional(),
+    ordersPausedReason: z.string().trim().max(160).optional(),
+
+    // Reservation Cancellation Policy & Deposit Auto-Refund
+    reservationCancelCutoffMins: z.number().int().min(0).max(2880).optional(),
+    reservationAutoRefundDeposit: z.boolean().optional(),
+
+    // Tender Types, Tips, Scheduled Pre-Orders, Daily Stock & Loyalty Stamps
+    acceptedVenueTenders: z.array(z.string().trim().min(1).max(32)).min(1).max(10).optional(),
+    tippingEnabled: z.boolean().optional(),
+    tipPresetPercents: z.array(z.number().min(0).max(50)).max(6).optional(),
+    scheduledOrdersEnabled: z.boolean().optional(),
+    scheduledOrderLeadMins: z.number().int().min(5).max(480).optional(),
+    scheduledOrderMaxHoursAhead: z.number().int().min(1).max(168).optional(),
+    itemDailyStock: z.record(z.string().max(64), z.number().int().min(0).max(9999)).optional(),
+    loyaltyEnabled: z.boolean().optional(),
+    loyaltyTargetStamps: z.number().int().min(2).max(50).optional(),
+    loyaltyRewardLabel: z.string().trim().max(120).optional(),
+    loyaltyRewardLabelAr: z.string().trim().max(120).optional(),
+    staffDefaultLanguage: z.enum(['en', 'ar']).optional(),
   })
   .strict();
 
@@ -198,6 +243,24 @@ export interface ResolvedVenueConfig {
   maxActiveUnpaidOrdersPerIp: number;
   posOutboundWebhookUrl: string;
   categoryStations: Record<string, string>;
+  enforceOperatingHours: boolean;
+  ordersPaused: boolean;
+  ordersPausedUntil: string;
+  ordersPausedReason: string;
+  reservationCancelCutoffMins: number;
+  reservationAutoRefundDeposit: boolean;
+  acceptedVenueTenders: string[];
+  tippingEnabled: boolean;
+  tipPresetPercents: number[];
+  scheduledOrdersEnabled: boolean;
+  scheduledOrderLeadMins: number;
+  scheduledOrderMaxHoursAhead: number;
+  itemDailyStock: Record<string, number>;
+  loyaltyEnabled: boolean;
+  loyaltyTargetStamps: number;
+  loyaltyRewardLabel: string;
+  loyaltyRewardLabelAr: string;
+  staffDefaultLanguage: 'en' | 'ar';
 }
 
 export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
@@ -254,6 +317,24 @@ export const DEFAULT_VENUE_CONFIG: ResolvedVenueConfig = {
   maxActiveUnpaidOrdersPerIp: 6,
   posOutboundWebhookUrl: '',
   categoryStations: {},
+  enforceOperatingHours: false,
+  ordersPaused: false,
+  ordersPausedUntil: '',
+  ordersPausedReason: '',
+  reservationCancelCutoffMins: 0,
+  reservationAutoRefundDeposit: true,
+  acceptedVenueTenders: [...DEFAULT_VENUE_TENDERS],
+  tippingEnabled: false,
+  tipPresetPercents: [5, 10, 15],
+  scheduledOrdersEnabled: false,
+  scheduledOrderLeadMins: 30,
+  scheduledOrderMaxHoursAhead: 24,
+  itemDailyStock: {},
+  loyaltyEnabled: false,
+  loyaltyTargetStamps: 8,
+  loyaltyRewardLabel: 'Free signature drink',
+  loyaltyRewardLabelAr: 'مشروب مميز مجاني',
+  staffDefaultLanguage: 'en',
 };
 
 export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfig {
@@ -266,6 +347,9 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
       vehicleTypes: [...DEFAULT_VENUE_CONFIG.vehicleTypes],
       customTranslations: {},
       categoryStations: {},
+      acceptedVenueTenders: [...DEFAULT_VENUE_CONFIG.acceptedVenueTenders],
+      tipPresetPercents: [...DEFAULT_VENUE_CONFIG.tipPresetPercents],
+      itemDailyStock: {},
     };
   }
   return {
@@ -328,6 +412,33 @@ export function resolveVenueConfig(raw?: VenueConfig | null): ResolvedVenueConfi
       raw.maxActiveUnpaidOrdersPerIp ?? DEFAULT_VENUE_CONFIG.maxActiveUnpaidOrdersPerIp,
     posOutboundWebhookUrl: (raw.posOutboundWebhookUrl || '').trim(),
     categoryStations: raw.categoryStations ? { ...raw.categoryStations } : {},
+    enforceOperatingHours: raw.enforceOperatingHours ?? DEFAULT_VENUE_CONFIG.enforceOperatingHours,
+    ordersPaused: raw.ordersPaused ?? DEFAULT_VENUE_CONFIG.ordersPaused,
+    ordersPausedUntil: (raw.ordersPausedUntil || '').trim(),
+    ordersPausedReason: (raw.ordersPausedReason || '').trim(),
+    reservationCancelCutoffMins:
+      raw.reservationCancelCutoffMins ?? DEFAULT_VENUE_CONFIG.reservationCancelCutoffMins,
+    reservationAutoRefundDeposit:
+      raw.reservationAutoRefundDeposit ?? DEFAULT_VENUE_CONFIG.reservationAutoRefundDeposit,
+    acceptedVenueTenders: raw.acceptedVenueTenders?.length
+      ? [...raw.acceptedVenueTenders]
+      : [...DEFAULT_VENUE_CONFIG.acceptedVenueTenders],
+    tippingEnabled: raw.tippingEnabled ?? DEFAULT_VENUE_CONFIG.tippingEnabled,
+    tipPresetPercents: raw.tipPresetPercents?.length
+      ? [...raw.tipPresetPercents]
+      : [...DEFAULT_VENUE_CONFIG.tipPresetPercents],
+    scheduledOrdersEnabled:
+      raw.scheduledOrdersEnabled ?? DEFAULT_VENUE_CONFIG.scheduledOrdersEnabled,
+    scheduledOrderLeadMins:
+      raw.scheduledOrderLeadMins ?? DEFAULT_VENUE_CONFIG.scheduledOrderLeadMins,
+    scheduledOrderMaxHoursAhead:
+      raw.scheduledOrderMaxHoursAhead ?? DEFAULT_VENUE_CONFIG.scheduledOrderMaxHoursAhead,
+    itemDailyStock: raw.itemDailyStock ? { ...raw.itemDailyStock } : {},
+    loyaltyEnabled: raw.loyaltyEnabled ?? DEFAULT_VENUE_CONFIG.loyaltyEnabled,
+    loyaltyTargetStamps: raw.loyaltyTargetStamps ?? DEFAULT_VENUE_CONFIG.loyaltyTargetStamps,
+    loyaltyRewardLabel: raw.loyaltyRewardLabel || DEFAULT_VENUE_CONFIG.loyaltyRewardLabel,
+    loyaltyRewardLabelAr: raw.loyaltyRewardLabelAr || DEFAULT_VENUE_CONFIG.loyaltyRewardLabelAr,
+    staffDefaultLanguage: raw.staffDefaultLanguage ?? DEFAULT_VENUE_CONFIG.staffDefaultLanguage,
   };
 }
 
@@ -457,6 +568,8 @@ export const platformConfigSchema = z
     defaultCurrency: z.enum(SUPPORTED_CURRENCIES).optional(),
     defaultTimezone: z.string().trim().min(1).max(100).optional(),
     showStaffSignInLinkOnDirectory: z.boolean().optional(),
+    saasGracePeriodDays: z.number().int().min(1).max(90).optional(),
+    defaultSenderName: z.string().trim().min(1).max(80).optional(),
   })
   .strict();
 
@@ -487,6 +600,8 @@ export const DEFAULT_PLATFORM_CONFIG: ResolvedPlatformConfig = {
   defaultCurrency: 'QAR',
   defaultTimezone: 'Asia/Qatar',
   showStaffSignInLinkOnDirectory: true,
+  saasGracePeriodDays: 7,
+  defaultSenderName: 'dingzi',
 };
 
 export function resolvePlatformConfig(raw?: Partial<PlatformConfig> | null): ResolvedPlatformConfig {
@@ -515,5 +630,8 @@ export function resolvePlatformConfig(raw?: Partial<PlatformConfig> | null): Res
     defaultTimezone: raw.defaultTimezone || DEFAULT_PLATFORM_CONFIG.defaultTimezone,
     showStaffSignInLinkOnDirectory:
       raw.showStaffSignInLinkOnDirectory ?? DEFAULT_PLATFORM_CONFIG.showStaffSignInLinkOnDirectory,
+    saasGracePeriodDays:
+      raw.saasGracePeriodDays ?? DEFAULT_PLATFORM_CONFIG.saasGracePeriodDays,
+    defaultSenderName: raw.defaultSenderName || DEFAULT_PLATFORM_CONFIG.defaultSenderName,
   };
 }

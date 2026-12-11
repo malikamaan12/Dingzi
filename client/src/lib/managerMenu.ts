@@ -3,11 +3,12 @@ import { useAuth } from '@/hooks/useAuth';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import type { Restaurant, Category, MenuItem, PriceVariant } from '@shared/schema';
 import { notifyContentChanged } from './sessionSync';
+import { optimizeImageBeforeUpload } from './imageOptimizer';
 export interface ManagerMenuData { restaurant: Restaurant | null; categories: Category[]; items: MenuItem[]; variants: PriceVariant[] }
 export function useManagerMenu() {
   const { isAuthenticated, user } = useAuth();
   const writing = useIsMutating({ mutationKey: ['cafe-menu-write'] }) > 0;
-  return useQuery<ManagerMenuData>({ queryKey: ['/api/manager-menu'], enabled: isAuthenticated && (user?.role === 'admin' || !!user?.cafeContext), staleTime: 0, refetchInterval: writing ? false : 5000, refetchOnWindowFocus: !writing });
+  return useQuery<ManagerMenuData>({ queryKey: ['/api/manager-menu'], enabled: isAuthenticated && (user?.role === 'admin' || !!user?.cafeContext), staleTime: 20_000, refetchInterval: writing ? false : 60_000, refetchOnWindowFocus: !writing });
 }
 export function updateManagerMenu(update: (data: ManagerMenuData) => ManagerMenuData) {
   queryClient.setQueryData<ManagerMenuData>(['/api/manager-menu'], data => data ? update(data) : data);
@@ -23,9 +24,10 @@ export async function refreshCafe(scope: 'menu' | 'profile' | 'library' = 'menu'
   } });
 }
 export async function uploadMedia(file: File): Promise<string> {
-  if (file.size > 5 * 1024 * 1024) throw new Error('Choose a file smaller than 5 MB');
+  const prepared = await optimizeImageBeforeUpload(file);
+  if (prepared.size > 5 * 1024 * 1024) throw new Error('Choose a file smaller than 5 MB');
   const { uploadURL } = await (await apiRequest('POST', '/api/objects/upload')).json();
-  const response = await fetch(uploadURL, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } });
+  const response = await fetch(uploadURL, { method: 'PUT', body: prepared, headers: { 'Content-Type': prepared.type } });
   if (!response.ok) throw new Error('Upload failed. Use JPEG, PNG, GIF, WebP, or MP4.');
   return uploadURL.split('?')[0];
 }

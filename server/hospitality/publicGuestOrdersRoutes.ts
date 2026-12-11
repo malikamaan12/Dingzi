@@ -12,6 +12,7 @@ import { attachSseStream, publishRealtimeEvent } from '../realtimeHub';
 import { deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
 import { enqueueOutboundPosSync } from './outboundPosSync';
+import { checkBranchOrderingAvailability } from './operatingHours';
 import {
   createPaymentCheckoutSession,
   verifyGatewaySignature,
@@ -19,11 +20,13 @@ import {
   verifySkipcashNativeWebhookSignature,
 } from '../payments/gateways';
 import { customizationTotal, missingModifierGroups, reconcileModifierSelections, selectedModifierOptions, type MenuModifierSelections } from '@shared/menuCustomization';
-import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, promoCodes, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
+import { aggregatorLinks, diningTables, diningZones, guestOrders, menuItems, pagerTickets, promoCodes, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/venueConfig';
 import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
 import { buildPublicVenueBundle } from './posDomainsAndSaasRoutes';
 import { branchLocalDate, busyTableIdsForWindow, isCategoryAvailableNow, isVenuePubliclyActive, loadBranchGatewaySecrets, nextDailyOrderNumber, nextDailyPagerCode, toPublicCafe, toPublicOrderSummary } from './helpers';
+import { encodeTenderReference } from './tenderAccounting';
+import { awardLoyaltyStamp } from './loyaltyService';
 
 export function mountPublicGuestOrdersRoutes(app: Express) {
   app.get('/api/public/stream/pager/:token', async (req, res, next) => {
@@ -384,6 +387,8 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       notes: z.string().trim().max(500).optional().nullable(),
       promoCode: z.string().trim().max(40).optional().nullable(),
       orderPin: z.string().trim().max(12).optional().nullable(),
+      scheduledFor: z.string().datetime().optional().nullable(),
+      tipAmount: z.number().min(0).max(10_000).optional().nullable(),
       idempotencyKey: z.string().trim().min(8).max(120).optional(),
       items: z
         .array(
@@ -413,6 +418,14 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
       if (activeRestaurant.orderingMode === 'browse_and_pager') {
         return res.status(403).json({
           message: 'Online cart ordering is disabled for this branch. Place your order at the counter and scan your pager.',
+        });
+      }
+      const availability = checkBranchOrderingAvailability(activeRestaurant);
+      if (!availability.allowed) {
+        return res.status(409).json({
+          message: availability.message || 'Ordering is currently unavailable for this branch.',
+          code: availability.code,
+          resumeAt: availability.resumeAt,
         });
       }
 
@@ -565,7 +578,79 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         activeRestaurant.paymentGateway === 'sadad' ? 'sadad' : 'skipcash';
       const ticketDate = branchLocalDate(activeRestaurant.timezone);
 
+      // Optional Scheduled Future Pickup validation (zero hardcoded lead/max hours)
+      let mergedOrderNotes = payload.notes?.trim() || null;
+      if (payload.scheduledFor) {
+        if (!cfg.scheduledOrdersEnabled) {
+          return res.status(400).json({ message: 'Scheduled pre-orders are not enabled for this branch.' });
+        }
+        const schedMs = Date.parse(payload.scheduledFor);
+        const minMs = Date.now() + cfg.scheduledOrderLeadMins * 60_000;
+        const maxMs = Date.now() + cfg.scheduledOrderMaxHoursAhead * 60 * 60_000;
+        if (!Number.isFinite(schedMs) || schedMs < minMs || schedMs > maxMs) {
+          return res.status(400).json({
+            message: `Pickup time must be between ${cfg.scheduledOrderLeadMins} minutes and ${cfg.scheduledOrderMaxHoursAhead} hours from now.`,
+          });
+        }
+        const schedLabel = new Date(schedMs).toISOString().slice(0, 16).replace('T', ' ');
+        const tag = `[SCHEDULED:${schedLabel}Z]`;
+        mergedOrderNotes = mergedOrderNotes ? `${tag} ${mergedOrderNotes}`.slice(0, 500) : tag;
+      }
+
+      const validTipAmount =
+        cfg.tippingEnabled && payload.tipAmount && Number(payload.tipAmount) > 0
+          ? Number(payload.tipAmount)
+          : null;
+
       const created = await db.transaction(async tx => {
+        // Atomic daily batch stock decrement & auto-86 when venueConfig.itemDailyStock tracks ordered items
+        const requestedByItem = new Map<string, number>();
+        for (const line of computedLines) {
+          requestedByItem.set(line.menuItemId, (requestedByItem.get(line.menuItemId) || 0) + line.quantity);
+        }
+        const trackedIds = Array.from(requestedByItem.keys()).filter(
+          id => cfg.itemDailyStock[id] !== undefined,
+        );
+        const autoSoldOutIds: string[] = [];
+        if (trackedIds.length > 0) {
+          const [lockedBranch] = await tx
+            .select({ venueConfig: restaurants.venueConfig })
+            .from(restaurants)
+            .where(eq(restaurants.id, activeRestaurant.id))
+            .for('update');
+          const liveCfg = { ...(lockedBranch?.venueConfig || {}) } as Record<string, any>;
+          const liveStock: Record<string, number> = { ...(liveCfg.itemDailyStock || {}) };
+          for (const itemId of trackedIds) {
+            const avail = Number(liveStock[itemId]);
+            const reqQty = requestedByItem.get(itemId) || 0;
+            if (!Number.isFinite(avail) || avail < reqQty) {
+              const itemName = itemMap.get(itemId)?.name || 'Item';
+              throw Object.assign(
+                new Error(
+                  avail > 0
+                    ? `Only ${avail} left of ${itemName} today.`
+                    : `${itemName} just sold out for today.`,
+                ),
+                { status: 409 },
+              );
+            }
+            const nextCount = avail - reqQty;
+            liveStock[itemId] = nextCount;
+            if (nextCount === 0) autoSoldOutIds.push(itemId);
+          }
+          liveCfg.itemDailyStock = liveStock;
+          await tx
+            .update(restaurants)
+            .set({ venueConfig: liveCfg as any, updatedAt: new Date() })
+            .where(eq(restaurants.id, activeRestaurant.id));
+          if (autoSoldOutIds.length > 0) {
+            await tx
+              .update(menuItems)
+              .set({ isAvailable: false, updatedAt: new Date() })
+              .where(inArray(menuItems.id, autoSoldOutIds));
+          }
+        }
+
         let appliedPromo: { code: string; discountCents: number; discountAmount: string } | null = null;
         if (payload.promoCode?.trim()) {
           appliedPromo = await resolveAndRedeemPromoInTx(
@@ -585,6 +670,9 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
         const zeroTotalOnline = isOnlineCheckout && Number(feeTotals.total) <= 0;
         const needsOnlineGateway = isOnlineCheckout && !zeroTotalOnline;
         const { orderNumber } = await nextDailyOrderNumber(tx as any, activeRestaurant.id, ticketDate);
+        const initialRef = validTipAmount
+          ? encodeTenderReference(null, { tipAmount: validTipAmount })
+          : null;
 
         const [order] = await tx
           .insert(guestOrders)
@@ -595,6 +683,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
             orderingMode: activeRestaurant.orderingMode,
             paymentStatus: zeroTotalOnline ? 'paid' : needsOnlineGateway ? 'pending_online' : 'pay_at_venue',
             paymentProvider: needsOnlineGateway ? gateway : 'venue',
+            paymentReference: initialRef,
             paymentIdempotencyKey: scopedIdempotencyKey,
             customerName: payload.customerName,
             customerPhone: payload.customerPhone || null,
@@ -603,7 +692,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
             vehicleColor: payload.vehicleColor || null,
             vehicleType: payload.vehicleType || null,
             licensePlate: payload.licensePlate?.toUpperCase() || null,
-            notes: payload.notes || null,
+            notes: mergedOrderNotes,
             currency: activeRestaurant.currency,
             subtotal: feeTotals.subtotal,
             promoCode: appliedPromo?.code || null,
@@ -632,7 +721,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
               source: payload.channel === 'curbside' || payload.channel === 'drive_thru' ? 'curbside' : 'online_order',
               status: 'waiting',
               customerName: payload.customerName,
-              notes: payload.notes || null,
+              notes: mergedOrderNotes,
               estimatedPrepMins: maxPrepMins,
               vehicleColor: payload.vehicleColor || null,
               vehicleType: payload.vehicleType || null,
@@ -643,7 +732,7 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
             .returning();
           pager = ticket;
         }
-        return { order, pager, maxPrepMins, needsOnlineGateway };
+        return { order, pager, maxPrepMins, needsOnlineGateway, autoSoldOutIds };
       });
 
       if (created.needsOnlineGateway) {
@@ -793,7 +882,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           data: { order: result.order, pager: result.pager },
         });
         const branchForSync = await storage.getRestaurantById(order.restaurantId);
-        if (branchForSync) enqueueOutboundPosSync(branchForSync, 'order.paid', result.order, result.pager);
+        if (branchForSync) {
+          enqueueOutboundPosSync(branchForSync, 'order.paid', result.order, result.pager);
+          if (result.order.customerPhone) deferRequestTask(awardLoyaltyStamp(branchForSync, result.order.customerPhone));
+        }
       }
       res.json({ ...result, order: toPublicOrderSummary(result.order) });
     } catch (e: any) {
@@ -1213,7 +1305,10 @@ export function mountPublicGuestOrdersRoutes(app: Express) {
           data: { order: result.order, pager: result.pager },
         });
         const branchForSync = await storage.getRestaurantById(result.order.restaurantId);
-        if (branchForSync) enqueueOutboundPosSync(branchForSync, 'order.paid', result.order, result.pager);
+        if (branchForSync) {
+          enqueueOutboundPosSync(branchForSync, 'order.paid', result.order, result.pager);
+          if (result.order.customerPhone) deferRequestTask(awardLoyaltyStamp(branchForSync, result.order.customerPhone));
+        }
       }
       res.json({ received: true, status: 'paid', trackingToken: result.pager?.trackingToken });
     } catch (e: any) {

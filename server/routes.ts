@@ -16,7 +16,9 @@ import { mountHospitalityRoutes } from './hospitalityRoutes';
 import { toPublicCafe } from './hospitality/helpers';
 import { loadPlatformConfig } from './hospitality/platformSettingsRoutes';
 import { mountPushRoutes } from './pushRoutes';
-import { insertCategorySchema, registrationSchema, sessions, staffAssignments, tenants, users, restaurants } from "@shared/schema";
+import { cleanupUnusedMediaUrl } from './hospitality/mediaCleanup';
+import { deferRequestTask } from './workerContext';
+import { insertCategorySchema, menuItems, registrationSchema, sessions, staffAssignments, tenants, users, restaurants } from "@shared/schema";
 import { db } from './db';
 import { rateLimit } from './httpSecurity';
 import { fromZodError } from "zod-validation-error";
@@ -261,7 +263,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Delete menu item for any restaurant (Super Admin only)
   app.delete("/api/super-admin/menu-items/:id", isSuperAdmin, async (req, res) => {
     try {
+      const [existing] = await db.select({ imageUrl: menuItems.imageUrl }).from(menuItems).where(eq(menuItems.id, req.params.id));
       await storage.deleteMenuItem(req.params.id);
+      if (existing?.imageUrl) deferRequestTask(cleanupUnusedMediaUrl(existing.imageUrl, null));
       res.json({ success: true });
     } catch (error) {
       console.error("Error deleting menu item:", safeError(error));
@@ -590,7 +594,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       );
 
       if (menuItemId) {
+        const [previousItem] = await db.select({ imageUrl: menuItems.imageUrl }).from(menuItems).where(eq(menuItems.id, menuItemId));
         await storage.updateMenuItem(menuItemId, { imageUrl: objectPath });
+        if (previousItem?.imageUrl) {
+          deferRequestTask(cleanupUnusedMediaUrl(previousItem.imageUrl, objectPath));
+        }
       }
 
       const responseData = { objectPath: objectPath || imageUrl };
@@ -606,7 +614,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.delete("/api/menu-items/:id", isAuthenticated, async (req, res) => {
     try {
+      const [existing] = await db.select({ imageUrl: menuItems.imageUrl }).from(menuItems).where(eq(menuItems.id, req.params.id));
       await storage.deleteMenuItem(req.params.id);
+      if (existing?.imageUrl) deferRequestTask(cleanupUnusedMediaUrl(existing.imageUrl, null));
       res.json({ success: true });
     } catch (error) {
       console.error("Error deleting menu item:", safeError(error));

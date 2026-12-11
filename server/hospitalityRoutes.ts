@@ -12,8 +12,20 @@ import { mountTableCompanionRoutes } from './hospitality/tableCompanionRoutes';
 import { mountOnboardingRoutes } from './hospitality/onboardingRoutes';
 import { mountMenuCsvAndPromoRoutes } from './hospitality/menuCsvAndPromoRoutes';
 import { mountPosDomainsAndSaasRoutes } from './hospitality/posDomainsAndSaasRoutes';
+import { mountOperatingHoursRoutes } from './hospitality/operatingHours';
+import { mountOrderOperationsRoutes } from './hospitality/orderOperationsRoutes';
+import { mountAuthRecoveryRoutes } from './authRecoveryRoutes';
+import { mountMediaCleanupRoutes } from './hospitality/mediaCleanup';
+import { mountLoyaltyRoutes } from './hospitality/loyaltyService';
+import { mountSaasBillingAutomationRoutes } from './hospitality/saasBillingAutomation';
 
 export function mountHospitalityRoutes(app: Express) {
+  mountAuthRecoveryRoutes(app);
+  mountMediaCleanupRoutes(app);
+  mountOperatingHoursRoutes(app);
+  mountOrderOperationsRoutes(app);
+  mountLoyaltyRoutes(app);
+  mountSaasBillingAutomationRoutes(app);
   mountPlatformSettingsRoutes(app);
   mountSuperAdminLifecycleRoutes(app);
   mountOnboardingRoutes(app);

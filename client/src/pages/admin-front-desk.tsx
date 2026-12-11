@@ -18,6 +18,7 @@ import {
 import { CounterPagerQrModal, type IssuedPagerHandoff } from '@/components/qr-nfc/CounterPagerQrModal';
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
 import { LiveTableServiceBanner } from '@/components/hospitality/LiveTableServiceBanner';
+import { BusyPauseControl } from '@/components/hospitality/BusyPauseControl';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -320,6 +321,7 @@ export default function AdminFrontDeskPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <BusyPauseControl cafe={cafe} />
           <Button
             asChild
             variant="outline"

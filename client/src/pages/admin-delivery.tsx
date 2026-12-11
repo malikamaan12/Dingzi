@@ -67,6 +67,15 @@ export default function AdminDeliveryAndCommercePage() {
   const [dailyOrderPin, setDailyOrderPin] = useState('');
   const [requirePhoneForPayAtVenue, setRequirePhoneForPayAtVenue] = useState(false);
   const [autoCloseTicketHours, setAutoCloseTicketHours] = useState(14);
+  const [enforceOperatingHours, setEnforceOperatingHours] = useState(false);
+  const [reservationCancelCutoffMins, setReservationCancelCutoffMins] = useState(0);
+  const [reservationAutoRefundDeposit, setReservationAutoRefundDeposit] = useState(true);
+  const [tippingEnabled, setTippingEnabled] = useState(false);
+  const [scheduledOrdersEnabled, setScheduledOrdersEnabled] = useState(false);
+  const [scheduledOrderLeadMins, setScheduledOrderLeadMins] = useState(30);
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(false);
+  const [loyaltyTargetStamps, setLoyaltyTargetStamps] = useState(8);
+  const [loyaltyRewardLabel, setLoyaltyRewardLabel] = useState('Free signature drink');
   const [revealedPosSecret, setRevealedPosSecret] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -104,6 +113,15 @@ export default function AdminDeliveryAndCommercePage() {
     setDailyOrderPin(vcfg.dailyOrderPin || '');
     setRequirePhoneForPayAtVenue(vcfg.requirePhoneForPayAtVenue);
     setAutoCloseTicketHours(vcfg.autoCloseTicketHours || 14);
+    setEnforceOperatingHours(vcfg.enforceOperatingHours);
+    setReservationCancelCutoffMins(vcfg.reservationCancelCutoffMins || 0);
+    setReservationAutoRefundDeposit(vcfg.reservationAutoRefundDeposit);
+    setTippingEnabled(vcfg.tippingEnabled);
+    setScheduledOrdersEnabled(vcfg.scheduledOrdersEnabled);
+    setScheduledOrderLeadMins(vcfg.scheduledOrderLeadMins || 30);
+    setLoyaltyEnabled(vcfg.loyaltyEnabled);
+    setLoyaltyTargetStamps(vcfg.loyaltyTargetStamps || 8);
+    setLoyaltyRewardLabel(vcfg.loyaltyRewardLabel || 'Free signature drink');
   }, [cafe]);
 
   const paymentConfigQuery = useQuery<{
@@ -238,6 +256,15 @@ export default function AdminDeliveryAndCommercePage() {
           dailyOrderPin: dailyOrderPin.trim().toUpperCase(),
           requirePhoneForPayAtVenue,
           autoCloseTicketHours: Math.max(2, Math.min(72, Number(autoCloseTicketHours) || 14)),
+          enforceOperatingHours,
+          reservationCancelCutoffMins: Math.max(0, Math.min(2880, Number(reservationCancelCutoffMins) || 0)),
+          reservationAutoRefundDeposit,
+          tippingEnabled,
+          scheduledOrdersEnabled,
+          scheduledOrderLeadMins: Math.max(5, Math.min(480, Number(scheduledOrderLeadMins) || 30)),
+          loyaltyEnabled,
+          loyaltyTargetStamps: Math.max(2, Math.min(50, Number(loyaltyTargetStamps) || 8)),
+          loyaltyRewardLabel: loyaltyRewardLabel.trim() || 'Free signature drink',
         },
       });
       return res.json();
@@ -558,6 +585,78 @@ export default function AdminDeliveryAndCommercePage() {
                     value={autoCloseTicketHours}
                     onChange={e => setAutoCloseTicketHours(Number(e.target.value) || 14)}
                     className="min-h-11 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <label className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-card cursor-pointer min-h-11">
+                  <span className="text-xs font-semibold">Enforce Operating Hours</span>
+                  <Switch checked={enforceOperatingHours} onCheckedChange={setEnforceOperatingHours} />
+                </label>
+                <div className="space-y-1">
+                  <Label className="text-xs">Booking Cancel Cutoff (mins)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={2880}
+                    value={reservationCancelCutoffMins}
+                    onChange={e => setReservationCancelCutoffMins(Number(e.target.value) || 0)}
+                    placeholder="0 = anytime, 120 = 2h"
+                    className="min-h-11 font-mono text-xs"
+                  />
+                </div>
+                <label className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-card cursor-pointer min-h-11">
+                  <span className="text-xs font-semibold">Auto-Refund Cancelled Deposits</span>
+                  <Switch checked={reservationAutoRefundDeposit} onCheckedChange={setReservationAutoRefundDeposit} />
+                </label>
+                <label className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-card cursor-pointer min-h-11">
+                  <span className="text-xs font-semibold">Enable Guest Tipping</span>
+                  <Switch checked={tippingEnabled} onCheckedChange={setTippingEnabled} />
+                </label>
+              </div>
+
+              <div className="pt-3 border-t grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <label className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-card cursor-pointer min-h-11">
+                  <span className="text-xs font-semibold">Scheduled Pre-Orders</span>
+                  <Switch checked={scheduledOrdersEnabled} onCheckedChange={setScheduledOrdersEnabled} />
+                </label>
+                <div className="space-y-1">
+                  <Label className="text-xs">Min Lead Time (mins)</Label>
+                  <Input
+                    type="number"
+                    min={5}
+                    max={480}
+                    disabled={!scheduledOrdersEnabled}
+                    value={scheduledOrderLeadMins}
+                    onChange={e => setScheduledOrderLeadMins(Number(e.target.value) || 30)}
+                    className="min-h-11 font-mono text-xs"
+                  />
+                </div>
+                <label className="flex items-center justify-between gap-2 p-3 rounded-xl border bg-card cursor-pointer min-h-11">
+                  <span className="text-xs font-semibold">Loyalty Stamp Card</span>
+                  <Switch checked={loyaltyEnabled} onCheckedChange={setLoyaltyEnabled} />
+                </label>
+                <div className="space-y-1">
+                  <Label className="text-xs">Stamps for Reward</Label>
+                  <Input
+                    type="number"
+                    min={2}
+                    max={50}
+                    disabled={!loyaltyEnabled}
+                    value={loyaltyTargetStamps}
+                    onChange={e => setLoyaltyTargetStamps(Number(e.target.value) || 8)}
+                    className="min-h-11 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Reward Label</Label>
+                  <Input
+                    disabled={!loyaltyEnabled}
+                    value={loyaltyRewardLabel}
+                    onChange={e => setLoyaltyRewardLabel(e.target.value)}
+                    placeholder="Free signature drink"
+                    className="min-h-11 text-xs"
                   />
                 </div>
               </div>

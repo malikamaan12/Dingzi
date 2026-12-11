@@ -37,10 +37,10 @@ dingzi separates public guest traffic from authenticated staff operations across
 | `/admin/portfolio` | Super Admin, Tenant Owner (multi-branch) | Cross-branch portfolio KPIs, side-by-side branch revenue/SLA table, and instant branch switching. |
 | `/admin` | Super Admin, Tenant Owner, Branch Manager | Branch Overview: 6 live operational KPI cards, Day-1 Go-Live Launchpad, arrived curbside feed, active tickets, host stand schedule, and module directory. |
 | `/admin/front-desk` | Manager, Host/Cashier | Unified reception & cashier console: 1-tap counter pager issue, Ready-on-Counter handoff, Unpaid Bills settlement, and Walk-In Waitlist / Bookings. |
-| `/admin/orders` | All Staff (view); Cashier/Manager (settle/refund) | Counter POS order creation, payment settlement (`Mark Paid`), partial/full refunds, branded 80mm thermal receipts, Promo Codes, and Shift Z-Report + CSV export. |
-| `/admin/tables` | Manager, Host/Cashier | Dining zones, combinable tables, table QR generation, conflict-free reservation calendar, and live walk-in waitlist paging. |
+| `/admin/orders` | All Staff (view); Cashier/Manager (settle/edit/refund) | Counter POS orders, **Tender-Aware Settlement** (`Cash`, `Card POS`, `Bank Transfer`, **Split Bill**, **Tips**), **Edit Open Items**, **Move Table Tab**, live gateway refunds, Promo Codes, and **Shift Z-Report + Accounting CSV** (`/api/hospitality/z-report.csv`). |
+| `/admin/tables` | Manager, Host/Cashier | Dining zones, combinable tables, table QR generation, conflict-free reservation calendar with cancellation cutoff & deposit auto-refund, and live walk-in waitlist paging. |
 | `/admin/drive-thru` | Manager, Host/Cashier, Prep Barista | Curbside & drive-thru bay manager and live arrived-vehicle runner dispatch board. |
-| `/admin/station` | All Staff (primary home for Prep Barista) | Midnight Indigo Kitchen / Barista Prep KDS: per-item checkboxes, `Start Prep` / `Ding Ready!`, 30-second `Undo Bump`, `86'd` quick stock snooze, and Silent Thermal Printer Bridge. |
+| `/admin/station` | All Staff (primary home for Prep Barista) | Midnight Indigo KDS: **Multi-Station Filter Tabs** (`Bar / Drinks`, `Hot Kitchen`, `Bakery & Sweets`), **1-Tap Busy Pause** (15/30/60m), **Clear Overdue**, per-item checkboxes, `Ding Ready!`, 30s `Undo Bump`, `86'd` + daily batch stock, and **Local Thermal Printer Bridge**. |
 | `/admin/pagers` | Manager, Prep Barista | Full Virtual Pager queue controls: Auto Pager & POS Receipt Pager issuers, Counter Kiosk mode, channel filters, item progress bars, and recall history. |
 | `/admin/counter-display` | Manager, Host/Cashier | Full-screen customer-facing Counter QR Display for counter iPads/monitors. |
 | `/admin/menu` | Manager, Tenant Owner, Super Admin | Menu Items studio: bilingual names/descriptions, photos, multi-size price variants, modifier groups, allergens, prep SLA, **Bulk CSV Import/Export**, and Promo Codes. |
@@ -49,10 +49,10 @@ dingzi separates public guest traffic from authenticated staff operations across
 | `/admin/qr-code` | Manager, Tenant Owner, Super Admin | Permanent Venue QR Studio, NTAG213/215/216 NFC sticker encoder, reusable pager coaster pool, and scan/tap analytics. |
 | `/admin/restaurant` | Manager, Tenant Owner, Super Admin | Venue profile, `/v/:slug`, custom domain setup, operating hours, brand accent/theme, cover media, tax/service charge rules, and 80mm receipt branding. |
 | `/admin/team` | Manager, Tenant Owner, Super Admin | Staff roster, role assignments (`Branch Manager`, `Host/Cashier`, `Barista/Prep`), capability toggles, and 6-digit Station PIN provisioning/rotation. |
-| `/admin/delivery` | Manager, Tenant Owner, Super Admin | Ordering Mode selector (`Mode A` / `Mode B` / `Mode C`), SkipCash/Sadad gateway keys, reservation deposit rules, POS Auto-Sync HMAC webhook config, and Talabat/Snoonu/Keeta links. |
+| `/admin/delivery` | Manager, Tenant Owner, Super Admin | Ordering Mode selector (`Mode A` / `Mode B` / `Mode C`), live SkipCash v1 / Sadad gateway keys, **Operating Hours Guard**, **Mode B Anti-Spam Order PIN**, **Reservation Cutoff & Deposit Auto-Refund**, **Tips**, **Scheduled Pre-Orders**, **Loyalty Stamps**, **Two-Way Inbound & Outbound POS Sync**, and Talabat/Snoonu/Keeta links. |
 | `/admin/analytics` | Manager, Tenant Owner, Super Admin | Prep-time SLA compliance, hourly peak demand, revenue by channel, QR/NFC telemetry, and delivery partner click attribution. |
-| `/admin/mobile-app` | Manager, Tenant Owner, Super Admin | VAPID Web Push status, PWA installation guide, lock-screen audio keep-alive diagnostics, and native Capacitor wrapper status. |
-| `/admin/settings` | Manager, Tenant Owner, Super Admin | Password rotation and portable full-branch JSON backup export. |
+| `/admin/mobile-app` | Manager, Tenant Owner, Super Admin | VAPID Web Push, **FCM HTTP v1**, **Apple APNs ES256**, and **WhatsApp Cloud / Twilio SMS** live transport status diagnostics. |
+| `/admin/settings` | Manager, Tenant Owner, Super Admin | Password rotation, **Authenticator 2FA (TOTP)** QR setup, and portable full-branch JSON backup export. |
 | `/super-admin` | Super Admin | Platform network dashboard: onboard venues, approve `/apply` partner applications, manage multi-branch Tenant Brand Groups, pause/reactivate/offboard venues, and SaaS billing/invoicing. |
 | `/super-admin/restaurants/new` | Super Admin | Turnkey venue onboarding wizard (with starter bilingual menu templates). |
 | `/super-admin/accounts` | Super Admin | Platform user management, tenant branch quotas, freeze/unfreeze, and role audit. |
@@ -65,8 +65,9 @@ dingzi separates public guest traffic from authenticated staff operations across
 
 dingzi supports two sign-in flows on `/login`:
 
-1. **Work Email & Password** — Used by Super Admins, Tenant Owners, Branch Managers, and office staff on laptops or phones.
+1. **Work Email & Password (+ Optional 2FA & Self-Service Reset)** — Used by Super Admins, Tenant Owners, Branch Managers, and office staff. Supports **TOTP 2FA** (Google Authenticator / 1Password / Authy configured in `/admin/settings`) and self-service **Forgot Password** reset links.
 2. **Station PIN (6 Digits)** — Built for shared reception, cashier, and kitchen tablets. Enter the **Venue Slug** (e.g. `urban-cafe`) once (remembered on that tablet) and tap the 6-digit staff PIN on the touch keypad to clock straight into that role's home screen.
+3. **Bilingual Staff Portal (English & Arabic RTL)** — Tap **`عربي` / `EN`** in the staff header bar at any time to mirror the sidebar and operations navigation into Arabic (`dir="rtl"`).
 
 ### Role Matrix
 
@@ -98,7 +99,8 @@ dingzi supports two sign-in flows on `/login`:
 3. Live status updates stream in under 250 ms via WebSockets (`Waiting in Queue` → `Preparing Now` → `Ready for Pickup!`), showing per-item prep progress (`2/3 prepared`).
 4. When the barista taps **`Ding Ready!`**, the guest's phone flashes Volt Lime (`#C8FF42`), chimes, and vibrates until the guest taps **`Stop Ringing · On My Way`**, which notifies the counter staff immediately.
 5. For **Curbside** orders, guests tap **`5 Mins Away`** or **`I'm Here — Check In`** with their parking bay, vehicle color, type, and license plate to alert runners instantly.
-6. After pickup, guests can view their branded digital receipt and leave a star rating (high ratings surface the venue's Google Maps review link).
+6. After pickup, guests can view their branded digital receipt, track **Loyalty Stamp Card** progress (when enabled by the venue), and leave a star rating (high ratings surface the venue's Google Maps review link).
+7. **iPhone Safari Backup:** Guests on non-installed iPhone Safari can save their mobile number right on `/pager/:token` for automatic **WhatsApp Cloud / Twilio SMS** Ready alerts.
 
 ### Dine-In Table Companion, Waitlist & Bookings
 - **Table QR (`/table/:token`):** Displays a live table companion banner with 1-tap service requests (**Call Waiter**, **Request Bill**, **Water / Napkins**) that alert Front Desk & KDS in real time, and lets guests add rounds to their table tab.
@@ -116,10 +118,11 @@ dingzi supports two sign-in flows on `/login`:
 3. **Hand Off Ready Orders:**
    - Orders buzzed ready by the kitchen move to **`Ready on Counter`** in high-contrast Midnight Indigo + Volt Lime.
    - Tap **`Ring Again`** if the guest hasn't arrived yet, or **`Picked Up`** once handed over (automatically releases any bound NFC coaster back to the idle pool).
-4. **Settle Unpaid Bills & Ring Walk-In Orders:**
-   - Switch to the **`Unpaid Bills`** tab on Front Desk (or open **`Counter Orders`** at `/admin/orders`), collect cash/card, and tap **`Mark Paid`**.
-   - To ring up a walk-in order directly, click **`+ New Counter Order`** on `/admin/orders`, pick items, optional promo code, table/channel, and payment status; dingzi automatically issues a linked Virtual Pager and prints/opens the 80mm thermal receipt.
-   - Use **`Refund`** for partial or full audited refunds, and **`Shift Z-Report & CSV`** at end-of-shift for exact tax, service-charge, discount, refund, and net revenue reconciliation.
+4. **Settle Unpaid Bills, Edit Open Orders, Move Tabs & Ring Walk-In Orders:**
+   - Switch to **`Unpaid Bills`** on Front Desk (or open **`Counter Orders`** at `/admin/orders`), click **`Settle`**, and select the tender (`Cash Drawer`, `Card Terminal`, `Bank Transfer`, or **`Split Bill`** with optional tip) so the end-of-day Shift Z-Report balances to the penny.
+   - Need to adjust an open unpaid order? Click **`Edit Items`** to change quantities, void a line, or add a dish before payment, or **`Move Table`** to transfer a dine-in tab to a new table.
+   - Use **`Refund`** for partial or full audited refunds (automatically calls SkipCash live refund API when configured, or requires explicit merchant-portal confirmation), and **`Shift Z-Report -> Z-Report CSV`** at shift close for a UTF-8 accounting spreadsheet with full Cash/Card/Online tender breakdown.
+   - Use **`Pause Orders`** (`15m` / `30m` / `60m` / `Until Resumed`) in the Front Desk or Prep Station header whenever the bar hits capacity.
 5. **Manage Walk-Ins & Reservations:**
    - Switch to **`Waitlist & Bookings`** on Front Desk (or open `/admin/tables`) to add walk-in parties, tap **`Notify Ready`** to ring their phone, or mark reservations **`Seated`** / **`Completed`**.
    - Whenever a curbside car checks in outside, a high-contrast **`Cars Outside`** bar appears at the top of Front Desk with a 1-tap **`Dispatch Cars`** shortcut.
@@ -137,8 +140,8 @@ The Prep Station uses a dedicated low-glare **Midnight Indigo (`#17132E`)** dark
 5. **Curbside Runner Dispatch:** Arrived cars appear in the top **`Curbside Runner Dispatch`** strip with bay code, vehicle color/type, and plate number for 1-tap **`Buzz Ready`** or **`Delivered`**.
 6. **1-Tap `86'd` Stock Snooze:** Search any dish in the bottom-right **`1-Tap Stock Snooze`** panel and toggle it sold out—it disappears from the live guest menu immediately without leaving the KDS screen.
 7. **Silent Thermal Printer Bridge:**
-   - Click **`Printer Bridge`** to configure **WebSerial USB ESC/POS** (direct Chrome USB thermal printer), **Local LAN HTTP Bridge** (e.g. Raspberry Pi / Node print agent), or **Browser Print Slip** fallback.
-   - Supports bilingual English + Arabic thermal chits (rendered via crisp raster canvas for ESC/POS printers without Arabic codepages). Toggle **`Auto-Print On`** to print every new incoming ticket automatically.
+   - Click **`Printer Bridge`** to configure **WebSerial USB ESC/POS** (Desktop Chrome/Edge USB), **Local LAN Print Bridge** (`node scripts/dingzi-print-bridge.mjs --printer 192.168.1.50:9100 --port 9191`, pointed to `http://127.0.0.1:9191/print` to bypass HTTPS Mixed Content & CORS blocks cleanly), or **Browser Print Slip** fallback.
+   - Supports bilingual English + Arabic thermal chits and cross-tab print deduplication (`localStorage` + `BroadcastChannel`). Toggle **`Auto-Print On`** to print every new incoming ticket automatically.
 
 ---
 
@@ -176,7 +179,7 @@ Every new branch starts with an interactive 4-step Launchpad on `/admin`:
 
 1. **Partner Onboarding Inbox:** Review incoming `/apply` partner applications, click **`Review & Launch`** to pre-fill the turnkey onboarding wizard (`/super-admin/restaurants/new`), pick a starter bilingual menu concept, and provision the venue + owner account atomically.
 2. **Multi-Branch Tenant Brand Groups:** Create hospitality groups, link multiple branches under one Tenant Owner, and enforce per-tenant branch quotas in **`Accounts & PINs`** (`/super-admin/accounts`).
-3. **SaaS Subscription Billing:** Assign plan tiers (`Starter`, `Growth`, `Enterprise`), record monthly/annual invoices, and track venue subscription status directly inside the Super-Admin Billing tab.
+3. **SaaS Subscription Billing & Storage Hygiene:** Assign plan tiers (`Starter`, `Growth`, `Scale`), click **`Run Recurring Cycle`** to auto-generate due renewal invoices, email QAR tax invoices, and flag past-due accounts after the configured grace period, or click **`Prune Orphan Media`** to remove unreferenced storage objects. All menu/brand image uploads automatically downscale and compress to WebP client-side before upload.
 4. **Platform CMS (`/super-admin/settings`):** Edit bilingual directory headlines, pager lookup copy, login screen text, and default provisioning toggles without a code deploy.
 5. **Safe Lifecycle & Offboarding:** Pause a seasonal venue cleanly (hides public menu, closes active tickets, preserves all data), reactivate in 1 click, export a secret-free JSON handover archive, or permanently decommission with exact-name confirmation. Every super-admin action is recorded in **`Audit Log`** (`/super-admin/access-history`).
 

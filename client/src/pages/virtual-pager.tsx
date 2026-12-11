@@ -200,6 +200,26 @@ function VirtualPagerContent() {
   const ticket = data?.ticket;
   const restaurant = data?.restaurant;
   const venueCfg = resolveVenueConfig(restaurant?.venueConfig);
+  const loyaltyPhone = fallbackPhoneInput.trim() || data?.order?.customerPhone || '';
+  const loyaltyQuery = useQuery<{
+    enabled: boolean;
+    stamps: number;
+    targetStamps: number;
+    rewardsAvailable: number;
+    rewardLabel: string;
+    rewardLabelAr: string;
+  }>({
+    enabled: Boolean(venueCfg.loyaltyEnabled && restaurant?.id && loyaltyPhone.length >= 8),
+    queryKey: ['/api/public/loyalty', restaurant?.id, loyaltyPhone],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/public/loyalty/${encodeURIComponent(restaurant.id)}?phone=${encodeURIComponent(loyaltyPhone)}`,
+      );
+      if (!res.ok) throw new Error('Loyalty unavailable');
+      return res.json();
+    },
+    staleTime: 60_000,
+  });
   const readySubtitle = language === 'ar' ? venueCfg.pagerReadySubtitleAr : venueCfg.pagerReadySubtitle;
   const alertsArmed =
     audioArmed || pushMode === 'web_push' || pushMode === 'native_push' || Boolean(ticket?.pushArmed);
@@ -726,6 +746,37 @@ function VirtualPagerContent() {
                     ? 'تم تفعيل تنبيه واتساب / SMS الاحتياطي لطلبك.'
                     : 'WhatsApp / SMS backup armed for when your order is ready.'}
                 </p>
+              )}
+              {loyaltyQuery.data?.enabled && (
+                <div
+                  className={`mt-2 rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-xs ${
+                    isReady
+                      ? 'border-[#C8FF42]/40 bg-[#241E42] text-white'
+                      : 'border-[#E5E2F2] bg-[#F6F5FC] text-[#17132E]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <strong className="block truncate">
+                      {language === 'ar' ? loyaltyQuery.data.rewardLabelAr : loyaltyQuery.data.rewardLabel}
+                    </strong>
+                    <span className={`text-[11px] ${isReady ? 'text-white/75' : 'text-[#57507A]'}`}>
+                      {loyaltyQuery.data.rewardsAvailable > 0
+                        ? language === 'ar'
+                          ? `لديك ${loyaltyQuery.data.rewardsAvailable} مكافأة جاهزة للاستبدال!`
+                          : `${loyaltyQuery.data.rewardsAvailable} reward(s) unlocked! Show at counter.`
+                        : language === 'ar'
+                          ? `${loyaltyQuery.data.stamps} من ${loyaltyQuery.data.targetStamps} أختام`
+                          : `${loyaltyQuery.data.stamps} / ${loyaltyQuery.data.targetStamps} stamps earned`}
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full font-mono font-bold text-xs shrink-0 ${
+                      isReady ? 'bg-[#C8FF42] text-[#17132E]' : 'bg-[#6236FF] text-white'
+                    }`}
+                  >
+                    {loyaltyQuery.data.stamps}/{loyaltyQuery.data.targetStamps}
+                  </span>
+                </div>
               )}
             </form>
           )}

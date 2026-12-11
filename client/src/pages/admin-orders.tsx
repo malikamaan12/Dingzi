@@ -32,7 +32,17 @@ import { CounterPagerQrModal, type IssuedPagerHandoff } from '@/components/qr-nf
 import { useAuth } from '@/hooks/useAuth';
 import { publicExperienceOrigin } from '@shared/menuIdentity';
 import { humanizeEnum } from '@/lib/formatOps';
-import { computeOrderTotalsWithVenueFees, evaluatePromoDiscountCents, resolveVenueConfig } from '@shared/venueConfig';
+import {
+  EditOpenOrderDialog,
+  SettleOrderTenderDialog,
+  TransferTableTabDialog,
+} from '@/components/hospitality/OrderOperationsModals';
+import {
+  computeOrderTotalsWithVenueFees,
+  evaluatePromoDiscountCents,
+  formatTenderLabel,
+  resolveVenueConfig,
+} from '@shared/venueConfig';
 import type { GuestOrder, PagerTicket, PromoCode } from '@shared/schema';
 
 export default function AdminOrdersPage() {
@@ -50,6 +60,9 @@ export default function AdminOrdersPage() {
   const [search, setSearch] = useState('');
   const [receiptOrder, setReceiptOrder] = useState<GuestOrder | null>(null);
   const [refundTargetOrder, setRefundTargetOrder] = useState<GuestOrder | null>(null);
+  const [settleTargetOrder, setSettleTargetOrder] = useState<GuestOrder | null>(null);
+  const [editTargetOrder, setEditTargetOrder] = useState<GuestOrder | null>(null);
+  const [transferTableCode, setTransferTableCode] = useState<string | null>(null);
   const [refundAmountInput, setRefundAmountInput] = useState('');
   const [refundReasonInput, setRefundReasonInput] = useState('Customer requested adjustment');
   const [refundManualConfirmed, setRefundManualConfirmed] = useState(false);
@@ -523,17 +536,39 @@ export default function AdminOrdersPage() {
                   )}
 
                   {isPayAtVenue && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      data-testid={`button-settle-${order.orderNumber}`}
-                      onClick={() => paymentMutation.mutate({ id: order.id, paymentStatus: 'paid' })}
-                      disabled={paymentMutation.isPending}
-                      className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      <span>Mark Paid</span>
-                    </Button>
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditTargetOrder(order)}
+                        className="min-h-11 rounded-xl cursor-pointer text-xs"
+                      >
+                        Edit Items
+                      </Button>
+                      {order.channel === 'dine_in' && order.tableCode && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setTransferTableCode(order.tableCode!)}
+                          className="min-h-11 rounded-xl cursor-pointer text-xs"
+                        >
+                          Move Table
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        data-testid={`button-settle-${order.orderNumber}`}
+                        onClick={() => setSettleTargetOrder(order)}
+                        disabled={paymentMutation.isPending}
+                        className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
+                      >
+                        <CreditCard className="w-4 h-4" />
+                        <span>Settle</span>
+                      </Button>
+                    </>
                   )}
 
                   {isPaid && Number(order.total || 0) - Number(order.refundedAmount || 0) > 0 && (
@@ -685,6 +720,23 @@ export default function AdminOrdersPage() {
         </DialogContent>
       </Dialog>
 
+      <SettleOrderTenderDialog
+        order={settleTargetOrder}
+        acceptedTenders={venueCfg.acceptedVenueTenders}
+        onClose={() => setSettleTargetOrder(null)}
+      />
+
+      <EditOpenOrderDialog
+        order={editTargetOrder}
+        menuItems={menuItems}
+        onClose={() => setEditTargetOrder(null)}
+      />
+
+      <TransferTableTabDialog
+        fromTableCode={transferTableCode}
+        onClose={() => setTransferTableCode(null)}
+      />
+
       <Dialog open={Boolean(receiptOrder)} onOpenChange={open => !open && setReceiptOrder(null)}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto rounded-3xl">
           {receiptOrder && cafe && (
@@ -760,6 +812,31 @@ export default function AdminOrdersPage() {
                     <span>{zReportQuery.data.taxCollected} {zReportQuery.data.currency}</span>
                   </div>
                 )}
+                {Number(zReportQuery.data.tipsTotal || 0) > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Tips / Gratuity</span>
+                    <span>{zReportQuery.data.tipsTotal} {zReportQuery.data.currency}</span>
+                  </div>
+                )}
+                {zReportQuery.data.byTender && Object.keys(zReportQuery.data.byTender).length > 0 && (
+                  <div className="border-t pt-2 space-y-1">
+                    <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
+                      Tender Breakdown (Cash Drawer &amp; Terminals)
+                    </span>
+                    {Object.entries(zReportQuery.data.byTender as Record<string, { count: number; total: string }>).map(
+                      ([tenderKey, stats]) => (
+                        <div key={tenderKey} className="flex justify-between">
+                          <span>
+                            {formatTenderLabel(tenderKey)} ({stats.count})
+                          </span>
+                          <strong>
+                            {stats.total} {zReportQuery.data.currency}
+                          </strong>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                )}
                 <div className="flex justify-between border-t pt-2">
                   <span>Open / Unpaid ({zReportQuery.data.unpaidCount})</span>
                   <span>{zReportQuery.data.unpaidOpenTotal} {zReportQuery.data.currency}</span>
@@ -768,6 +845,31 @@ export default function AdminOrdersPage() {
                   <span>Refunded ({zReportQuery.data.refundedCount})</span>
                   <span>{zReportQuery.data.refundedTotal} {zReportQuery.data.currency}</span>
                 </div>
+                {Number(zReportQuery.data.tipsTotal || 0) > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Tips / Gratuity</span>
+                    <span>{zReportQuery.data.tipsTotal} {zReportQuery.data.currency}</span>
+                  </div>
+                )}
+                {zReportQuery.data.byTender && Object.keys(zReportQuery.data.byTender).length > 0 && (
+                  <div className="border-t pt-2 space-y-1">
+                    <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
+                      Tender Breakdown (Cash Drawer &amp; Terminals)
+                    </span>
+                    {Object.entries(zReportQuery.data.byTender as Record<string, { count: number; total: string }>).map(
+                      ([tenderKey, stats]) => (
+                        <div key={tenderKey} className="flex justify-between">
+                          <span>
+                            {formatTenderLabel(tenderKey)} ({stats.count})
+                          </span>
+                          <strong>
+                            {stats.total} {zReportQuery.data.currency}
+                          </strong>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                )}
                 <div className="flex justify-between border-t pt-2">
                   <span>Avg Prep SLA · Collected / No-Show</span>
                   <span>
@@ -776,7 +878,7 @@ export default function AdminOrdersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -792,11 +894,22 @@ export default function AdminOrdersPage() {
                 </Button>
                 <Button
                   type="button"
+                  variant="outline"
                   onClick={exportOrdersCsv}
+                  className="min-h-11 rounded-xl cursor-pointer gap-1.5"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Orders CSV</span>
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = `/api/hospitality/z-report.csv?date=${encodeURIComponent(zReportQuery.data.date)}`;
+                  }}
                   className="min-h-11 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Export CSV</span>
+                  <span>Z-Report CSV</span>
                 </Button>
               </div>
             </div>

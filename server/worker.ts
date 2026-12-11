@@ -11,6 +11,7 @@ import { publicMenuRequestAllowed, blockedPublicMenuRequest } from './publicMenu
 import { secureWorkerResponse } from './securityHeaders';
 import { guestMenuId, serveGuestMenu } from './workerGuestMenu';
 import { runRawSqlHousekeeping } from './hospitality/housekeeping';
+import { reportOperationalError } from './errorAlerting';
 export { BranchRealtimeDO } from './durable-objects/branch-hub';
 
 types.setTypeParser(1114, value => new Date(value + 'Z'));
@@ -235,7 +236,13 @@ async function handleRequest(request: Request, env: WorkerEnvironment, ctx: Exec
       });
     } catch (error: any) {
       console.error('Worker request failed', { type: error?.name, code: error?.code });
-      ctx.waitUntil(Promise.allSettled([...pending, client.end()]));
+      ctx.waitUntil(
+        Promise.allSettled([
+          ...pending,
+          client.end(),
+          reportOperationalError({ source: env.APPLICATION_SURFACE || 'worker', path: url.pathname, status: 503, error }),
+        ]),
+      );
       return Response.json({ message: 'Service temporarily unavailable. Please try again.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
     }
 }
@@ -245,6 +252,7 @@ export default {
     try { return secureWorkerResponse(request, await handleRequest(request, env, ctx), surface); }
     catch (error: any) {
       console.error('Worker request failed', { type: error?.name, code: error?.code });
+      ctx.waitUntil(reportOperationalError({ source: surface, path: new URL(request.url).pathname, status: 503, error }));
       return secureWorkerResponse(request, Response.json({ message: 'Service temporarily unavailable. Please try again.' }, { status: 503 }), surface);
     }
   },

@@ -2,6 +2,7 @@ import { useState, useId } from "react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { optimizeImageBeforeUpload } from "@/lib/imageOptimizer";
 
 interface ObjectUploaderProps {
   maxFileSize?: number;
@@ -32,24 +33,24 @@ export function ObjectUploader({
     if (!files || files.length === 0) return;
 
     const file = files[0];
-    if (file.size > maxFileSize) {
-      toast({
-        title: "File too large",
-        description: `Maximum file size is ${(maxFileSize / 1024 / 1024).toFixed(0)}MB`,
-        variant: "destructive",
-      });
-      return;
-    }
-
     setUploading(true);
     try {
+      const optimized = await optimizeImageBeforeUpload(file);
+      if (optimized.size > maxFileSize) {
+        toast({
+          title: "File too large",
+          description: `Maximum file size is ${(maxFileSize / 1024 / 1024).toFixed(0)}MB`,
+          variant: "destructive",
+        });
+        return;
+      }
       const { method, url } = await onGetUploadParameters();
-      
+
       const response = await fetch(url, {
         method,
-        body: file,
+        body: optimized,
         headers: {
-          "Content-Type": file.type,
+          "Content-Type": optimized.type,
         },
       });
 
@@ -60,8 +61,8 @@ export function ObjectUploader({
       await onComplete?.({
         successful: [{
           uploadURL: url.split("?")[0],
-          type: file.type,
-          name: file.name,
+          type: optimized.type,
+          name: optimized.name,
         }],
       });
 

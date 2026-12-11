@@ -545,6 +545,28 @@ function CustomerMenuContent() {
               </div>
             </header>
 
+            {(() => {
+              const pausedUntilMs = venueCfg.ordersPausedUntil ? Date.parse(venueCfg.ordersPausedUntil) : 0;
+              const isTimedPause = Number.isFinite(pausedUntilMs) && pausedUntilMs > now;
+              if (!venueCfg.ordersPaused && !isTimedPause) return null;
+              const minsLeft = isTimedPause ? Math.max(1, Math.ceil((pausedUntilMs - now) / 60_000)) : null;
+              return (
+                <div
+                  role="status"
+                  className="mb-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/12 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                >
+                  {language === 'ar'
+                    ? minsLeft
+                      ? `الطلبات متوقفة مؤقتاً وقت الذروة — يُستأنف الطلب خلال ~${minsLeft} دقيقة.`
+                      : 'الطلبات عبر الإنترنت متوقفة مؤقتاً حالياً — يمكنك تصفح القائمة والطلب من الكاونتر.'
+                    : venueCfg.ordersPausedReason ||
+                      (minsLeft
+                        ? `Ordering is temporarily paused during rush — resumes in ~${minsLeft} min.`
+                        : 'Online ordering is temporarily paused — you can still browse the menu.')}
+                </div>
+              );
+            })()}
+
             {(searchOpen || Boolean(search)) && (
               <div className="pb-2.5">
                 <div className="guest-search !mt-0">

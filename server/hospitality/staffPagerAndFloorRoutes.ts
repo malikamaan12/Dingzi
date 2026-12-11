@@ -16,7 +16,7 @@ import {
 import { publicExperienceOrigin } from '@shared/menuIdentity';
 import { withTenantRlsTransaction } from '../rlsContext';
 import { isSafeHttpUrl } from '@shared/safeUrl';
-import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
+import { aggregatorLinks, diningTables, diningZones, guestOrders, pagerTickets, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries, type OrderLineItem, type SmartTag } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
 import { branchLocalDate, busyTableIdsForWindow, findTableAllocation, nextDailyPagerCode, nextWaitlistCode } from './helpers';
 import { clearStaleBranchOperations } from './housekeeping';
@@ -564,6 +564,53 @@ export function mountStaffPagerAndFloorRoutes(app: Express) {
       if (!items.some(i => i.id === itemId)) return res.status(404).json({ message: 'Item not found in this branch' });
       const updated = await storage.updateMenuItem(itemId, { isAvailable });
       res.json({ item: updated });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // Daily Batch Stock Counter (set numeric batch count or null to remove limit; auto-restores availability when > 0)
+  app.put('/api/hospitality/items/:id/stock', isAuthenticated, async (req: any, res, next) => {
+    try {
+      const cafe = await getManagedCafe(req);
+      if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
+      const itemId = z.string().uuid().parse(req.params.id);
+      const { dailyStock } = z
+        .object({ dailyStock: z.number().int().min(0).max(9999).nullable() })
+        .strict()
+        .parse(req.body);
+
+      const items = await storage.getMenuItemsByRestaurantId(cafe.id);
+      const target = items.find(i => i.id === itemId);
+      if (!target) return res.status(404).json({ message: 'Item not found in this branch' });
+
+      const currentCfg = { ...(cafe.venueConfig || {}) } as Record<string, any>;
+      const nextStockMap: Record<string, number> = { ...(currentCfg.itemDailyStock || {}) };
+      if (dailyStock === null) {
+        delete nextStockMap[itemId];
+      } else {
+        nextStockMap[itemId] = dailyStock;
+      }
+      currentCfg.itemDailyStock = nextStockMap;
+
+      await db
+        .update(restaurants)
+        .set({ venueConfig: currentCfg as any, updatedAt: new Date() })
+        .where(eq(restaurants.id, cafe.id));
+
+      const nextAvailable = dailyStock === null ? target.isAvailable : dailyStock > 0;
+      const updatedItem =
+        nextAvailable !== target.isAvailable
+          ? await storage.updateMenuItem(itemId, { isAvailable: nextAvailable })
+          : target;
+
+      publishRealtimeEvent([`branch:${cafe.id}`], {
+        type: 'menu.updated',
+        branchId: cafe.id,
+        data: { itemId, dailyStock, isAvailable: updatedItem.isAvailable },
+      });
+
+      res.json({ item: updatedItem, dailyStock });
     } catch (e) {
       next(e);
     }

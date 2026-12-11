@@ -4,6 +4,7 @@ import { LogOut, ShieldCheck } from 'lucide-react';
 import '../staff-theme.css';
 import '../manager.css';
 import { StaffThemeProvider, StaffThemeToggle } from '@/components/staff-theme';
+import { StaffLanguageProvider, StaffLanguageToggle } from '@/lib/staffI18n';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppSidebar } from '@/components/app-sidebar';
@@ -151,6 +152,7 @@ function AdminLayout({ children }: { children: React.ReactNode }) {
               <span />
               {user?.role === 'super_admin' ? 'Platform access' : user?.tenantContext ? user.tenantContext.name : 'Café workspace'}
             </span>
+            <StaffLanguageToggle />
             <StaffThemeToggle />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -359,7 +361,9 @@ export default function StaffAppShell() {
     <TooltipProvider>
       <SidebarProvider style={style}>
         <StaffThemeProvider>
-          <StaffRouter />
+          <StaffLanguageProvider>
+            <StaffRouter />
+          </StaffLanguageProvider>
         </StaffThemeProvider>
       </SidebarProvider>
     </TooltipProvider>

@@ -43,6 +43,7 @@ import { logout } from '@/lib/logout';
 import { useToast } from '@/hooks/use-toast';
 import { useEffect, useState } from 'react';
 import { StaffBrand } from '@/components/staff-brand';
+import { useStaffLanguage } from '@/lib/staffI18n';
 
 type NavItem = {
   title: string;
@@ -226,6 +227,7 @@ interface AppSidebarProps {
 
 export function AppSidebar({ user }: AppSidebarProps) {
   const { toast } = useToast();
+  const { t, dir } = useStaffLanguage();
   const [loggingOut, setLoggingOut] = useState(false);
   const [location] = useLocation();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -257,14 +259,14 @@ export function AppSidebar({ user }: AppSidebarProps) {
   const groupsOrder: NavItem['group'][] = ['Live Service', 'Menu & Floor', 'Venue Setup'];
 
   return (
-    <Sidebar className="staff-sidebar">
+    <Sidebar side={dir === 'rtl' ? 'right' : 'left'} className="staff-sidebar">
       <SidebarContent>
         <div className="staff-sidebar-brand"><StaffBrand compact/></div>
 
         {isSuperAdmin ? (
           <SidebarGroup>
             <SidebarGroupLabel className="staff-nav-label">
-              {sidebarTitle}
+              {t(sidebarTitle)}
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -277,7 +279,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
                     >
                       <Link href={item.url}>
                         <item.icon />
-                        <span>{item.title}</span>
+                        <span>{t(item.title)}</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -289,7 +291,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
           /* Clean Single-Group Desk Menu for Reception, Cashiers & Prep */
           <SidebarGroup>
             <SidebarGroupLabel className="staff-nav-label">
-              {sidebarTitle}
+              {t(sidebarTitle)}
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -302,7 +304,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
                     >
                       <Link href={item.url}>
                         <item.icon />
-                        <span>{item.title}</span>
+                        <span>{t(item.title)}</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -318,7 +320,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
             return (
               <SidebarGroup key={groupName}>
                 <SidebarGroupLabel className="staff-nav-label">
-                  {groupName}
+                  {t(groupName)}
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu>
@@ -331,7 +333,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
                         >
                           <Link href={item.url}>
                             <item.icon />
-                            <span>{item.title}</span>
+                            <span>{t(item.title)}</span>
                           </Link>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
@@ -346,7 +348,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
         {isSuperAdmin && user?.cafeContext && (
           <SidebarGroup>
             <SidebarGroupLabel className="px-4 text-primary font-bold truncate">
-              Café workspace · {user.cafeContext.name}
+              {t('Branch Overview')} · {user.cafeContext.name}
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -355,7 +357,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
                     <SidebarMenuButton asChild isActive={location === item.url}>
                       <Link href={item.url}>
                         <item.icon />
-                        <span>{item.title}</span>
+                        <span>{t(item.title)}</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -370,7 +372,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
           <span>{(user?.firstName?.[0] || user?.email?.[0] || 'M').toUpperCase()}</span>
           <div className="min-w-0 flex-1">
             <strong className="truncate">{user?.firstName || 'Your account'}</strong>
-            <small className="truncate">{sidebarTitle}</small>
+            <small className="truncate">{t(sidebarTitle)}</small>
           </div>
         </div>
         <Button
@@ -390,7 +392,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
           data-testid="button-logout"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
-          <span>Log Out</span>
+          <span>{loggingOut ? t('Signing out…') : t('Sign out')}</span>
         </Button>
       </SidebarFooter>
     </Sidebar>

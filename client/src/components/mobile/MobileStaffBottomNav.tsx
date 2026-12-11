@@ -17,11 +17,13 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useStaffLanguage } from '@/lib/staffI18n';
 import type { EffectiveStaffRole } from '@shared/schema';
 
 export function MobileStaffBottomNav() {
   const [location] = useLocation();
   const { user } = useAuth();
+  const { t } = useStaffLanguage();
   const isPlatformSuperAdmin = user?.role === 'super_admin' && !user?.cafeContext;
   const role: EffectiveStaffRole =
     user?.staffRole || (user?.role === 'super_admin' ? 'super_admin' : 'branch_manager');
@@ -97,7 +99,7 @@ export function MobileStaffBottomNav() {
               }`}
             >
               <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-              <span className="truncate max-w-full">{tab.label}</span>
+              <span className="truncate max-w-full">{t(tab.label)}</span>
             </Link>
           );
         })}

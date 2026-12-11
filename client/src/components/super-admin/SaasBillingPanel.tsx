@@ -5,9 +5,12 @@ import {
   Clock,
   CreditCard,
   FileText,
+  Mail,
   Plus,
   Printer,
+  RefreshCw,
   Settings2,
+  Trash2,
   TrendingUp,
   XCircle,
 } from 'lucide-react';
@@ -152,6 +155,52 @@ export function SaasBillingPanel() {
   const [maxBranches, setMaxBranches] = useState(3);
   const [subStatus, setSubStatus] = useState<'trial' | 'active' | 'past_due' | 'cancelled'>('active');
 
+  const runCycleMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest('POST', '/api/super-admin/saas-billing/run-cycle', {});
+      return res.json();
+    },
+    onSuccess: data => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/super-admin/saas-billing'] });
+      toast({
+        title: 'Billing & Dunning Cycle Completed',
+        description: `Generated ${data.generatedCount} renewal(s), emailed ${data.emailedCount}, flagged ${data.markedPastDueCount} past-due (grace: ${data.gracePeriodDays}d).`,
+      });
+    },
+    onError: (e: Error) => toast({ title: 'Billing cycle failed', description: e.message, variant: 'destructive' }),
+  });
+
+  const emailInvoiceMutation = useMutation({
+    mutationFn: async (invoiceId: string) => {
+      const res = await apiRequest('POST', `/api/super-admin/saas-invoices/${invoiceId}/email`, {});
+      return res.json();
+    },
+    onSuccess: data => {
+      toast({
+        title: data.ok ? `Invoice emailed to ${data.sentTo}` : 'Email provider not configured',
+        description: data.ok
+          ? `Delivered via ${data.provider}.`
+          : 'Configure RESEND_API_KEY, POSTMARK_SERVER_TOKEN, or EMAIL_WEBHOOK_URL to send automatic emails.',
+        variant: data.ok ? 'default' : 'destructive',
+      });
+    },
+    onError: (e: Error) => toast({ title: 'Could not email invoice', description: e.message, variant: 'destructive' }),
+  });
+
+  const pruneOrphansMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest('POST', '/api/super-admin/media/prune-orphans', { minAgeHours: 24 });
+      return res.json();
+    },
+    onSuccess: data => {
+      toast({
+        title: `Storage Cleanup Done`,
+        description: `Scanned ${data.scanned} unreferenced object(s), removed ${data.deleted} orphan file(s).`,
+      });
+    },
+    onError: (e: Error) => toast({ title: 'Media cleanup failed', description: e.message, variant: 'destructive' }),
+  });
+
   const updatePlanMutation = useMutation({
     mutationFn: async () => {
       if (!editingTenant) throw new Error('No tenant selected');
@@ -257,11 +306,37 @@ export function SaasBillingPanel() {
 
       {/* Tenant Subscription Plans & Quotas */}
       <Card className="rounded-2xl">
-        <CardHeader>
-          <CardTitle className="text-lg">Tenant Subscription Plans &amp; Branch Quotas</CardTitle>
-          <CardDescription>
-            Manage Starter (299 QAR), Growth (599 QAR), and Scale (1,199 QAR) tiers, branch limits, and issue recurring SaaS invoices.
-          </CardDescription>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-lg">Tenant Subscription Plans &amp; Branch Quotas</CardTitle>
+            <CardDescription>
+              Manage configured subscription tiers, branch limits, automated recurring renewals, and orphan storage cleanup.
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={pruneOrphansMutation.isPending}
+              onClick={() => pruneOrphansMutation.mutate()}
+              className="min-h-10 rounded-xl cursor-pointer gap-1.5 text-xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{pruneOrphansMutation.isPending ? 'Pruning…' : 'Prune Orphan Media'}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={runCycleMutation.isPending}
+              onClick={() => runCycleMutation.mutate()}
+              className="min-h-10 rounded-xl bg-[#6236FF] hover:bg-[#4B1FE0] text-white cursor-pointer gap-1.5 text-xs"
+              data-testid="button-run-billing-cycle"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{runCycleMutation.isPending ? 'Running Cycle…' : 'Run Recurring Cycle'}</span>
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
           {tenantsList.map(t => (
@@ -402,6 +477,17 @@ export function SaasBillingPanel() {
                       </Button>
                     </>
                   )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={emailInvoiceMutation.isPending}
+                    onClick={() => emailInvoiceMutation.mutate(inv.id)}
+                    className="min-h-11 rounded-xl cursor-pointer gap-1.5"
+                  >
+                    <Mail className="w-4 h-4" />
+                    <span>Email</span>
+                  </Button>
                   <Button
                     type="button"
                     size="sm"

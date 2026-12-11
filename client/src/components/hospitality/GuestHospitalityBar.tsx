@@ -131,6 +131,8 @@ export default function GuestHospitalityBar({
   const [plate, setPlate] = useState(savedProfile.licensePlate);
   const [orderNotes, setOrderNotes] = useState('');
   const [orderPin, setOrderPin] = useState('');
+  const [tipAmount, setTipAmount] = useState(0);
+  const [scheduledFor, setScheduledFor] = useState('');
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{
     code: string;
@@ -445,6 +447,8 @@ export default function GuestHospitalityBar({
         notes: orderNotes.trim() || null,
         promoCode: activePromoEval.eligible && appliedPromo ? appliedPromo.code : null,
         ...(orderPin.trim() ? { orderPin: orderPin.trim().toUpperCase() } : {}),
+        ...(venueCfg.tippingEnabled && tipAmount > 0 ? { tipAmount } : {}),
+        ...(venueCfg.scheduledOrdersEnabled && scheduledFor ? { scheduledFor: new Date(scheduledFor).toISOString() } : {}),
         items: cart.map(item => ({
           menuItemId: item.menuItemId,
           quantity: item.quantity,
@@ -822,6 +826,10 @@ export default function GuestHospitalityBar({
         setOrderNotes={setOrderNotes}
         orderPin={orderPin}
         setOrderPin={setOrderPin}
+        tipAmount={tipAmount}
+        setTipAmount={setTipAmount}
+        scheduledFor={scheduledFor}
+        setScheduledFor={setScheduledFor}
         promoInput={promoInput}
         setPromoInput={setPromoInput}
         appliedPromoCode={activePromoEval.eligible && appliedPromo ? appliedPromo.code : null}

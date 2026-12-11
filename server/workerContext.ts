@@ -31,6 +31,14 @@ export interface WorkerEnvironment {
   CF_API_TOKEN?: string;
   CF_ZONE_ID?: string;
   CF_CUSTOM_DOMAIN_TARGET?: string;
+  RESEND_API_KEY?: string;
+  POSTMARK_SERVER_TOKEN?: string;
+  EMAIL_FROM?: string;
+  EMAIL_WEBHOOK_URL?: string;
+  ALERT_WEBHOOK_URL?: string;
+  SENTRY_DSN?: string;
+  SAAS_BILLING_PAYMENT_BASE_URL?: string;
+  STRIPE_SECRET_KEY?: string;
 }
 export interface WorkerRequestContext {
   db: NodePgDatabase<typeof schema>;

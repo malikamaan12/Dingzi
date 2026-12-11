@@ -14,6 +14,10 @@ import {
 import { getPushTransportStatus } from '../server/pushService';
 import { toPublicCafe } from '../server/hospitality/helpers';
 import { smartPollInterval } from '../client/src/lib/useRealtimeStream';
+import { checkBranchOrderingAvailability } from '../server/hospitality/operatingHours';
+import { buildZReportCsv, encodeTenderReference, extractOrderTenderBreakdown } from '../server/hospitality/tenderAccounting';
+import { buildTotpOtpAuthUri, computeTotpAt, generateTotpSecret, verifyTotpCode } from '../server/totpSecurity';
+import { extractMediaId } from '../server/hospitality/mediaCleanup';
 
 // 1. SkipCash API v1 HMAC-SHA256 Base64 & Native Webhook Verification
 const skipSecret = 'test_skipcash_secret_key_2026_abcd';
@@ -154,4 +158,94 @@ assert.equal(pushStatus.webPushVapid, true);
 assert.equal(typeof pushStatus.androidFcmV1, 'boolean');
 assert.equal(typeof pushStatus.appleApns, 'boolean');
 
-console.log('PASS: SkipCash v1 & Sadad native webhooks, WhatsApp/SMS normalization, public venueConfig redaction, smart polling backoff, and push transport diagnostics verified.');
+// 7. Modular Operating Hours & Busy Pause Availability
+const openBranch = {
+  openTime: '08:00',
+  closeTime: '23:00',
+  openingHours: null,
+  timezone: 'Asia/Qatar',
+  venueConfig: { enforceOperatingHours: true },
+};
+assert.equal(
+  checkBranchOrderingAvailability(openBranch, new Date('2026-12-11T09:00:00Z')).allowed,
+  true,
+  '12:00 Doha should be open',
+);
+assert.equal(
+  checkBranchOrderingAvailability(openBranch, new Date('2026-12-11T00:30:00Z')).code,
+  'OUTSIDE_HOURS',
+  '03:30 Doha should be closed when enforceOperatingHours is on',
+);
+assert.equal(
+  checkBranchOrderingAvailability(
+    { ...openBranch, venueConfig: { ordersPausedUntil: new Date(Date.now() + 15 * 60_000).toISOString() } },
+  ).code,
+  'ORDERS_PAUSED',
+  'Timed busy pause must block incoming orders',
+);
+
+// 8. Tender-Aware Accounting, Split Bills, Tips & CSV Z-Report
+const splitRef = encodeTenderReference(null, {
+  splitTenders: [
+    { method: 'cash', amount: 40 },
+    { method: 'card_pos', amount: 35 },
+  ],
+  tipAmount: 7.5,
+});
+const breakdown = extractOrderTenderBreakdown({
+  paymentProvider: 'venue',
+  paymentReference: splitRef,
+  total: '75.00',
+  refundedAmount: '0.00',
+});
+assert.equal(breakdown.tipCents, 750);
+assert.equal(breakdown.allocations.length, 2);
+assert.equal(breakdown.allocations[0].tender, 'cash');
+assert.equal(breakdown.allocations[0].cents, 4000);
+assert.equal(breakdown.allocations[1].tender, 'card_pos');
+assert.equal(breakdown.allocations[1].cents, 3500);
+const csv = buildZReportCsv({
+  date: '2026-12-11',
+  venueName: 'Urban Cafe',
+  currency: 'QAR',
+  regNumber: 'CR-12345',
+  ordersCount: 2,
+  paidCount: 2,
+  unpaidCount: 0,
+  refundedCount: 0,
+  discountTotal: '0.00',
+  netSubtotal: '75.00',
+  taxLabel: 'VAT',
+  taxPercent: 0,
+  taxCollected: '0.00',
+  serviceChargePercent: 0,
+  serviceCollected: '0.00',
+  tipsTotal: '7.50',
+  grossPaidTotal: '75.00',
+  unpaidOpenTotal: '0.00',
+  refundedTotal: '0.00',
+  byChannel: { dine_in: { count: 2, total: '75.00' } },
+  byTender: { cash: { count: 1, total: '40.00' }, card_pos: { count: 1, total: '35.00' } },
+  ticketsTotal: 2,
+  collectedCount: 2,
+  noShowCount: 0,
+  avgPrepMins: 4.5,
+});
+assert.ok(csv.startsWith('\uFEFFSection,Metric / Breakdown'), 'CSV must start with UTF-8 BOM');
+assert.ok(csv.includes('Cash Drawer'), 'CSV must include Cash Drawer tender breakdown');
+
+// 9. RFC 6238 TOTP 2FA Generation & Verification
+const totpSecret = generateTotpSecret();
+const nowMs = Date.now();
+const validTotp = computeTotpAt(totpSecret, nowMs);
+assert.match(validTotp, /^\d{6}$/);
+assert.equal(verifyTotpCode(totpSecret, validTotp, nowMs), true);
+assert.equal(verifyTotpCode(totpSecret, '000000', nowMs) && validTotp !== '000000', false);
+assert.ok(buildTotpOtpAuthUri({ issuer: 'dingzi', accountName: 'owner@cafe.qa', secret: totpSecret }).startsWith('otpauth://totp/'));
+
+// 10. Media ID extraction for orphan storage cleanup
+assert.equal(extractMediaId('/objects/11111111-1111-1111-1111-111111111111'), '11111111-1111-1111-1111-111111111111');
+assert.equal(extractMediaId('https://external.cdn/foo.jpg'), null);
+
+console.log('PASS: All modular fixes verified (SkipCash/Sadad, WhatsApp/SMS, redaction, polling, operating hours/pause, split tenders/CSV Z-report, TOTP 2FA, and media cleanup).');
+process.exit(0);

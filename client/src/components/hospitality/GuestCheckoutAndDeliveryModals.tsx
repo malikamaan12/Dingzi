@@ -73,6 +73,10 @@ export function GuestCheckoutAndDeliveryModals({
   setOrderNotes,
   orderPin,
   setOrderPin,
+  tipAmount,
+  setTipAmount,
+  scheduledFor,
+  setScheduledFor,
   promoInput,
   setPromoInput,
   appliedPromoCode,
@@ -125,6 +129,10 @@ export function GuestCheckoutAndDeliveryModals({
   setOrderNotes: (value: string) => void;
   orderPin: string;
   setOrderPin: (value: string) => void;
+  tipAmount: number;
+  setTipAmount: (value: number) => void;
+  scheduledFor: string;
+  setScheduledFor: (value: string) => void;
   promoInput: string;
   setPromoInput: (value: string) => void;
   appliedPromoCode: string | null;
@@ -498,6 +506,50 @@ export function GuestCheckoutAndDeliveryModals({
                 placeholder={t('Order Notes')}
                 className="h-11 rounded-xl"
               />
+
+              {venueCfg.scheduledOrdersEnabled && (
+                <div className="space-y-1">
+                  <Label className="text-xs">
+                    {language === 'ar'
+                      ? `جدولة وقت الاستلام (اختياري · قبل ${venueCfg.scheduledOrderLeadMins} دقيقة على الأقل)`
+                      : `Schedule Pickup Time (optional · min ${venueCfg.scheduledOrderLeadMins}m ahead)`}
+                  </Label>
+                  <Input
+                    type="datetime-local"
+                    value={scheduledFor}
+                    onChange={e => setScheduledFor(e.target.value)}
+                    className="h-11 rounded-xl font-mono text-xs"
+                  />
+                </div>
+              )}
+
+              {venueCfg.tippingEnabled && venueCfg.tipPresetPercents.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">
+                    {language === 'ar' ? 'إكرامية الفريق (اختياري)' : 'Add Team Tip (optional)'}
+                  </Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[0, ...venueCfg.tipPresetPercents].map(pct => {
+                      const amt = pct === 0 ? 0 : Number(((Number(totalCartAmount || 0) * pct) / 100).toFixed(2));
+                      const active = Math.abs(tipAmount - amt) < 0.01;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setTipAmount(amt)}
+                          className={`min-h-10 px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                            active
+                              ? 'border-[#6236FF] bg-[#EFEAFF] text-[#4B1FE0]'
+                              : 'border-[#E5E2F2] bg-white text-[#17132E]'
+                          }`}
+                        >
+                          {pct === 0 ? (language === 'ar' ? 'بدون' : 'None') : `${pct}% (${amt.toFixed(2)})`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Promo Code Bar */}
               <div className="space-y-1.5">

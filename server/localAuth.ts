@@ -9,6 +9,7 @@ import { fromZodError } from "zod-validation-error";
 import { rateLimit } from './httpSecurity';
 import { safeError } from './securityHeaders';
 import { computeStationPinLookup, formatStationPinSecret } from './pinSecurity';
+import { getUserTotpState, verifyTotpCode } from './totpSecurity';
 import { z } from 'zod';
 
 export function sessionCookieName() {
@@ -60,8 +61,9 @@ export async function setupAuth(app: Express) {
   const accountLimit = rateLimit(10, 15 * 60 * 1000, req => String(req.body?.email || '').trim().toLowerCase().slice(0,254), true);
   app.post("/api/login", ipLimit, accountLimit, async (req, res) => {
     try {
-      // Validate request body
-      const validationResult = loginSchema.safeParse(req.body);
+      const totpCode = typeof req.body?.totpCode === 'string' ? req.body.totpCode.trim() : '';
+      const rawLoginBody = { email: req.body?.email, password: req.body?.password };
+      const validationResult = loginSchema.safeParse(rawLoginBody);
       if (!validationResult.success) {
         const validationError = fromZodError(validationResult.error);
         return res.status(400).json({ message: validationError.message });
@@ -82,6 +84,23 @@ export async function setupAuth(app: Express) {
 
       if (!isValidPassword) {
         return res.status(401).json({ message: "Invalid email or password" });
+      }
+
+      // Enforce optional TOTP 2FA when enabled on this account
+      const totpState = await getUserTotpState(user.id);
+      if (totpState.enabled && totpState.secret) {
+        if (!totpCode) {
+          return res.status(401).json({
+            message: "Enter your 6-digit authenticator code to finish signing in.",
+            mfaRequired: true,
+          });
+        }
+        if (!verifyTotpCode(totpState.secret, totpCode)) {
+          return res.status(401).json({
+            message: "Invalid 6-digit authenticator code.",
+            mfaRequired: true,
+          });
+        }
       }
 
       if (user.role !== 'super_admin' && user.tenantId) {

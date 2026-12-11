@@ -22,6 +22,7 @@ import {
 import { DingziMark } from '@/components/staff-brand';
 import { GuestPhoneStatusBadge } from '@/components/hospitality/GuestPhoneStatusBadge';
 import { LiveTableServiceBanner } from '@/components/hospitality/LiveTableServiceBanner';
+import { BusyPauseControl } from '@/components/hospitality/BusyPauseControl';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -232,6 +233,25 @@ export default function AdminStationPage() {
     },
   });
 
+  const setDailyStockMutation = useMutation({
+    mutationFn: async ({ id, dailyStock }: { id: string; dailyStock: number | null }) => {
+      const res = await apiRequest('PUT', `/api/hospitality/items/${id}/stock`, { dailyStock });
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/manager-menu'] });
+      toast({
+        title:
+          vars.dailyStock === null
+            ? 'Daily batch limit cleared'
+            : vars.dailyStock === 0
+              ? "Item marked 86'd (0 left)"
+              : `Daily batch stock set to ${vars.dailyStock}`,
+      });
+    },
+    onError: (e: Error) => toast({ title: 'Could not update batch stock', description: e.message, variant: 'destructive' }),
+  });
+
   const clearStaleMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest('POST', '/api/hospitality/pagers/clear-stale', { staleHours: 12 });
@@ -350,6 +370,7 @@ export default function AdminStationPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <BusyPauseControl cafe={cafe} darkSurface />
           {staleTicketCount > 0 && (
             <Button
               type="button"
@@ -758,22 +779,56 @@ export default function AdminStationPage() {
             </p>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {filteredStockItems.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    snoozeItemMutation.mutate({ id: item.id, isAvailable: !item.isAvailable })
-                  }
-                  className={`min-h-11 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                    item.isAvailable
-                      ? 'bg-[#17132E] text-white border-white/20 hover:border-[#FF4D6D]'
-                      : 'bg-[#FF4D6D]/20 text-white border-[#FF4D6D]'
-                  }`}
-                >
-                  {item.name} · {item.isAvailable ? 'Mark 86' : 'Restore'}
-                </button>
-              ))}
+              {filteredStockItems.map(item => {
+                const batchRemaining = resolveVenueConfig(cafe?.venueConfig).itemDailyStock[item.id];
+                return (
+                  <div
+                    key={item.id}
+                    className={`inline-flex items-center gap-1 rounded-xl border p-1 ${
+                      item.isAvailable
+                        ? 'bg-[#17132E] text-white border-white/20'
+                        : 'bg-[#FF4D6D]/20 text-white border-[#FF4D6D]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        snoozeItemMutation.mutate({ id: item.id, isAvailable: !item.isAvailable })
+                      }
+                      className="min-h-10 px-2.5 rounded-lg text-xs font-semibold hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      {item.name}
+                      {batchRemaining !== undefined ? ` (${batchRemaining} left)` : ''} ·{' '}
+                      {item.isAvailable ? 'Mark 86' : 'Restore'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const raw = window.prompt(
+                          `Set remaining daily batch stock for "${item.name}" (leave empty to remove limit):`,
+                          batchRemaining !== undefined ? String(batchRemaining) : '15',
+                        );
+                        if (raw === null) return;
+                        const trimmed = raw.trim();
+                        if (!trimmed) {
+                          setDailyStockMutation.mutate({ id: item.id, dailyStock: null });
+                          return;
+                        }
+                        const parsed = Number(trimmed);
+                        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 9999) {
+                          toast({ title: 'Enter a whole number between 0 and 9999', variant: 'destructive' });
+                          return;
+                        }
+                        setDailyStockMutation.mutate({ id: item.id, dailyStock: parsed });
+                      }}
+                      className="min-h-10 px-2 rounded-lg text-[11px] font-mono text-[#C8FF42] hover:bg-white/10 cursor-pointer"
+                      title="Set daily batch stock counter"
+                    >
+                      Qty
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

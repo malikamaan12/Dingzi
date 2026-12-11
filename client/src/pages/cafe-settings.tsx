@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import { StaffMfaSecurityCard } from '@/components/hospitality/StaffMfaSecurityCard';
 
 export default function CafeSettings() {
   const { user } = useAuth();
@@ -138,6 +139,8 @@ export default function CafeSettings() {
         </Card>
       )}
 
+      {(user?.role !== 'super_admin' || platformAccount) && <StaffMfaSecurityCard />}
+
       {!platformAccount && user?.role === 'super_admin' && user.cafeContext && (
         <Card className="rounded-2xl">
           <CardHeader>
@@ -156,6 +159,8 @@ export default function CafeSettings() {
           </CardContent>
         </Card>
       )}
+
+      {(user?.role !== 'super_admin' || platformAccount) && <StaffMfaSecurityCard />}
 
       {!platformAccount && (
         <>

@@ -9,7 +9,8 @@ import { deferRequestTask } from '../workerContext';
 import { dispatchPushAlertToScopes } from '../pushService';
 import { mergeFallbackPhoneIntoNotes, normalizeE164Phone } from '../guestMessaging';
 import { withTenantRlsTransaction } from '../rlsContext';
-import { createPaymentCheckoutSession, verifyGatewaySignature } from '../payments/gateways';
+import { createPaymentCheckoutSession, dispatchLiveGatewayRefund, verifyGatewaySignature } from '../payments/gateways';
+import { checkBranchOrderingAvailability } from './operatingHours';
 import { aggregatorClicks, diningTables, diningZones, guestOrders, pagerTickets, restaurants, serviceBays, smartTags, tableReservations, waitlistEntries } from '@shared/schema';
 import { resolveVenueConfig } from '@shared/venueConfig';
 import { branchLocalDate, branchMidnightEpochMs, busyTableIdsForWindow, countAvailableSlotAllocations, findTableAllocation, isVenuePubliclyActive, loadBranchGatewaySecrets, nextDailyPagerCode, nextWaitlistCode, resolveBranchOperatingMinutes, toPublicCafe, toPublicOrderSummary } from './helpers';
@@ -905,9 +906,48 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       if (existing.status !== 'confirmed' && existing.status !== 'pending_deposit') {
         return res.status(409).json({ message: `Reservation is already ${existing.status}.` });
       }
+      const restaurant = await storage.getRestaurantById(existing.restaurantId);
+      const cfg = resolveVenueConfig(restaurant?.venueConfig);
+
+      // Enforce configurable cancellation cutoff policy (e.g., 120 mins prior to reservation start)
+      if (cfg.reservationCancelCutoffMins > 0 && existing.status === 'confirmed') {
+        const minsUntilStart = (new Date(existing.startAt).getTime() - Date.now()) / 60_000;
+        if (minsUntilStart < cfg.reservationCancelCutoffMins) {
+          return res.status(409).json({
+            message: `Self-cancellation closes ${cfg.reservationCancelCutoffMins} minutes before booking time. Please call the venue directly.`,
+            cutoffMins: cfg.reservationCancelCutoffMins,
+          });
+        }
+      }
+
+      // Handle paid deposit reversal cleanly so paid deposits are never silently stranded
+      let nextDepositStatus = existing.depositStatus;
+      let depositRefundNote: string | null = null;
+      if (existing.depositStatus === 'paid' && Number(existing.depositAmount || 0) > 0) {
+        if (cfg.reservationAutoRefundDeposit) {
+          const branchSecrets = await loadBranchGatewaySecrets(existing.restaurantId);
+          const gwRes = await dispatchLiveGatewayRefund({
+            provider: existing.paymentProvider,
+            paymentReference: existing.paymentReference,
+            refundAmount: Number(existing.depositAmount).toFixed(2),
+            reason: 'Guest cancelled reservation before cutoff',
+            branchSecrets,
+          });
+          if (gwRes.status === 'gateway_settled' || gwRes.status === 'ledger_only') {
+            nextDepositStatus = 'refunded';
+            depositRefundNote = 'Deposit refund initiated.';
+          } else {
+            nextDepositStatus = 'refund_pending';
+            depositRefundNote = 'Cancellation recorded. Venue team has been flagged to reverse your deposit.';
+          }
+        } else {
+          nextDepositStatus = 'forfeited';
+        }
+      }
+
       const [cancelled] = await db
         .update(tableReservations)
-        .set({ status: 'cancelled', cancelledAt: new Date() })
+        .set({ status: 'cancelled', depositStatus: nextDepositStatus, cancelledAt: new Date() })
         .where(eq(tableReservations.id, existing.id))
         .returning();
       publishRealtimeEvent([`branch:${existing.restaurantId}`], {
@@ -915,7 +955,7 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
         branchId: existing.restaurantId,
         data: { reservation: cancelled },
       });
-      res.json({ reservation: cancelled });
+      res.json({ reservation: cancelled, depositRefundNote });
     } catch (e) {
       next(e);
     }
@@ -939,6 +979,13 @@ export function mountPublicPagerAndTableRoutes(app: Express) {
       const restaurant = await storage.getRestaurantById(restaurantId);
       if (!restaurant || !(await isVenuePubliclyActive(restaurant)) || !restaurant.waitlistEnabled) {
         return res.status(404).json({ message: 'Walk-in waitlist is currently closed for this branch' });
+      }
+      const availability = checkBranchOrderingAvailability(restaurant);
+      if (!availability.allowed) {
+        return res.status(409).json({
+          message: availability.message || 'Walk-in waitlist is currently closed.',
+          code: availability.code,
+        });
       }
       const cfg = resolveVenueConfig(restaurant.venueConfig);
       if (restaurant.venueConfig?.maxPartySize && body.partySize > restaurant.venueConfig.maxPartySize) {

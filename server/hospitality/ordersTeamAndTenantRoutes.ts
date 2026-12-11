@@ -32,6 +32,9 @@ import { computeOrderTotalsWithVenueFees, resolveVenueConfig } from '@shared/ven
 import { resolveAndRedeemPromoInTx } from './menuCsvAndPromoRoutes';
 import { branchLocalDate, loadBranchGatewaySecrets, nextDailyOrderNumber, nextDailyPagerCode } from './helpers';
 import { enqueueOutboundPosSync } from './outboundPosSync';
+import { encodeTenderReference } from './tenderAccounting';
+import { awardLoyaltyStamp } from './loyaltyService';
+import { deferRequestTask } from '../workerContext';
 
 export function mountOrdersTeamAndTenantRoutes(app: Express) {
   app.get('/api/hospitality/orders', isAuthenticated, async (req: any, res, next) => {
@@ -221,8 +224,16 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
       const cafe = await getManagedCafe(req);
       if (!cafe) return res.status(404).json({ message: 'Set up your café first' });
       const orderId = z.string().uuid().parse(req.params.id);
-      const { paymentStatus } = z
-        .object({ paymentStatus: z.enum(['paid', 'pay_at_venue', 'failed']) })
+      const { paymentStatus, tenderMethod, splitTenders, tipAmount } = z
+        .object({
+          paymentStatus: z.enum(['paid', 'pay_at_venue', 'failed']),
+          tenderMethod: z.string().trim().min(1).max(32).optional().nullable(),
+          splitTenders: z
+            .array(z.object({ method: z.string().trim().min(1).max(32), amount: z.number().positive().max(1_000_000) }).strict())
+            .max(6)
+            .optional(),
+          tipAmount: z.number().min(0).max(100_000).optional(),
+        })
         .strict()
         .parse(req.body);
 
@@ -238,10 +249,15 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
           throw Object.assign(new Error('Refunded orders cannot have their payment status changed.'), { status: 409 });
         }
 
+        const nextRef =
+          paymentStatus === 'paid' && (tenderMethod || splitTenders?.length || tipAmount)
+            ? encodeTenderReference(existing.paymentReference, { tenderMethod, splitTenders, tipAmount })
+            : existing.paymentReference;
         const [updated] = await tx
           .update(guestOrders)
           .set({
             paymentStatus,
+            paymentReference: nextRef,
             ...(paymentStatus === 'paid' ? { paidAt: existing.paidAt || new Date() } : {}),
           })
           .where(eq(guestOrders.id, existing.id))
@@ -294,6 +310,9 @@ export function mountOrdersTeamAndTenantRoutes(app: Express) {
         return { order: updated, pager: createdPager };
       });
 
+      if (paymentStatus === 'paid' && outcome.order.customerPhone) {
+        deferRequestTask(awardLoyaltyStamp(cafe, outcome.order.customerPhone));
+      }
       publishRealtimeEvent([`branch:${cafe.id}`], {
         type: 'order.paid',
         branchId: cafe.id,
